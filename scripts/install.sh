@@ -1,0 +1,420 @@
+#!/usr/bin/env bash
+# Install Operad Studio.
+#
+# Two modes, selected automatically:
+#   * source  - run from a checkout: create .venv, build the UI, write a launcher
+#   * release - run standalone (or with --release): download a release wheel and
+#               install it into a self-contained app home using uv-managed Python
+#
+# The release asset with the same name is the user-facing one-liner installer.
+set -euo pipefail
+
+APP_NAME="operad-studio"
+REPO="${OPERAD_STUDIO_REPO:-bilal-houari/operad-studio}"
+UV_VERSION="${UV_VERSION:-0.13.6}"
+PYTHON_VERSION="${OPERAD_STUDIO_PYTHON:-3.14}"
+
+MODE="auto"
+APP_HOME="${OPERAD_STUDIO_HOME:-}"
+BIN_DIR="${OPERAD_BIN_DIR:-}"
+VERSION="${OPERAD_STUDIO_VERSION:-}"
+WHEEL="${OPERAD_STUDIO_WHEEL:-}"
+SKIP_WEB=0
+SKIP_MIGRATE=0
+FORCE=0
+SKIP_CHECKSUM=0
+
+usage() {
+    cat <<'EOF'
+Usage: install.sh [options]
+
+Source checkout (default when run from this repository):
+  ./scripts/install.sh [--home DIR] [--bin-dir DIR]
+                       [--skip-web] [--skip-migrate] [--force]
+
+Release install (default when run standalone):
+  ./install.sh [--version VERSION] [--home DIR] [--bin-dir DIR]
+               [--wheel FILE] [--skip-checksum] [--skip-migrate]
+
+Options:
+  --source          force source-checkout mode
+  --release         force release-install mode
+  --version VERSION install a specific version instead of the latest
+  --wheel FILE      use a local wheel (useful for testing a release)
+  --home DIR        app data directory (default: platform data dir)
+  --bin-dir DIR     where to write the `operad` launcher (default: ~/.local/bin)
+  --skip-web        do not build the web UI (source mode)
+  --skip-migrate    do not apply database migrations
+  --force           rebuild the web UI even if dist/ exists (source mode)
+  --skip-checksum   do not verify the downloaded wheel
+  -h, --help        show this help
+EOF
+}
+
+log() {
+    printf '==> %s\n' "$*" >&2
+}
+
+die() {
+    printf 'error: %s\n' "$*" >&2
+    exit 1
+}
+
+parse_args() {
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --source)
+                MODE="source"
+                shift
+                ;;
+            --release)
+                MODE="release"
+                shift
+                ;;
+            --version)
+                VERSION="${2:?--version needs a value}"
+                shift 2
+                ;;
+            --wheel)
+                WHEEL="${2:?--wheel needs a value}"
+                shift 2
+                ;;
+            --home)
+                APP_HOME="${2:?--home needs a value}"
+                shift 2
+                ;;
+            --bin-dir)
+                BIN_DIR="${2:?--bin-dir needs a value}"
+                shift 2
+                ;;
+            --skip-web)
+                SKIP_WEB=1
+                shift
+                ;;
+            --skip-migrate)
+                SKIP_MIGRATE=1
+                shift
+                ;;
+            --force)
+                FORCE=1
+                shift
+                ;;
+            --skip-checksum)
+                SKIP_CHECKSUM=1
+                shift
+                ;;
+            -h | --help)
+                usage
+                exit 0
+                ;;
+            *)
+                die "unknown option: $1"
+                ;;
+        esac
+    done
+}
+
+default_home() {
+    case "$(uname -s)" in
+        Darwin) printf '%s/Library/Application Support/%s\n' "$HOME" "$APP_NAME" ;;
+        *) printf '%s/%s\n' "${XDG_DATA_HOME:-$HOME/.local/share}" "$APP_NAME" ;;
+    esac
+}
+
+sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" | awk '{print $1}'
+    else
+        die "no sha256 tool found (sha256sum or shasum)"
+    fi
+}
+
+detect_repo_root() {
+    local source="${BASH_SOURCE[0]:-}"
+    [[ -n "$source" && -f "$source" ]] || return 1
+    local dir
+    dir="$(cd "$(dirname "$source")" && pwd)"
+    local candidate
+    candidate="$(cd "$dir/.." && pwd)"
+    [[ -f "$candidate/apps/api/pyproject.toml" ]] || return 1
+    printf '%s\n' "$candidate"
+}
+
+ensure_uv() {
+    local uv_bin
+    uv_bin="$(command -v uv || true)"
+    if [[ -n "$uv_bin" ]]; then
+        printf '%s\n' "$uv_bin"
+        return
+    fi
+
+    uv_bin="$APP_HOME/tools/uv"
+    if [[ -x "$uv_bin" ]]; then
+        printf '%s\n' "$uv_bin"
+        return
+    fi
+
+    local os arch target
+    os="$(uname -s)"
+    arch="$(uname -m)"
+    case "$os-$arch" in
+        Linux-x86_64) target="x86_64-unknown-linux-gnu" ;;
+        Linux-aarch64 | Linux-arm64) target="aarch64-unknown-linux-gnu" ;;
+        Darwin-x86_64) target="x86_64-apple-darwin" ;;
+        Darwin-arm64) target="aarch64-apple-darwin" ;;
+        *) die "unsupported platform: $os $arch" ;;
+    esac
+
+    log "Downloading uv $UV_VERSION for $target"
+    local tmp
+    tmp="$(mktemp -d)"
+    curl -fsSL \
+        "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${target}.tar.gz" \
+        | tar -xz -C "$tmp" --strip-components=1
+    install -m 0755 "$tmp/uv" "$uv_bin"
+    rm -rf "$tmp"
+    printf '%s\n' "$uv_bin"
+}
+
+npm_available() {
+    command -v npm >/dev/null 2>&1
+}
+
+run_npm() {
+    if command -v npm >/dev/null 2>&1; then
+        npm "$@"
+    else
+        die "Node.js/npm was not found. Install Node.js 22+ or use the Docker dev environment."
+    fi
+}
+
+install_source() {
+    local repo_root="$1"
+    local uv
+    uv="$(ensure_uv)"
+
+    export UV_PYTHON_INSTALL_DIR="$APP_HOME/tools/python"
+    export UV_CACHE_DIR="$APP_HOME/cache/uv"
+    export UV_PROJECT_ENVIRONMENT="$repo_root/apps/api/.venv"
+
+    log "Syncing the Python environment"
+    (
+        cd "$repo_root/apps/api"
+        "$uv" sync --frozen
+    )
+
+    if [[ "$SKIP_WEB" -eq 0 ]]; then
+        local dist="$repo_root/apps/web/dist"
+        if [[ "$FORCE" -eq 1 || ! -f "$dist/index.html" ]]; then
+            if [[ -n "${OPERAD_STUDIO_WEB_DIST_URL:-}" ]]; then
+                log "Downloading the prebuilt web UI"
+                local tmp
+                tmp="$(mktemp -d)"
+                curl -fsSL "$OPERAD_STUDIO_WEB_DIST_URL" -o "$tmp/web.tar.gz"
+                mkdir -p "$dist"
+                tar -xzf "$tmp/web.tar.gz" -C "$dist" --strip-components=1
+                rm -rf "$tmp"
+            elif npm_available; then
+                log "Installing and building the web UI"
+                (
+                    cd "$repo_root/apps/web"
+                    run_npm ci --include=dev
+                    run_npm run build
+                )
+            else
+                die "the web UI is not built and Node.js/npm was not found. Install Node.js 22+, set OPERAD_STUDIO_WEB_DIST_URL, or use Docker."
+            fi
+        fi
+    fi
+
+    local launcher="$BIN_DIR/operad"
+    cat >"$launcher" <<EOF
+#!/usr/bin/env sh
+set -eu
+export OPERAD_STUDIO_HOME="\${OPERAD_STUDIO_HOME:-$APP_HOME}"
+export OPERAD_STUDIO_ROOT="\${OPERAD_STUDIO_ROOT:-$repo_root}"
+exec "$repo_root/apps/api/.venv/bin/python" -m operad_studio "\$@"
+EOF
+    chmod 0755 "$launcher"
+
+    if [[ "$SKIP_MIGRATE" -eq 0 ]]; then
+        log "Applying database migrations"
+        OPERAD_STUDIO_HOME="$APP_HOME" "$launcher" migrate >/dev/null
+    fi
+
+    print_summary "$launcher" "source checkout"
+}
+
+resolve_release_version() {
+    if [[ -n "$VERSION" ]]; then
+        VERSION="${VERSION#v}"
+        return
+    fi
+
+    if [[ -n "$WHEEL" ]]; then
+        local base
+        base="$(basename "$WHEEL")"
+        base="${base#operad_studio-}"
+        VERSION="${base%-py3-none-any.whl}"
+        if [[ -z "$VERSION" || "$VERSION" == "$(basename "$WHEEL")" ]]; then
+            die "could not infer a version from $WHEEL; pass --version"
+        fi
+        return
+    fi
+
+    log "Resolving the latest release"
+    local url="https://github.com/${REPO}/releases/latest/download/version.txt"
+    VERSION="$(curl -fsSL "$url" | tr -d '[:space:]')"
+    [[ -n "$VERSION" ]] || die "could not resolve the latest version from $url"
+    VERSION="${VERSION#v}"
+}
+
+install_release() {
+    resolve_release_version
+    local tag="v$VERSION"
+    local release_base="https://github.com/${REPO}/releases"
+    local wheel_name="operad_studio-${VERSION}-py3-none-any.whl"
+    local tmp
+    tmp="$(mktemp -d)"
+
+    local wheel_path
+    if [[ -n "$WHEEL" ]]; then
+        wheel_path="$WHEEL"
+        [[ -f "$wheel_path" ]] || die "wheel not found: $wheel_path"
+    else
+        wheel_path="$tmp/$wheel_name"
+        local wheel_url="${OPERAD_STUDIO_WHEEL_URL:-$release_base/download/$tag/$wheel_name}"
+        log "Downloading $wheel_name"
+        curl -fsSL "$wheel_url" -o "$wheel_path"
+    fi
+
+    if [[ "$SKIP_CHECKSUM" -eq 0 && -z "$WHEEL" ]]; then
+        local sums_url="$release_base/download/$tag/SHA256SUMS"
+        if curl -fsSL "$sums_url" -o "$tmp/SHA256SUMS"; then
+            local expected actual
+            expected="$(awk -v name="$wheel_name" '
+                {
+                    file = $2
+                    sub(/^\*/, "", file)
+                    if (file == name) { print $1; exit }
+                }
+            ' "$tmp/SHA256SUMS")"
+            [[ -n "$expected" ]] || die "no checksum for $wheel_name"
+            actual="$(sha256 "$wheel_path")"
+            [[ "$expected" == "$actual" ]] || die "checksum mismatch for $wheel_name"
+        else
+            die "checksums are unavailable; pass --skip-checksum to continue"
+        fi
+    fi
+
+    local uv
+    uv="$(ensure_uv)"
+
+    export UV_PYTHON_INSTALL_DIR="$APP_HOME/tools/python"
+    export UV_CACHE_DIR="$APP_HOME/cache/uv"
+
+    local app_dir="$APP_HOME/app"
+    local venv="$app_dir/venv"
+    mkdir -p "$app_dir"
+    local fresh
+    fresh="$(mktemp -d "$app_dir/venv.new.XXXXXX")"
+
+    log "Creating a Python $PYTHON_VERSION environment"
+    "$uv" venv --python "$PYTHON_VERSION" --python-preference only-managed --allow-existing "$fresh"
+
+    log "Installing Operad Studio $VERSION"
+    "$uv" pip install --python "$fresh/bin/python" "$wheel_path" >/dev/null
+    "$fresh/bin/python" -c "import operad_studio" >/dev/null
+
+    if [[ -d "$venv" ]]; then
+        rm -rf "$app_dir/venv.previous"
+        mv "$venv" "$app_dir/venv.previous"
+    fi
+    mv "$fresh" "$venv"
+    rm -rf "$app_dir/venv.previous"
+    printf '%s\n' "$VERSION" >"$app_dir/VERSION"
+
+    local launcher="$BIN_DIR/operad"
+    cat >"$launcher" <<EOF
+#!/usr/bin/env sh
+set -eu
+export OPERAD_STUDIO_HOME="\${OPERAD_STUDIO_HOME:-$APP_HOME}"
+exec "$venv/bin/python" -m operad_studio "\$@"
+EOF
+    chmod 0755 "$launcher"
+
+    if [[ "$SKIP_MIGRATE" -eq 0 ]]; then
+        log "Applying database migrations"
+        OPERAD_STUDIO_HOME="$APP_HOME" "$launcher" migrate >/dev/null
+    fi
+
+    rm -rf "$tmp"
+    print_summary "$launcher" "release $VERSION"
+}
+
+print_summary() {
+    local launcher="$1"
+    local kind="$2"
+    cat <<EOF
+
+Installed Operad Studio ($kind).
+
+  app data  $APP_HOME
+  command   $launcher
+
+Next:
+  operad start    # serve the app on http://127.0.0.1:8000
+  operad dev      # source checkout only: Vite + FastAPI with reload
+
+EOF
+    case ":$PATH:" in
+        *":$BIN_DIR:"*) ;;
+        *) printf 'note: add %s to PATH to run operad from anywhere.\n\n' "$BIN_DIR" ;;
+    esac
+}
+
+main() {
+    parse_args "$@"
+
+    local repo_root=""
+    repo_root="$(detect_repo_root || true)"
+
+    if [[ "$MODE" == "auto" ]]; then
+        if [[ -n "$repo_root" ]]; then
+            MODE="source"
+        else
+            MODE="release"
+        fi
+    fi
+
+    if [[ -z "$APP_HOME" ]]; then
+        APP_HOME="$(default_home)"
+    fi
+    if [[ -z "$BIN_DIR" ]]; then
+        BIN_DIR="$HOME/.local/bin"
+    fi
+
+    mkdir -p \
+        "$APP_HOME"/{data,projects,models,outputs,cache,logs,config,tools} \
+        "$BIN_DIR"
+
+    command -v curl >/dev/null 2>&1 || die "curl is required"
+    command -v tar >/dev/null 2>&1 || die "tar is required"
+
+    case "$MODE" in
+        source)
+            [[ -n "$repo_root" ]] || die "source mode needs a checkout of $APP_NAME"
+            install_source "$repo_root"
+            ;;
+        release)
+            install_release
+            ;;
+        *)
+            die "unknown mode: $MODE"
+            ;;
+    esac
+}
+
+main "$@"

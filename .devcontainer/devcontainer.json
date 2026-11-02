@@ -1,0 +1,40 @@
+{
+  "name": "Operad Studio",
+  "dockerComposeFile": ["../compose.yaml"],
+  "service": "dev",
+  "workspaceFolder": "/workspace",
+  "shutdownAction": "stopCompose",
+  "remoteUser": "app",
+  "forwardPorts": [8000, 5173],
+  "portsAttributes": {
+    "8000": {
+      "label": "API",
+      "onAutoForward": "silent"
+    },
+    "5173": {
+      "label": "Vite",
+      "onAutoForward": "openBrowser"
+    }
+  },
+  "postCreateCommand": "uv sync --frozen --project apps/api && npm --prefix apps/web ci --include=dev && uv run --project apps/api operad migrate",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "charliermarsh.ruff",
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "oxc.oxc-vscode",
+        "EditorConfig.EditorConfig",
+        "ms-azuretools.vscode-docker",
+        "tamasfe.even-better-toml"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "/workspace/apps/api/.venv/bin/python",
+        "python.analysis.extraPaths": ["/workspace/apps/api/src"],
+        "python.testing.pytestEnabled": true,
+        "python.testing.pytestArgs": ["apps/api/tests"],
+        "ruff.path": ["/workspace/apps/api/.venv/bin/ruff"]
+      }
+    }
+  }
+}

@@ -1,0 +1,57 @@
+# Development-only Compose environment. One service with API, Vite, and all
+# toolchains. Production is the native installer, not Docker.
+#
+# The venv and node_modules are named volumes over the checkout paths: the
+# container uses only those, so dev happens inside the container only.
+name: operad-studio
+
+services:
+  dev:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        PYTHON_VERSION: ${PYTHON_VERSION:-3.14}
+        NODE_VERSION: ${NODE_VERSION:-26.13.0}
+        UV_VERSION: ${UV_VERSION:-0.13.6}
+    image: operad-studio-dev
+    init: true
+    working_dir: /workspace
+    command: ["sleep", "infinity"]
+    environment:
+      OPERAD_STUDIO_HOME: /home/app/.local/share/operad-studio
+      OPERAD_STUDIO_POLLING: ${OPERAD_STUDIO_POLLING:-0}
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - .:/workspace
+      - operad-api-venv:/workspace/apps/api/.venv
+      - operad-node-modules:/workspace/apps/web/node_modules
+      - operad-home:/home/app/.local/share/operad-studio
+      - operad-npm-cache:/home/app/.npm
+      - operad-uv-cache:/home/app/.cache/uv
+    healthcheck:
+      # The entrypoint syncs dependencies before the command runs, so this only
+      # needs to confirm the environments exist. `bin/operad` is installed by
+      # that sync, not baked into the image, so it cannot be probed here.
+      test:
+        [
+          "CMD-SHELL",
+          "test -x /workspace/apps/api/.venv/bin/python && test -f /workspace/apps/web/node_modules/vite/package.json",
+        ]
+      interval: 2s
+      timeout: 2s
+      retries: 60
+      start_period: 30s
+    stdin_open: true
+    tty: true
+
+volumes:
+  operad-api-venv:
+  operad-node-modules:
+  operad-home:
+  operad-npm-cache:
+  operad-uv-cache:

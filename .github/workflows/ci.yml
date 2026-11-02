@@ -1,0 +1,177 @@
+name: CI
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.14"
+  NODE_VERSION: "26.13.0"
+  UV_VERSION: "0.13.6"
+
+jobs:
+  python:
+    name: Python
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+
+      - name: Sync dependencies
+        run: uv sync --project apps/api --frozen
+
+      - name: Lint
+        run: uv run --project apps/api ruff check apps/api
+
+      - name: Format check
+        run: uv run --project apps/api ruff format --check apps/api
+
+      - name: Tests
+        working-directory: apps/api
+        run: uv run pytest
+
+  web:
+    name: Web
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install dependencies
+        run: npm --prefix apps/web ci --include=dev
+
+      - name: Lint
+        run: npm --prefix apps/web run lint
+
+      - name: Typecheck
+        run: npm --prefix apps/web run typecheck
+
+      - name: Build
+        run: npm --prefix apps/web run build
+
+  installers:
+    name: Installers
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: ShellCheck
+        run: shellcheck -x scripts/install.sh scripts/build-release.sh docker/entrypoint.sh
+
+      - name: Parse the PowerShell installer
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PWD 'scripts/install.ps1'), [ref]$tokens, [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+
+      - name: Fail cleanly when the wheel is missing
+        shell: pwsh
+        run: |
+          $env:OPERAD_STUDIO_HOME = Join-Path $env:RUNNER_TEMP 'operad-installer-check'
+          $log = Join-Path $env:RUNNER_TEMP 'installer-check.log'
+          & pwsh -NoProfile -File ./scripts/install.ps1 -Release -Version 0.0.0 `
+            -Wheel (Join-Path $env:RUNNER_TEMP 'missing.whl') *> $log
+          $exit = $LASTEXITCODE
+          $output = Get-Content -LiteralPath $log -Raw
+          if ($exit -eq 0) { throw 'the installer accepted a missing wheel' }
+          if ($output -notmatch 'wheel not found') {
+            throw "unexpected installer output: $output"
+          }
+          $LASTEXITCODE = 0
+
+  docker:
+    name: Docker dev image
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: false
+          tags: operad-studio-dev:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  release-smoke:
+    name: Release install smoke test
+    runs-on: ubuntu-24.04
+    needs: [python, web]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Build the release assets
+        run: ./scripts/build-release.sh
+
+      - name: Install the wheel into a temporary home
+        run: |
+          dest="$RUNNER_TEMP/operad"
+          wheel="$(find dist -maxdepth 1 -name 'operad_studio-*.whl' -print -quit)"
+          ./dist/install.sh --release --wheel "$wheel" \
+            --home "$dest" --bin-dir "$dest/bin"
+          "$dest/bin/operad" version
+          "$dest/bin/operad" doctor
+
+      - name: Start the installed app and check the API and SPA
+        run: |
+          dest="$RUNNER_TEMP/operad"
+          "$dest/bin/operad" start --port 8123 --no-open >"$RUNNER_TEMP/start.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+
+          for _ in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8123/api/health >"$RUNNER_TEMP/health.json"; then
+              break
+            fi
+            sleep 1
+          done
+
+          cat "$RUNNER_TEMP/health.json"
+          grep -q '"status":"ok"' "$RUNNER_TEMP/health.json"
+          curl -fsS http://127.0.0.1:8123/ | grep -q '<div id="root">'
+
+      - name: Upload diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-smoke-logs
+          path: |
+            ${{ runner.temp }}/start.log
+            ${{ runner.temp }}/health.json
+          if-no-files-found: ignore
