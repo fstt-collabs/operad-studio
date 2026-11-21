@@ -14,7 +14,7 @@
     The release asset with the same name is the user-facing one-liner installer.
 
 .EXAMPLE
-    irm https://github.com/bilal-houari/operad-studio/releases/latest/download/install.ps1 | iex
+    irm https://github.com/fstt-collabs/operad-studio/releases/latest/download/install.ps1 | iex
 
 .EXAMPLE
     .\scripts\install.ps1 -Force
@@ -48,7 +48,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $AppName = 'operad-studio'
-$Repo = if ($env:OPERAD_STUDIO_REPO) { $env:OPERAD_STUDIO_REPO } else { 'bilal-houari/operad-studio' }
+$Repo = if ($env:OPERAD_STUDIO_REPO) { $env:OPERAD_STUDIO_REPO } else { 'fstt-collabs/operad-studio' }
 $UvVersion = if ($env:UV_VERSION) { $env:UV_VERSION } else { '0.13.6' }
 $PythonVersion = if ($env:OPERAD_STUDIO_PYTHON) { $env:OPERAD_STUDIO_PYTHON } else { '3.14' }
 
@@ -180,6 +180,21 @@ function Initialize-AppEnvironment {
     $env:UV_CACHE_DIR = Join-Path $AppHome 'cache\uv'
 }
 
+function Write-InstallMarker {
+    param(
+        [Parameter(Mandatory = $true)][string]$Mode,
+        [string]$VersionLabel
+    )
+
+    $lines = @("mode=$Mode")
+    if ($VersionLabel) { $lines += "version=$VersionLabel" }
+    [IO.File]::WriteAllLines(
+        (Join-Path $AppHome '.operad-studio-install'),
+        $lines,
+        [Text.UTF8Encoding]::new($false)
+    )
+}
+
 function Write-Launcher {
     param(
         [Parameter(Mandatory = $true)][string]$Python,
@@ -299,6 +314,7 @@ function Install-Source {
     }
 
     $launcher = Write-Launcher -Python $python -RepoRoot $RepoRoot
+    Write-InstallMarker -Mode 'source'
     if (-not $SkipMigrate) { Invoke-Migrate -Python $python }
 
     Add-ToUserPath -Directory $BinDir
@@ -406,6 +422,7 @@ function Install-Release {
 
         $python = Join-Path $venv 'Scripts\python.exe'
         $launcher = Write-Launcher -Python $python
+        Write-InstallMarker -Mode 'release' -VersionLabel $resolvedVersion
         if (-not $SkipMigrate) { Invoke-Migrate -Python $python }
 
         Add-ToUserPath -Directory $BinDir
@@ -476,6 +493,13 @@ try {
         $BinDir = Join-Path $AppHome 'bin'
     }
     $BinDir = [IO.Path]::GetFullPath((Resolve-AppPath $BinDir))
+
+    if ($AppHome -eq [IO.Path]::GetPathRoot($AppHome) -or $AppHome -eq $env:USERPROFILE) {
+        Fail "refusing to use $AppHome as the app home"
+    }
+    if ($BinDir -eq [IO.Path]::GetPathRoot($BinDir) -or $BinDir -eq $env:USERPROFILE) {
+        Fail "refusing to use $BinDir as the bin directory"
+    }
 
     foreach ($name in @('data', 'projects', 'models', 'outputs', 'cache', 'logs', 'config', 'tools')) {
         New-Item -ItemType Directory -Force -Path (Join-Path $AppHome $name) | Out-Null

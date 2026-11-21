@@ -10,7 +10,7 @@
 set -euo pipefail
 
 APP_NAME="operad-studio"
-REPO="${OPERAD_STUDIO_REPO:-bilal-houari/operad-studio}"
+REPO="${OPERAD_STUDIO_REPO:-fstt-collabs/operad-studio}"
 UV_VERSION="${UV_VERSION:-0.13.6}"
 PYTHON_VERSION="${OPERAD_STUDIO_PYTHON:-3.14}"
 
@@ -58,6 +58,36 @@ log() {
 die() {
     printf 'error: %s\n' "$*" >&2
     exit 1
+}
+
+# Every removal in this script goes through safe_rm_rf. An empty or "/" target
+# must never reach `rm -rf`, even if a variable is malformed.
+safe_rm_rf() {
+    local target="${1-}"
+    [[ -n "$target" ]] || die "refusing to remove an empty path"
+    [[ "$target" != "/" && "$target" != "." && "$target" != ".." ]] ||
+        die "refusing to remove '$target'"
+    [[ "$target" == /* ]] || die "refusing to remove relative path '$target'"
+    [[ "$target" != "$HOME" ]] || die "refusing to remove the home directory"
+    rm -rf -- "$target"
+}
+
+# Reject directories that could make an install (or later uninstall) unsafe.
+validate_target_dir() {
+    local label="$1" value="$2"
+    [[ -n "$value" ]] || die "$label is empty"
+    [[ "$value" == /* ]] || die "$label must be an absolute path: '$value'"
+    [[ "$value" != "/" && "$value" != "$HOME" ]] ||
+        die "$label must not be / or $HOME: '$value'"
+}
+
+write_marker() {
+    local mode="$1" version="${2-}"
+    mkdir -p "$APP_HOME"
+    {
+        printf 'mode=%s\n' "$mode"
+        [[ -z "$version" ]] || printf 'version=%s\n' "$version"
+    } >"$APP_HOME/.operad-studio-install"
 }
 
 parse_args() {
@@ -174,7 +204,7 @@ ensure_uv() {
         "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${target}.tar.gz" \
         | tar -xz -C "$tmp" --strip-components=1
     install -m 0755 "$tmp/uv" "$uv_bin"
-    rm -rf "$tmp"
+    safe_rm_rf "$tmp"
     printf '%s\n' "$uv_bin"
 }
 
@@ -215,7 +245,7 @@ install_source() {
                 curl -fsSL "$OPERAD_STUDIO_WEB_DIST_URL" -o "$tmp/web.tar.gz"
                 mkdir -p "$dist"
                 tar -xzf "$tmp/web.tar.gz" -C "$dist" --strip-components=1
-                rm -rf "$tmp"
+                safe_rm_rf "$tmp"
             elif npm_available; then
                 log "Installing and building the web UI"
                 (
@@ -238,6 +268,7 @@ export OPERAD_STUDIO_ROOT="\${OPERAD_STUDIO_ROOT:-$repo_root}"
 exec "$repo_root/apps/api/.venv/bin/python" -m operad_studio "\$@"
 EOF
     chmod 0755 "$launcher"
+    write_marker "source"
 
     if [[ "$SKIP_MIGRATE" -eq 0 ]]; then
         log "Applying database migrations"
@@ -329,12 +360,13 @@ install_release() {
     "$fresh/bin/python" -c "import operad_studio" >/dev/null
 
     if [[ -d "$venv" ]]; then
-        rm -rf "$app_dir/venv.previous"
+        safe_rm_rf "$app_dir/venv.previous"
         mv "$venv" "$app_dir/venv.previous"
     fi
     mv "$fresh" "$venv"
-    rm -rf "$app_dir/venv.previous"
+    safe_rm_rf "$app_dir/venv.previous"
     printf '%s\n' "$VERSION" >"$app_dir/VERSION"
+    write_marker "release" "$VERSION"
 
     local launcher="$BIN_DIR/operad"
     cat >"$launcher" <<EOF
@@ -350,7 +382,7 @@ EOF
         OPERAD_STUDIO_HOME="$APP_HOME" "$launcher" migrate >/dev/null
     fi
 
-    rm -rf "$tmp"
+    safe_rm_rf "$tmp"
     print_summary "$launcher" "release $VERSION"
 }
 
@@ -395,6 +427,9 @@ main() {
     if [[ -z "$BIN_DIR" ]]; then
         BIN_DIR="$HOME/.local/bin"
     fi
+
+    validate_target_dir "app home" "$APP_HOME"
+    validate_target_dir "bin directory" "$BIN_DIR"
 
     mkdir -p \
         "$APP_HOME"/{data,projects,models,outputs,cache,logs,config,tools} \
