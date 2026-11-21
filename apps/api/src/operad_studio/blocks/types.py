@@ -66,6 +66,11 @@ class DataType(BaseModel):
             )
         return parameters
 
+    def __hash__(self) -> int:
+        # Pydantic generates this at runtime for frozen models, but pyright
+        # cannot infer it from `ConfigDict(frozen=True)`.
+        return hash((self.kind, self.parameters))
+
     def __str__(self) -> str:
         if not self.parameters:
             return self.kind.value
