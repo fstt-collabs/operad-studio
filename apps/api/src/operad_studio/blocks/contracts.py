@@ -1,0 +1,74 @@
+"""Declarative contracts for blocks and their ports."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from operad_studio.blocks.types import DataType
+
+_PORT_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+_BLOCK_ID = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$")
+
+
+class Port(BaseModel):
+    """One input or output of a block.
+
+    ``required`` is what pipeline validation will check for inputs; every port
+    carries it so definitions stay uniform.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str = Field(pattern=_PORT_NAME.pattern)
+    data_type: DataType
+    required: bool = True
+
+
+class BlockDefinition(BaseModel):
+    """Static description of a block, with no runtime state or logic."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str = Field(pattern=_BLOCK_ID.pattern)
+    name: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+    description: str = ""
+    inputs: tuple[Port, ...] = ()
+    outputs: tuple[Port, ...] = ()
+    config_schema: dict[str, Any] = Field(
+        default_factory=lambda: {"type": "object", "properties": {}}
+    )
+
+    @model_validator(mode="after")
+    def _unique_port_names(self) -> BlockDefinition:
+        for field_name in ("inputs", "outputs"):
+            names = [port.name for port in getattr(self, field_name)]
+            if len(names) != len(set(names)):
+                raise ValueError(f"{field_name} contain duplicate port names")
+        return self
+
+    @classmethod
+    def from_config_model(
+        cls,
+        *,
+        id: str,
+        name: str,
+        version: str,
+        config_model: type[BaseModel],
+        inputs: tuple[Port, ...] = (),
+        outputs: tuple[Port, ...] = (),
+        description: str = "",
+    ) -> BlockDefinition:
+        """Build a definition whose config schema is a Pydantic model's JSON Schema."""
+        return cls(
+            id=id,
+            name=name,
+            version=version,
+            description=description,
+            inputs=inputs,
+            outputs=outputs,
+            config_schema=config_model.model_json_schema(),
+        )
