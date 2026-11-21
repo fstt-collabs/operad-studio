@@ -2,7 +2,7 @@
 
 Operad Studio is a local-first, single-user data pipeline studio. This
 repository is deliberately a **scaffold**: the platform foundation exists, but
-projects, files, pipelines, and execution are not implemented.
+projects, files, pipeline execution, and artifacts are not implemented.
 
 ## Scope
 
@@ -23,6 +23,7 @@ apps/api/src/operad_studio/
   cli/              `operad` command and process management
   migrations/       Alembic environment and revisions
   paths.py          platform data layout and env overrides
+  pipelines/        pipeline definitions, validation, and wiring
 apps/api/tests/     pytest suite
 apps/web/           Vite + React + TypeScript SPA
 scripts/            native installers and release builder
