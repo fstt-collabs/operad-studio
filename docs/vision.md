@@ -1,5 +1,7 @@
 # What Operad Studio is
 
+*This document is only for context. It is not a source of truth and may be out of date.*
+
 Operad Studio is a local, single-user web app. It is installed on your machine, run there, and opened in a browser. All data stays on that machine.
 
 It is a visual wrapper around scikit-learn. You assemble blocks into pipelines to process data and train machine learning models instead of writing the code by hand.
