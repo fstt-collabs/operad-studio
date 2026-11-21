@@ -74,6 +74,5 @@ jobs:
           else
             gh release create "$TAG" dist/* \
               --title "Operad Studio $TAG" \
-              --generate-notes \
-              --verify-tag
+              --generate-notes
           fi
