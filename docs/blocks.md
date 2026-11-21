@@ -49,5 +49,6 @@ consumes one.
 
 ## Out of scope here
 
-Loading a pipeline file, validating links, running blocks, and persisting
-artifacts belong to issues #5, #2, and #3 respectively.
+Loading a pipeline file and validating links is covered by the
+[pipeline manager](pipelines.md) (#5). Running blocks and persisting artifacts
+belong to issues #2 and #3 respectively.
