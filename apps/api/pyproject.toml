@@ -20,6 +20,7 @@ operad = "operad_studio.cli:main"
 [dependency-groups]
 dev = [
     "httpx>=0.28,<1",
+    "pyright>=1.1,<2",
     "pytest>=8,<10",
     "ruff>=0.11,<1",
 ]
@@ -41,6 +42,13 @@ package = true
 line-length = 100
 target-version = "py313"
 src = ["src", "tests"]
+
+[tool.pyright]
+include = ["src", "tests"]
+pythonVersion = "3.13"
+# Standard catches real mismatches without requiring annotations on every
+# pytest fixture. Move to strict once the scaffold is fully annotated.
+typeCheckingMode = "standard"
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "UP", "B", "SIM", "RUF"]

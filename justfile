@@ -43,6 +43,7 @@ test:
 check:
     uv run --project apps/api ruff check apps/api
     uv run --project apps/api ruff format --check apps/api
+    uv run --project apps/api pyright --project "{{justfile_directory()}}/apps/api/pyproject.toml"
     npm --prefix apps/web run lint
     npm --prefix apps/web run typecheck
 
@@ -50,6 +51,7 @@ check:
 check-docker:
     docker compose run --rm dev uv run --project apps/api ruff check apps/api
     docker compose run --rm dev uv run --project apps/api ruff format --check apps/api
+    docker compose run --rm dev pyright --project /workspace/apps/api/pyproject.toml
     docker compose run --rm dev npm --prefix apps/web run lint
     docker compose run --rm dev npm --prefix apps/web run typecheck
 
