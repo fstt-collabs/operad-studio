@@ -1,0 +1,83 @@
+# Pipeline definitions
+
+Issue #5 adds the pipeline manager. It turns a JSON definition into a
+validated, ordered chain of blocks using the contracts from [blocks](blocks.md).
+There is no execution logic here; that is issue #2. The implementation lives in
+`operad_studio.pipelines`.
+
+## Format
+
+A definition is a JSON object with a `name`, a non-empty list of `blocks`, and a
+list of `links`:
+
+```json
+{
+  "name": "example",
+  "blocks": [
+    { "id": "load", "block": "source", "config": { "path": "in.csv" } },
+    { "id": "scale", "block": "transform", "config": { "strategy": "scale" } },
+    { "id": "save", "block": "sink", "config": { "path": "out.csv" } }
+  ],
+  "links": [
+    { "source": { "block": "load", "port": "data" },
+      "target": { "block": "scale", "port": "data" } },
+    { "source": { "block": "scale", "port": "data" },
+      "target": { "block": "save", "port": "data" } }
+  ]
+}
+```
+
+- `blocks[].id` is a per-pipeline identifier (lowercase identifier, e.g. `load`).
+- `blocks[].block` is a **block id** from the registry (e.g. `source`, or a
+  dotted id such as `builtin.source`).
+- `blocks[].config` is a JSON object passed through to the block. It defaults
+  to `{}`.
+- A link names an output port on one instance (`source`) and an input port on
+  another (`target`), each as `{ "block": <instance id>, "port": <name> }`.
+
+## Validation
+
+`PipelineManager` resolves a definition against a `BlockRegistry` and rejects
+invalid input with a `PipelineDefinitionError` subclass whose message names the
+offending instance and port:
+
+| Error | Meaning |
+| --- | --- |
+| `DuplicateBlockInstanceError` | Two instances share the same `id`. |
+| `UnknownBlockError` | A block id or link endpoint is not known. |
+| `UnknownPortError` | A link names a port the block does not declare. |
+| `MissingRequiredInputError` | A required input has no incoming link. |
+| `MultipleInputLinksError` | More than one link feeds the same input port. |
+| `IncompatiblePortTypeError` | `is_compatible()` rejects the output/input types. |
+| `NonLinearPipelineError` | A block has more than one upstream or downstream block. |
+| `CycleError` | The links contain a cycle, so no execution order exists. |
+
+Config values are carried through as data. Validating them against the block's
+`config_schema` needs a JSON Schema validator and is left to a later change;
+the manager checks only that config is a JSON object.
+
+## Wiring output
+
+`load(path)` reads a JSON file; `parse(mapping)` validates an in-memory
+definition. Both return a `WiredPipeline`:
+
+- `name` — the definition name.
+- `steps` — block instances in **execution order** (topologically sorted).
+  With no links, isolated blocks come first in id order.
+- Each `WiredBlock` has its `id`, the registered `definition`, its `config`,
+  and `inputs`: a mapping from input port name to `InputBinding(block, port)`
+  describing the upstream output that feeds it.
+
+```python
+from operad_studio.blocks import builtin_registry
+from operad_studio.pipelines import PipelineManager
+
+pipeline = PipelineManager(builtin_registry()).load("pipeline.json")
+for step in pipeline.steps:
+    print(step.id, step.definition.id, step.inputs)
+```
+
+## Out of scope here
+
+Running blocks, storing artifacts, HTTP endpoints, and database models are not
+part of this change (issues #2 and #3, and later frontend work).
