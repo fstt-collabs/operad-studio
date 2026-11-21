@@ -110,6 +110,11 @@ def _build_parser() -> argparse.ArgumentParser:
     version = sub.add_parser("version", help="print the version")
     version.set_defaults(func=_cmd_version)
 
+    uninstall = sub.add_parser("uninstall", help="remove this installed release")
+    uninstall.add_argument("--data", action="store_true", help="also remove local data")
+    uninstall.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+    uninstall.set_defaults(func=_cmd_uninstall)
+
     return parser
 
 
@@ -121,6 +126,122 @@ def _build_parser() -> argparse.ArgumentParser:
 def _cmd_version(_args: argparse.Namespace) -> int:
     print(__version__)
     return 0
+
+
+def _cmd_uninstall(args: argparse.Namespace) -> int:
+    """Remove an installed release, but never user data unless asked.
+
+    Only fixed children of the app home are removed, and only when the home
+    carries the marker written by the installer. A source checkout is never
+    removed from here.
+    """
+
+    if find_repo_root() is not None:
+        print(
+            "operad: uninstall is for installed releases; "
+            "remove the checkout and its environments yourself",
+            file=sys.stderr,
+        )
+        return 1
+
+    paths = get_paths()
+    home = paths.home.resolve()
+    if home == Path(home.anchor) or home == Path.home().resolve():
+        print(f"operad: refusing to uninstall from {home}", file=sys.stderr)
+        return 1
+
+    marker = home / ".operad-studio-install"
+    try:
+        mode = next(
+            (
+                line.split("=", 1)[1].strip()
+                for line in marker.read_text(encoding="utf-8").splitlines()
+                if line.startswith("mode=")
+            ),
+            "",
+        )
+    except OSError:
+        mode = ""
+    if mode != "release":
+        print(f"operad: no release install marker at {marker}", file=sys.stderr)
+        return 1
+
+    targets = [home / name for name in ("app", "tools", "cache")]
+    if args.data:
+        for path in (
+            paths.data,
+            paths.projects,
+            paths.models,
+            paths.outputs,
+            paths.logs,
+            paths.config,
+        ):
+            resolved = path.resolve()
+            if resolved != home and resolved.is_relative_to(home):
+                targets.append(resolved)
+
+    launcher = _installed_launcher(home)
+    print(f"Removing Operad Studio from {home}")
+    for target in targets:
+        print(f"  {target}")
+    if launcher is not None:
+        print(f"  {launcher}")
+    if not args.data:
+        print("(local data is kept; pass --data to remove it)")
+
+    if not args.yes:
+        try:
+            reply = input("Remove these paths? [y/N] ")
+        except EOFError:
+            print("operad: not a terminal; pass --yes to confirm", file=sys.stderr)
+            return 1
+        if reply.strip().lower() not in {"y", "yes"}:
+            print("operad: aborted", file=sys.stderr)
+            return 1
+
+    for target in targets:
+        try:
+            if target.is_symlink() or target.is_dir():
+                shutil.rmtree(target)
+            elif target.exists():
+                target.unlink()
+        except OSError as exc:
+            print(f"operad: could not remove {target}: {exc}", file=sys.stderr)
+
+    if launcher is not None:
+        with contextlib.suppress(OSError):
+            launcher.unlink()
+
+    with contextlib.suppress(OSError):
+        marker.unlink()
+    with contextlib.suppress(OSError):
+        home.rmdir()
+
+    print("Operad Studio uninstalled.")
+    return 0
+
+
+def _installed_launcher(home: Path) -> Path | None:
+    override = os.environ.get("OPERAD_BIN_DIR", "").strip()
+    if override:
+        bin_dir = Path(override).expanduser().resolve()
+    elif os.name == "nt":
+        bin_dir = home / "bin"
+    else:
+        bin_dir = Path.home() / ".local" / "bin"
+
+    names = ("operad.cmd", "operad") if os.name == "nt" else ("operad",)
+    for name in names:
+        candidate = bin_dir / name
+        if not candidate.is_file():
+            continue
+        try:
+            content = candidate.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if str(home) in content:
+            return candidate
+    return None
 
 
 def _cmd_paths(args: argparse.Namespace) -> int:

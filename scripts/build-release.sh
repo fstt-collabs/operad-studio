@@ -10,6 +10,7 @@
 #     SHA256SUMS
 #     install.sh
 #     install.ps1
+#     uninstall.sh
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -151,7 +152,8 @@ cp "$WHEEL" "$OUT_DIR/$WHEEL_NAME"
 printf '%s\n' "$VERSION" >"$OUT_DIR/version.txt"
 cp "$ROOT/scripts/install.sh" "$OUT_DIR/install.sh"
 cp "$ROOT/scripts/install.ps1" "$OUT_DIR/install.ps1"
-chmod 0755 "$OUT_DIR/install.sh"
+cp "$ROOT/scripts/uninstall.sh" "$OUT_DIR/uninstall.sh"
+chmod 0755 "$OUT_DIR/install.sh" "$OUT_DIR/uninstall.sh"
 
 sha256() {
     if command -v sha256sum >/dev/null 2>&1; then
@@ -166,7 +168,7 @@ sha256() {
 (
     cd "$OUT_DIR"
     : >SHA256SUMS
-    for asset in "$WHEEL_NAME" version.txt install.sh install.ps1; do
+    for asset in "$WHEEL_NAME" version.txt install.sh install.ps1 uninstall.sh; do
         printf '%s  %s\n' "$(sha256 "$asset")" "$asset" >>SHA256SUMS
     done
 )

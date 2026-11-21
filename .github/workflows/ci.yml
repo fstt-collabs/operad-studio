@@ -71,7 +71,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: ShellCheck
-        run: shellcheck -x scripts/install.sh scripts/build-release.sh docker/entrypoint.sh
+        run: shellcheck -x scripts/install.sh scripts/uninstall.sh scripts/build-release.sh docker/entrypoint.sh
 
       - name: Parse the PowerShell installer
         shell: pwsh

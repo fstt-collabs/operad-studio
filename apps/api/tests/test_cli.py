@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+from argparse import Namespace
 from unittest import mock
 
 cli_main = importlib.import_module("operad_studio.cli.main")
@@ -26,3 +27,51 @@ def test_windows_batch_shim_keeps_quoted_paths() -> None:
         r"C:\Windows\System32\cmd.exe /d /s /c "
         r'""C:\Program Files\nodejs\npm.CMD" run dev -- --host 127.0.0.1"'
     )
+
+
+def _fake_install(tmp_path, *, mode: str = "release"):
+    home = tmp_path / "home"
+    (home / "app").mkdir(parents=True)
+    (home / "data").mkdir()
+    (home / ".operad-studio-install").write_text(f"mode={mode}\n", encoding="utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    launcher = bin_dir / "operad"
+    launcher.write_text(f'export OPERAD_STUDIO_HOME="{home}"\n', encoding="utf-8")
+    return home, launcher
+
+
+def _uninstall(tmp_path, home, *, data: bool = False) -> int:
+    with (
+        mock.patch.object(cli_main, "find_repo_root", return_value=None),
+        mock.patch.dict(
+            cli_main.os.environ,
+            {"OPERAD_STUDIO_HOME": str(home), "OPERAD_BIN_DIR": str(tmp_path / "bin")},
+        ),
+    ):
+        return cli_main._cmd_uninstall(Namespace(data=data, yes=True))
+
+
+def test_uninstall_refuses_without_a_marker(tmp_path) -> None:
+    home = tmp_path / "home"
+    (home / "data").mkdir(parents=True)
+
+    assert _uninstall(tmp_path, home) == 1
+    assert (home / "data").is_dir()
+
+
+def test_uninstall_keeps_data_by_default(tmp_path) -> None:
+    home, launcher = _fake_install(tmp_path)
+
+    assert _uninstall(tmp_path, home) == 0
+    assert not (home / "app").exists()
+    assert not launcher.exists()
+    assert not (home / ".operad-studio-install").exists()
+    assert (home / "data").is_dir()
+
+
+def test_uninstall_can_remove_data(tmp_path) -> None:
+    home, _ = _fake_install(tmp_path)
+
+    assert _uninstall(tmp_path, home, data=True) == 0
+    assert not (home / "data").exists()
