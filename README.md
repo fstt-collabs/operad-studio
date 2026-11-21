@@ -1,6 +1,6 @@
 # Operad Studio
 
-A local-first visual data pipeline studio.
+A local-first visual data pipeline studio. See [docs/vision.md](docs/vision.md) for the idea in a few words.
 
 ## Install
 
