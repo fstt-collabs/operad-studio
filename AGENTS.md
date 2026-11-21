@@ -19,6 +19,7 @@ projects, files, pipelines, and execution are not implemented.
 ```text
 apps/api/src/operad_studio/
   api/              FastAPI app, settings, SQLAlchemy, routers
+  blocks/           block contracts, port types, and registry
   cli/              `operad` command and process management
   migrations/       Alembic environment and revisions
   paths.py          platform data layout and env overrides
