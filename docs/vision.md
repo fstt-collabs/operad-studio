@@ -1,13 +1,11 @@
 # What Operad Studio is
 
-Operad Studio is a local, single-user web app. You install it on your machine, run it, and open it in your browser instead of launching it from a start menu. It is yours alone, and everything stays on your computer.
+Operad Studio is a local, single-user web app. It is installed on your machine, run there, and opened in a browser. All data stays on that machine.
 
-It is a visual wrapper around scikit-learn. Instead of writing glue code, you build pipelines in a node-based editor to process data and train machine learning models.
+It is a visual wrapper around scikit-learn. You assemble blocks into pipelines to process data and train machine learning models instead of writing the code by hand.
 
-The flow is direct: open the app, create or open a project, upload a data file such as a CSV, then assemble a pipeline from blocks. Blocks load data, transform it with operations like scaling and encoding, fit models, make predictions, and create visuals. Each block has inputs, outputs, and parameters, and pipelines are linear.
+A project holds data files and any number of pipelines. A typical session is to create or open a project, upload a CSV, then add blocks to a pipeline. Blocks load data, scale or encode it, fit models, make predictions, and produce charts. Each block has inputs, outputs, and parameters. Pipelines are linear.
 
-Models and other results become artifacts that the rest of the pipeline can use. You can test a model, run predictions, and draw charts from the same flow, all through nodes.
+Fitted models and other outputs are stored as artifacts and can be used by later blocks. A pipeline can test a model, run predictions, and draw results from the same data.
 
-A FastAPI backend serves the app, a Vite/React frontend provides the browser interface, and SQLite holds metadata such as projects. The actual data files, trained models, and outputs live on the filesystem.
-
-That is the whole idea: a quiet, local place to turn data into models with blocks.
+The backend is FastAPI and the frontend is Vite/React. SQLite stores metadata such as projects and pipelines; data files, models, and other artifacts are stored on the filesystem.
