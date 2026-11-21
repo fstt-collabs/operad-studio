@@ -1,6 +1,65 @@
-# Development
+# Operad Studio
 
-## Requirements
+A local-first visual data pipeline studio.
+
+## Install
+
+One command installs the app, its Python environment, the web UI, and the
+`operad` command. Python and Node.js are not required on your machine.
+
+Linux / macOS:
+
+```bash
+curl -fsSL https://github.com/fstt-collabs/operad-studio/releases/latest/download/install.sh | bash
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://github.com/fstt-collabs/operad-studio/releases/latest/download/install.ps1 | iex
+```
+
+The installer downloads its own `uv` and Python into the app home, installs the
+release wheel, applies database migrations, and writes an `operad` launcher.
+Add the launcher directory to `PATH` if it is not already there: `~/.local/bin`
+on Linux/macOS, or the `bin` folder inside the app home on Windows.
+
+Start the app and open <http://127.0.0.1:8000>:
+
+```bash
+operad start
+operad doctor   # check the install
+operad paths    # show the data directories
+```
+
+The installer accepts `--version`, `--home`, and `--bin-dir`. By default data
+lives in `~/.local/share/operad-studio` (Linux/WSL),
+`~/Library/Application Support/operad-studio` (macOS), or
+`%LOCALAPPDATA%\operad-studio` (Windows).
+
+### Uninstall
+
+```bash
+operad uninstall          # removes the app, keeps your data
+operad uninstall --data   # also removes projects, models, outputs, and logs
+```
+
+The same command works on Windows. A standalone script is also published with
+each release:
+
+```bash
+curl -fsSL https://github.com/fstt-collabs/operad-studio/releases/latest/download/uninstall.sh -o uninstall.sh
+bash uninstall.sh --dry-run
+bash uninstall.sh --data
+```
+
+Uninstalling only removes paths recorded in the install marker and the
+launcher. If you overrode directories with `OPERAD_STUDIO_*_DIR`, remove those
+yourself.
+
+## Development
+
+### Requirements
 
 - Python 3.13+ (3.14 is used in CI and the container; uv can install it)
 - [uv](https://docs.astral.sh/uv/)
@@ -8,7 +67,7 @@
 - [just](https://github.com/casey/just) 1.56+ (optional, but the commands below use it)
 - Docker 24+ with Compose v2 (optional, for the container workflow)
 
-## Native workflow
+### Native workflow
 
 The web workspace uses npm on the host and in the container. Run from the
 repository root:
@@ -21,7 +80,7 @@ just dev       # Vite and uvicorn with reload
 - Web: <http://127.0.0.1:5173>
 - API docs: <http://127.0.0.1:8000/api/docs>
 
-### Windows
+#### Windows
 
 The native workflow runs in PowerShell or `cmd.exe`; it does not need WSL,
 Git Bash, or a separate Python install. Install uv, Node.js 22+, and just
@@ -61,7 +120,7 @@ polling. Use `--polling` (or `OPERAD_STUDIO_POLLING=1`) only when events do not
 propagate, such as Docker/WSL bind mounts, network shares, or OneDrive-synced
 checkouts.
 
-## Container workflow
+### Container workflow
 
 The container is for development only. It mounts the checkout at `/workspace`
 and mounts named volumes over `apps/api/.venv` and `apps/web/node_modules`.
@@ -119,7 +178,7 @@ Container recipes mirror the native ones:
 `just shell` opens a shell in the container. `docker compose down -v` also
 deletes the named volumes (venv, `node_modules`, app data, caches).
 
-### VS Code dev container
+#### VS Code dev container
 
 Reopen the checkout in the included dev container. It uses the same
 `compose.yaml` `dev` service, forwards ports 8000 and 5173, and syncs the
@@ -131,7 +190,7 @@ Start the dev loop from a terminal in the container:
 operad dev --host 0.0.0.0
 ```
 
-## Checks
+### Checks
 
 ```bash
 just check       # Ruff, frontend lint, typecheck
@@ -158,17 +217,10 @@ container.
 toolchain and does not need Docker. The release builder is a bash script, so on
 Windows run it from WSL or CI instead.
 
-## Configuration and data
+### Configuration and data
 
-Data lives outside the checkout, in the platform app home:
-
-| Platform | Default |
-| --- | --- |
-| Linux / WSL | `~/.local/share/operad-studio` |
-| macOS | `~/Library/Application Support/operad-studio` |
-| Windows | `%LOCALAPPDATA%\operad-studio` |
-
-In the container, `OPERAD_STUDIO_HOME` points at
+Data lives outside the checkout, in the platform app home (see the defaults
+above). In the container, `OPERAD_STUDIO_HOME` points at
 `/home/app/.local/share/operad-studio`, backed by the `operad-home` volume.
 
 ```bash
@@ -186,7 +238,7 @@ shell:
 OPERAD_STUDIO_POLLING=1 just dev-docker
 ```
 
-## Layout
+### Layout
 
 ```text
 apps/api/        FastAPI app, CLI, migrations, tests
@@ -197,7 +249,7 @@ compose.yaml     development container
 justfile         host and container recipes
 ```
 
-## Troubleshooting
+### Troubleshooting
 
 - `operad: command not found` — use `uv run --project apps/api operad ...`, or
   add the installer's bin directory to `PATH`.
