@@ -36,6 +36,10 @@ jobs:
       - name: Format check
         run: uv run --project apps/api ruff format --check apps/api
 
+      - name: Typecheck
+        working-directory: apps/api
+        run: uv run pyright
+
       - name: Tests
         working-directory: apps/api
         run: uv run pytest
