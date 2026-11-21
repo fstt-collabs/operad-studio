@@ -36,7 +36,7 @@ Prefer `just` when available:
 ```bash
 just setup        # uv sync + npm ci + migrations
 just dev          # host Vite + API
-just check        # Ruff, frontend lint, typecheck
+just check        # Ruff, pyright, frontend lint/typecheck
 just test         # pytest
 just release      # build dist/ assets
 just setup-docker # dependencies + migrations in the container
@@ -49,6 +49,7 @@ Direct equivalents:
 uv sync --project apps/api --frozen
 (cd apps/api && uv run pytest)
 (cd apps/api && uv run ruff check . && uv run ruff format --check .)
+(cd apps/api && uv run pyright)
 npm --prefix apps/web ci --include=dev
 npm --prefix apps/web run lint
 npm --prefix apps/web run typecheck
