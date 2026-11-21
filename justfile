@@ -98,7 +98,12 @@ docker-build:
 # The image is reused; Compose builds it only when it does not exist yet.
 
 # Start the development container in the background and wait until it is ready.
+# Host-side `uv`/`npm` commands can replace the directories that hold the
+# nested dependency volumes, detaching the mounts while `docker inspect` still
+# lists them. Recreate the container if that happens.
 up:
+    docker compose up -d
+    docker compose exec -T dev mountpoint -q /workspace/apps/api/.venv && docker compose exec -T dev mountpoint -q /workspace/apps/web/node_modules || docker compose up -d --force-recreate
     docker compose up -d --wait
 
 # Stop and remove the development container (volumes are kept).
