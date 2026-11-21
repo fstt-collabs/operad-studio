@@ -143,6 +143,22 @@ docs: recorded the pgvector ordering trap
 infra: pinned pgadmin so two machines agree
 ```
 
+## Merge policy
+
+Merge pull requests with a **merge commit** — GitHub's "Create a merge commit"
+option, equivalent to `git merge --no-ff` locally.
+
+This keeps every commit from the pull request in the history and adds one merge
+commit per pull request. The merge commit is the divider that marks where the
+pull request landed, so `git log --graph` shows both the individual commits and
+the pull-request boundaries.
+
+- Do not **squash and merge**: it collapses the pull request into one commit and
+  loses the individual steps.
+- Do not **rebase and merge**: it produces a linear history with no merge
+  commit, so there is no divider. Rebasing before the merge adds nothing here
+  and only rewrites commit hashes.
+
 ## Commit and release
 
 - Keep `__version__` in `apps/api/src/operad_studio/__init__.py` in sync with
