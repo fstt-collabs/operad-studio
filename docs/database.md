@@ -27,6 +27,21 @@ It calls `scripts/db_wipe.py`, deletes `app.db` and its `-wal`/`-shm` files, and
 
 Tests use the throwaway home and database set up in `apps/api/tests/conftest.py`, never the developer's real data.
 
+## Run and artifact schema
+
+Revision `0002_run_schema` adds four tables to the same `app.db`. They are defined on `operad_studio.api.db.Base` in `operad_studio.api.models`, which Alembic imports through `env.py` so autogenerate sees them.
+
+| Table | Holds |
+| --- | --- |
+| `pipeline_runs` | One run: its id, pipeline name, status, and start/finish times. |
+| `block_runs` | One record per block instance, with its position, status, outputs (JSON), and error. Unique per `(run_id, block)`. |
+| `run_events` | One progress event: `kind`, `at`, an optional `block`, and the full event as JSON in `payload`. |
+| `artifact_metadata` | An artifact's kind, size, checksum, producing block, and optional run id. |
+
+`block_runs` and `run_events` cascade when their run is deleted. An artifact outlives its run: its metadata row stays and `run_id` becomes null. Statuses are stored as `RunStatus` strings such as `succeeded`. Artifact metadata may also have no run at all, for artifacts written before any run is persisted.
+
+The columns mirror the in-memory [run records](observability.md) and [artifact metadata](artifacts.md). Nothing writes to the tables yet: the executor, recorder, and artifact store keep their current behavior, and records and artifact JSON files remain the source of truth. `0001_initial` stays empty on purpose, so a fresh database applies both revisions.
+
 ## Out of scope
 
-The empty `0001_initial` revision is intentional. Tables for runs, block runs, events, and artifact metadata are issue #11; event/log content is #12 and background execution is #13.
+No API or UI reads or writes these tables yet. Populating them, exposing runs over HTTP, and the background run supervisor (#13) are later work.
