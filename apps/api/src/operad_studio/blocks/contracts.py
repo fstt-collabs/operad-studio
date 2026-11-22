@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -72,3 +73,17 @@ class BlockDefinition(BaseModel):
             outputs=outputs,
             config_schema=config_model.model_json_schema(),
         )
+
+
+class BlockRunner(Protocol):
+    """Runtime logic for one block id.
+
+    A runner receives the instance config and the values of the inputs wired
+    to it, and returns a mapping from output port name to value. Input
+    resolution and result collection belong to the execution engine, so a
+    runner only has to apply its block's logic.
+    """
+
+    def __call__(
+        self, *, config: Mapping[str, Any], inputs: Mapping[str, Any]
+    ) -> Mapping[str, Any]: ...
