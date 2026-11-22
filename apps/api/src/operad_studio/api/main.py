@@ -10,8 +10,9 @@ from fastapi.staticfiles import StaticFiles
 
 from operad_studio import __version__
 from operad_studio.api.config import get_settings
+from operad_studio.api.pipeline_store import PipelineStore
 from operad_studio.api.project_store import ProjectStore
-from operad_studio.api.routers import health, projects, runs
+from operad_studio.api.routers import health, pipelines, projects, runs
 from operad_studio.api.run_store import RunStore
 from operad_studio.blocks import builtin_runner_registry
 from operad_studio.paths import get_paths
@@ -34,6 +35,7 @@ def create_app() -> FastAPI:
         )
         app.state.supervisor = supervisor
         app.state.project_store = ProjectStore()
+        app.state.pipeline_store = PipelineStore()
         try:
             yield
         finally:
@@ -64,6 +66,7 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router, prefix="/api")
     app.include_router(projects.router, prefix="/api")
+    app.include_router(pipelines.router, prefix="/api")
     app.include_router(runs.router, prefix="/api")
 
     _mount_spa(app, settings.resolved_static_dir)
