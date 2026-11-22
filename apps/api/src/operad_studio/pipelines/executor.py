@@ -65,11 +65,7 @@ class PipelineExecutor:
                     status = RunStatus.CANCELLED
 
                 if cancelled or failed_at is not None:
-                    reason = (
-                        "cancelled"
-                        if cancelled
-                        else f"skipped after failure in {failed_at!r}"
-                    )
+                    reason = "cancelled" if cancelled else f"skipped after failure in {failed_at!r}"
                     recorder.finish_block(step.id, status=RunStatus.SKIPPED, error=reason)
                     results.append(
                         BlockResult(block=step.id, status=RunStatus.SKIPPED, error=reason)
