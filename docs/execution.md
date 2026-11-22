@@ -54,4 +54,4 @@ A `PipelineRunResult` has the pipeline `name`, an overall `status`, and one `Blo
 
 ## Out of scope here
 
-Persisting artifacts produced by blocks is issue #3. Loading config files, validating configs against `config_schema` in the manager, and exposing runs over HTTP are later work.
+Persisting artifacts produced by blocks is covered by the [artifact store](artifacts.md) (#3). Loading config files, validating configs against `config_schema` in the manager, and exposing runs over HTTP are later work.
