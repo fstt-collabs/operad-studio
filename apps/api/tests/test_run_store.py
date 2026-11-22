@@ -1,0 +1,158 @@
+from collections.abc import Iterator
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from operad_studio.api.db import SessionLocal
+from operad_studio.api.models import ArtifactMetadataRecord, BlockRun, PipelineRun, RunEventRecord
+from operad_studio.api.run_store import RunStore
+from operad_studio.migrations.runner import migrate
+from operad_studio.pipelines import RunStatus
+from operad_studio.runs import (
+    BlockStarted,
+    LogEmitted,
+    RunFinished,
+    RunRecorder,
+    RunStarted,
+)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _migrated_schema() -> None:
+    migrate()
+
+
+@pytest.fixture(autouse=True)
+def _clean_runs() -> Iterator[None]:
+    with SessionLocal() as session:
+        for model in (RunEventRecord, ArtifactMetadataRecord, BlockRun, PipelineRun):
+            session.execute(delete(model))
+        session.commit()
+    yield
+    with SessionLocal() as session:
+        for model in (RunEventRecord, ArtifactMetadataRecord, BlockRun, PipelineRun):
+            session.execute(delete(model))
+        session.commit()
+
+
+def _record(session: Session, run_id: str) -> PipelineRun | None:
+    return session.get(PipelineRun, run_id)
+
+
+def _record_run(recorder: RunRecorder, store: RunStore) -> None:
+    recorder.start_run("demo", ["first", "second"])
+    recorder.start_block("first")
+    recorder.log("working", block="first")
+    recorder.finish_block("first", status=RunStatus.SUCCEEDED, outputs={"value": 1})
+    recorder.finish_block("second", status=RunStatus.SKIPPED, error="cancelled")
+    recorder.finish_run(RunStatus.CANCELLED)
+
+
+def test_store_persists_events_blocks_and_logs() -> None:
+    store = RunStore()
+    recorder = RunRecorder(run_id="run-store-1")
+    recorder.subscribe(store.observer(recorder))
+    store.create_run(recorder.run_id, "demo", ["first", "second"])
+
+    _record_run(recorder, store)
+
+    record = store.get(recorder.run_id)
+    assert record is not None
+    assert record.id == recorder.run_id
+    assert record.pipeline == "demo"
+    assert record.status is RunStatus.CANCELLED
+    assert record.started_at is not None and record.finished_at is not None
+    assert [block.status for block in record.blocks] == [RunStatus.SUCCEEDED, RunStatus.SKIPPED]
+    assert record.block("first").outputs == {"value": 1}
+    assert record.block("second").error == "cancelled"
+    assert [entry.message for entry in record.block("first").logs] == ["working"]
+    assert [event.kind for event in store.events(recorder.run_id)] == [
+        "run_started",
+        "block_started",
+        "log",
+        "block_succeeded",
+        "block_skipped",
+        "run_finished",
+    ]
+    with SessionLocal() as session:
+        assert len(session.scalars(select(RunEventRecord)).all()) == 6
+        run = _record(session, recorder.run_id)
+        assert run is not None and run.status is RunStatus.CANCELLED
+
+
+def test_persist_ignores_events_from_an_unknown_run() -> None:
+    store = RunStore()
+    recorder = RunRecorder(run_id="missing")
+    recorder.subscribe(store.observer(recorder))
+
+    recorder.start_run("demo", ["only"])
+
+    with SessionLocal() as session:
+        assert session.scalars(select(RunEventRecord)).all() == []
+    assert store.get("missing") is None
+
+
+def test_events_are_restored_as_typed_events() -> None:
+    store = RunStore()
+    recorder = RunRecorder(run_id="run-store-2")
+    recorder.subscribe(store.observer(recorder))
+    store.create_run(recorder.run_id, "demo", ["only"])
+
+    _record_run(recorder, store)
+
+    events = store.events(recorder.run_id)
+    assert isinstance(events[0], RunStarted) and events[0].pipeline == "demo"
+    assert isinstance(events[1], BlockStarted) and events[1].block == "first"
+    assert isinstance(events[2], LogEmitted) and events[2].message == "working"
+    assert isinstance(events[-1], RunFinished) and events[-1].status is RunStatus.CANCELLED
+
+
+def test_list_returns_runs_newest_first() -> None:
+    store = RunStore()
+    store.create_run("older", "demo", [])
+    store.create_run("newer", "demo", [])
+    with SessionLocal() as session:
+        run = _record(session, "older")
+        assert run is not None
+        run.started_at = datetime(2026, 1, 1, tzinfo=UTC)
+        run = _record(session, "newer")
+        assert run is not None
+        run.started_at = datetime(2026, 2, 1, tzinfo=UTC)
+        session.commit()
+
+    assert [record.id for record in store.list()] == ["newer", "older"]
+
+
+def test_recovery_finishes_interrupted_runs_and_leaves_finished_ones() -> None:
+    store = RunStore()
+    store.create_run("crashed", "demo", ["first", "second"])
+    store.create_run("done", "demo", ["first"])
+    with SessionLocal() as session:
+        crashed = _record(session, "crashed")
+        assert crashed is not None
+        crashed.status = RunStatus.RUNNING
+        crashed.started_at = datetime(2026, 1, 1, tzinfo=UTC)
+        blocks = {row.block: row for row in crashed.blocks}
+        blocks["first"].status = RunStatus.SUCCEEDED
+        blocks["second"].status = RunStatus.RUNNING
+        done = _record(session, "done")
+        assert done is not None
+        done.status = RunStatus.SUCCEEDED
+        done.finished_at = datetime(2026, 1, 2, tzinfo=UTC)
+        session.commit()
+
+    assert store.recover_interrupted() == ["crashed"]
+
+    recovered = store.get("crashed")
+    assert recovered is not None
+    assert recovered.status is RunStatus.FAILED
+    assert recovered.finished_at is not None
+    assert recovered.block("first").status is RunStatus.SUCCEEDED
+    assert recovered.block("second").status is RunStatus.FAILED
+    assert recovered.block("second").error == "Run interrupted by application restart"
+    assert [entry.message for entry in recovered.logs] == ["Run interrupted by application restart"]
+    done = store.get("done")
+    assert done is not None and done.status is RunStatus.SUCCEEDED
+    assert store.recover_interrupted() == []

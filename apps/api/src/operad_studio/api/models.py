@@ -2,9 +2,9 @@
 
 These tables mirror the values the executor and artifact store already produce:
 :class:`~operad_studio.runs.RunRecord`, its block records and events, and
-:class:`~operad_studio.artifacts.ArtifactMetadata`. They are storage only; the
-in-memory records and the artifact JSON files remain the source of truth for
-those values until writers are added.
+:class:`~operad_studio.artifacts.ArtifactMetadata`. The in-memory records and
+the artifact JSON files remain the source of truth for those values;
+:class:`~operad_studio.api.run_store.RunStore` is the writer for run tables.
 """
 
 from __future__ import annotations
