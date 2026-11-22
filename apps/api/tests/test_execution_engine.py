@@ -199,6 +199,24 @@ def test_cancellation_before_a_block_skips_all_blocks() -> None:
     assert run.results[0].error == "cancelled"
 
 
+def test_cancellation_during_the_last_block_marks_the_run_cancelled() -> None:
+    seen: list[bool] = []
+
+    def produce(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        seen.append(True)
+        return {"value": 1}
+
+    runners = BlockRunnerRegistry()
+    runners.register("producer", produce)
+    producer, _ = _value_blocks()
+    pipeline = _wired(_registry(producer), [_instance("only", "producer")], [])
+
+    run = PipelineExecutor(runners).run(pipeline, should_cancel=lambda: bool(seen))
+
+    assert run.status is RunStatus.CANCELLED
+    assert run.results[0].status is RunStatus.SUCCEEDED
+
+
 def test_cancellation_is_checked_between_blocks() -> None:
     calls: list[str] = []
 
