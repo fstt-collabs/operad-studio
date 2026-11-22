@@ -62,6 +62,12 @@ for step in pipeline.steps:
     print(step.id, step.definition.id, step.inputs)
 ```
 
+## Persistence
+
+A definition can be stored under a project in `app.db` instead of a JSON file. `POST /api/projects/{project_id}/pipelines` accepts a `name` and a `definition`, `GET /api/projects/{project_id}/pipelines` lists a project's pipelines, and `GET /api/pipelines/{pipeline_id}` returns the stored definition. `operad_studio.api.pipeline_store.PipelineStore` is the writer; the manager still validates the definition only when a run starts. See [projects](projects.md#pipelines) and the [database schema](database.md#pipeline-schema).
+
+`PipelineManager.load(path)` remains available for local JSON files.
+
 ## Out of scope here
 
 Running blocks is covered by the [execution engine](execution.md) (#2). Storing artifacts is covered by the [artifact store](artifacts.md) (#3), and starting runs over HTTP by the [run supervisor](runs.md) (#13). A pipeline editor and project management are later frontend work.
