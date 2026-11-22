@@ -13,6 +13,10 @@ curl http://localhost:8000/api/projects
 
 A project currently has no files on disk: the `<home>/projects` directory reported by `operad paths` is not created or used for these rows.
 
+## Pipelines
+
+A pipeline definition is stored under a project, not in a JSON file. `POST /api/projects/{project_id}/pipelines` takes a `name` and a `definition` (the same document the [pipeline manager](pipelines.md#format) accepts), `GET /api/projects/{project_id}/pipelines` lists them, and `GET /api/pipelines/{pipeline_id}` returns one with its definition. Names must be unique within a project.
+
 ## Out of scope
 
-Pipelines and data files are not linked to projects yet, and there is no frontend for project management. Those are later work in the [database schema](database.md) series.
+Data files are not linked to projects yet, and there is no frontend for project management. Those are later work in the [database schema](database.md) series.

@@ -31,6 +31,12 @@ Tests use the throwaway home and database set up in `apps/api/tests/conftest.py`
 
 Revision `0003_project_schema` adds the `projects` table: a random 128-bit id, a unique name, and a creation timestamp. `operad_studio.api.project_store.ProjectStore` is the writer, exposed as `POST /api/projects` and `GET /api/projects`. Names are trimmed and a duplicate name returns `409`; the list is ordered oldest first. A project is a database row for now — the `<home>/projects` directory from `operad paths` is not created or used yet. See [projects](projects.md).
 
+## Pipeline schema
+
+Revision `0004_pipeline_schema` adds `pipelines`: a random 128-bit id, a `project_id` foreign key, a name, the definition as JSON, and creation/update timestamps. `operad_studio.api.pipeline_store.PipelineStore` parses the JSON back into a `PipelineDefinition` on read. Names are unique within a project; pipelines cascade when their project is deleted.
+
+`POST /api/projects/{project_id}/pipelines` stores a definition, `GET /api/projects/{project_id}/pipelines` lists a project's pipelines, and `GET /api/pipelines/{pipeline_id}` returns one with its definition. Unknown projects and pipelines return `404`; duplicate names return `409`. See [pipeline definitions](pipelines.md#persistence).
+
 ## Run and artifact schema
 
 Revision `0002_run_schema` adds four tables to the same `app.db`. They are defined on `operad_studio.api.db.Base` in `operad_studio.api.models`, which Alembic imports through `env.py` so autogenerate sees them.
