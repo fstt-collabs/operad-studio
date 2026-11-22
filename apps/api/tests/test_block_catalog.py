@@ -1,0 +1,67 @@
+from collections.abc import Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+
+from operad_studio.api.main import app
+from operad_studio.blocks import ANY, BlockDefinition, BlockRegistry, Port, builtin_registry
+from operad_studio.migrations.runner import migrate
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _migrated_schema() -> None:
+    migrate()
+
+
+@pytest.fixture
+def registry(client: TestClient) -> Iterator[BlockRegistry]:
+    """Give one test its own registry without changing the others'."""
+    original = app.state.block_registry
+    fresh = builtin_registry()
+    app.state.block_registry = fresh
+    yield fresh
+    app.state.block_registry = original
+
+
+def test_catalog_lists_registered_blocks_sorted_by_id(client: TestClient) -> None:
+    response = client.get("/api/blocks")
+
+    assert response.status_code == 200
+    assert [block["id"] for block in response.json()] == ["sink", "source", "transform"]
+
+
+def test_catalog_entry_describes_ports_and_config(client: TestClient) -> None:
+    source = next(block for block in client.get("/api/blocks").json() if block["id"] == "source")
+
+    assert source["name"] == "Source"
+    assert source["version"] == "0.1.0"
+    assert source["description"] == "Load a dataset from a file."
+    assert source["inputs"] == []
+    assert source["outputs"] == [
+        {"name": "data", "data_type": {"kind": "dataset", "parameters": []}, "required": True}
+    ]
+    assert source["config_schema"]["properties"]["path"]["type"] == "string"
+
+
+def test_catalog_detail_returns_one_block_or_404(client: TestClient) -> None:
+    response = client.get("/api/blocks/transform")
+
+    assert response.status_code == 200
+    assert response.json()["id"] == "transform"
+    assert [port["name"] for port in response.json()["inputs"]] == ["data"]
+    assert client.get("/api/blocks/missing").status_code == 404
+
+
+def test_catalog_reads_the_shared_registry(registry: BlockRegistry, client: TestClient) -> None:
+    registry.register(
+        BlockDefinition(
+            id="custom",
+            name="Custom",
+            version="1.0.0",
+            outputs=(Port(name="value", data_type=ANY),),
+        )
+    )
+
+    ids = [block["id"] for block in client.get("/api/blocks").json()]
+    assert ids == ["custom", "sink", "source", "transform"]
+    assert client.get("/api/blocks/custom").json()["name"] == "Custom"

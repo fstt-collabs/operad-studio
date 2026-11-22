@@ -14,10 +14,10 @@ from operad_studio.api.data_file_store import DataFileStore
 from operad_studio.api.db import SessionLocal
 from operad_studio.api.pipeline_store import PipelineStore
 from operad_studio.api.project_store import ProjectStore
-from operad_studio.api.routers import data_files, health, pipelines, projects, runs
+from operad_studio.api.routers import blocks, data_files, health, pipelines, projects, runs
 from operad_studio.api.run_store import RunStore
 from operad_studio.artifacts.store import ArtifactStore
-from operad_studio.blocks import builtin_runner_registry
+from operad_studio.blocks import builtin_registry, builtin_runner_registry
 from operad_studio.paths import get_paths
 from operad_studio.pipelines import PipelineExecutor
 from operad_studio.runs.supervisor import RunSupervisor
@@ -31,11 +31,13 @@ def create_app() -> FastAPI:
         get_paths().ensure()
         store = RunStore()
         store.recover_interrupted()
+        registry = builtin_registry()
         supervisor = RunSupervisor(
             executor=PipelineExecutor(builtin_runner_registry()),
             store=store,
             max_workers=settings.max_run_workers,
         )
+        app.state.block_registry = registry
         app.state.supervisor = supervisor
         app.state.project_store = ProjectStore()
         app.state.pipeline_store = PipelineStore()
@@ -70,6 +72,7 @@ def create_app() -> FastAPI:
         return {"app": "Operad Studio", "version": __version__}
 
     app.include_router(health.router, prefix="/api")
+    app.include_router(blocks.router, prefix="/api")
     app.include_router(projects.router, prefix="/api")
     app.include_router(pipelines.router, prefix="/api")
     app.include_router(data_files.router, prefix="/api")

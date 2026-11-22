@@ -3,7 +3,6 @@ import time
 import uuid
 from collections.abc import Iterator, Mapping
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,13 +19,7 @@ from operad_studio.api.models import (
     RunEventRecord,
 )
 from operad_studio.api.run_store import RunStore
-from operad_studio.blocks import (
-    ANY,
-    BlockDefinition,
-    BlockRunnerRegistry,
-    Port,
-    builtin_registry,
-)
+from operad_studio.blocks import ANY, BlockDefinition, BlockRunnerRegistry, Port
 from operad_studio.migrations.runner import migrate
 from operad_studio.pipelines import PipelineExecutor
 from operad_studio.runs.supervisor import RunSupervisor
@@ -153,8 +146,6 @@ def test_cancel_route_stops_an_active_run(client: TestClient) -> None:
         release.wait(timeout=5)
         return {"value": 1}
 
-    registry = builtin_registry()
-    registry.register(definition)
     runners = BlockRunnerRegistry()
     runners.register("hold", run_hold)
     pipeline_id = _store_pipeline(
@@ -162,10 +153,11 @@ def test_cancel_route_stops_an_active_run(client: TestClient) -> None:
     )
     supervisor = RunSupervisor(executor=PipelineExecutor(runners), store=RunStore(), max_workers=1)
     original = app.state.supervisor
+    registry = app.state.block_registry
+    registry.register(definition)
     app.state.supervisor = supervisor
     try:
-        with patch("operad_studio.api.routers.runs.builtin_registry", return_value=registry):
-            run_id = client.post("/api/runs", json={"pipeline_id": pipeline_id}).json()["run_id"]
+        run_id = client.post("/api/runs", json={"pipeline_id": pipeline_id}).json()["run_id"]
         deadline = time.monotonic() + 5.0
         while time.monotonic() < deadline:
             detail = client.get(f"/api/runs/{run_id}").json()
