@@ -108,6 +108,10 @@ class PipelineExecutor:
                             outputs=outputs,
                         )
                     )
+            # A cancellation that arrived while the last block was running has
+            # no next block boundary to be seen at, so check once more here.
+            if status is RunStatus.SUCCEEDED and should_cancel is not None and should_cancel():
+                status = RunStatus.CANCELLED
         finally:
             recorder.finish_run(status)
 
