@@ -79,5 +79,6 @@ for step in pipeline.steps:
 
 ## Out of scope here
 
-Running blocks, storing artifacts, HTTP endpoints, and database models are not
-part of this change (issues #2 and #3, and later frontend work).
+Running blocks is covered by the [execution engine](execution.md) (#2).
+Storing artifacts is issue #3; HTTP endpoints and database models come with
+later frontend work.
