@@ -266,7 +266,7 @@ function Invoke-Migrate {
     $env:OPERAD_STUDIO_HOME = $AppHome
     try {
         Invoke-External -File $Python `
-            -Arguments @('-m', 'operad_studio', 'migrate') `
+            -Arguments @('-m', 'operad_studio.migrations') `
             -WorkingDirectory $AppHome
     } finally {
         if ($null -eq $previous) {
@@ -446,9 +446,6 @@ function Show-Summary {
     Write-Host ''
     Write-Host 'Next:'
     Write-Host '  operad start    # serve the app on http://127.0.0.1:8000'
-    if ($Kind -like 'source*') {
-        Write-Host '  operad dev      # Vite + FastAPI with reload'
-    }
     if (($env:Path -split ';') -notcontains $BinDir) {
         Write-Host ''
         Write-Host "note: add $BinDir to PATH (then open a new terminal) to run 'operad' from anywhere."

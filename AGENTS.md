@@ -24,7 +24,7 @@ Native and container workflows are independent: the container mounts the checkou
 
 Details that are easy to miss:
 
-- The CLI must stay dependency-light because it runs before the app venv exists.
+- The CLI must stay dependency-light because it runs before the app venv exists. It exposes only end-user commands; dev tasks live in the justfile and `scripts/` (`scripts/dev.py`, `scripts/db_wipe.py`). Installers apply migrations through `python -m operad_studio.migrations`, not an `operad` command.
 - Filesystem locations go through `operad_studio.paths.get_paths()`, never hard-coded platform paths.
 - New SQLAlchemy tables are registered on `operad_studio.api.db.Base` so Alembic autogenerate sees them, and a real migration lands with the models.
 - Routes live under `/api`, and `/api` never falls through to the SPA.

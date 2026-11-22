@@ -272,7 +272,7 @@ EOF
 
     if [[ "$SKIP_MIGRATE" -eq 0 ]]; then
         log "Applying database migrations"
-        OPERAD_STUDIO_HOME="$APP_HOME" "$launcher" migrate >/dev/null
+        OPERAD_STUDIO_HOME="$APP_HOME" "$repo_root/apps/api/.venv/bin/python" -m operad_studio.migrations >/dev/null
     fi
 
     print_summary "$launcher" "source checkout"
@@ -379,7 +379,7 @@ EOF
 
     if [[ "$SKIP_MIGRATE" -eq 0 ]]; then
         log "Applying database migrations"
-        OPERAD_STUDIO_HOME="$APP_HOME" "$launcher" migrate >/dev/null
+        OPERAD_STUDIO_HOME="$APP_HOME" "$venv/bin/python" -m operad_studio.migrations >/dev/null
     fi
 
     safe_rm_rf "$tmp"
@@ -398,7 +398,6 @@ Installed Operad Studio ($kind).
 
 Next:
   operad start    # serve the app on http://127.0.0.1:8000
-  operad dev      # source checkout only: Vite + FastAPI with reload
 
 EOF
     case ":$PATH:" in

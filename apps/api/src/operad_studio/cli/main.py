@@ -1,8 +1,9 @@
-"""The ``operad`` command.
+"""The ``operad`` command for end users.
 
-The CLI owns the local data layout, database migrations, and the dev/start
-processes. It is deliberately dependency-light so it can run before a venv
-exists and so the Docker dev image can use the same entry point.
+It exposes starting the app, inspecting the data layout, and uninstalling.
+Development tasks live in ``scripts/dev.py`` and the justfile. The CLI stays
+dependency-light so it can run before a venv exists and so the Docker dev
+image can use the same entry point.
 """
 
 from __future__ import annotations
@@ -14,7 +15,6 @@ import json
 import os
 import platform
 import shutil
-import signal
 import subprocess
 import sys
 import time
@@ -68,30 +68,6 @@ def _build_parser() -> argparse.ArgumentParser:
     doctor = sub.add_parser("doctor", help="check the toolchain and data layout")
     doctor.set_defaults(func=_cmd_doctor)
 
-    setup = sub.add_parser("setup", help="prepare dependencies, the UI, and the database")
-    setup.add_argument("--sync", action="store_true", help="reinstall from the lockfiles")
-    setup.add_argument("--skip-web", action="store_true", help="do not install or build the UI")
-    setup.add_argument("--skip-migrate", action="store_true", help="do not run migrations")
-    setup.set_defaults(func=_cmd_setup)
-
-    build = sub.add_parser("build", help="build the web UI into apps/web/dist")
-    build.add_argument("--sync", action="store_true", help="reinstall Node dependencies first")
-    build.set_defaults(func=_cmd_build)
-
-    dev = sub.add_parser("dev", help="run Vite and FastAPI with reload")
-    dev.add_argument("--host", default="127.0.0.1", help="bind address (default: 127.0.0.1)")
-    dev.add_argument("--api-port", type=int, default=8000, help="API port (default: 8000)")
-    dev.add_argument("--web-port", type=int, default=5173, help="Vite port (default: 5173)")
-    dev.add_argument(
-        "--open",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help="open the browser once Vite is ready",
-    )
-    dev.add_argument("--polling", action="store_true", help="use polling file watchers")
-    dev.add_argument("--sync", action="store_true", help="reinstall dependencies first")
-    dev.set_defaults(func=_cmd_dev)
-
     start = sub.add_parser("start", help="serve the built app from one process")
     start.add_argument("--host", default="127.0.0.1", help="bind address (default: 127.0.0.1)")
     start.add_argument("--port", type=int, default=8000, help="port (default: 8000)")
@@ -101,11 +77,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default=True,
         help="open the browser (default: true)",
     )
-    start.add_argument("--no-migrate", action="store_true", help="skip database migrations")
     start.set_defaults(func=_cmd_start)
-
-    migrate = sub.add_parser("migrate", help="apply database migrations")
-    migrate.set_defaults(func=_cmd_migrate)
 
     version = sub.add_parser("version", help="print the version")
     version.set_defaults(func=_cmd_version)
@@ -281,50 +253,7 @@ def _cmd_doctor(_args: argparse.Namespace) -> int:
         print(f"{name:<10} {value} [{state}]")
 
     print()
-    print("next: operad setup   (or operad start if this looks complete)")
-    return 0
-
-
-def _cmd_setup(args: argparse.Namespace) -> int:
-    paths = get_paths().ensure()
-    root = find_repo_root()
-
-    if root is None:
-        if not args.skip_migrate:
-            _migrate()
-        print("This release is already installed. Data directories are ready.")
-        _print_paths(paths)
-        return 0
-
-    _ensure_python(paths, sync=True)
-    if not args.skip_web:
-        npm = _ensure_web(paths, sync=True)
-        _build_web(paths, npm)
-    if not args.skip_migrate:
-        _migrate()
-
-    print()
-    print("setup complete")
-    _print_paths(paths)
-    print()
-    print("next: operad start   (or operad dev)")
-    return 0
-
-
-def _cmd_build(args: argparse.Namespace) -> int:
-    root = _require_repo()
-    paths = get_paths().ensure()
-    npm = _ensure_web(paths, sync=args.sync)
-    dist = _build_web(paths, npm)
-    print(f"built {dist}")
-    print(f"source {root}")
-    return 0
-
-
-def _cmd_migrate(_args: argparse.Namespace) -> int:
-    get_paths().ensure()
-    _migrate()
-    print("database is up to date")
+    print("next: operad start")
     return 0
 
 
@@ -334,8 +263,9 @@ def _cmd_start(args: argparse.Namespace) -> int:
     env["APP_ENV"] = "production"
     os.environ.update(env)
 
-    if not args.no_migrate:
-        _migrate()
+    from operad_studio.migrations.runner import migrate
+
+    migrate()
 
     static = _resolved_static(paths)
     if static is None:
@@ -369,68 +299,6 @@ def _cmd_start(args: argparse.Namespace) -> int:
         log_level=os.environ.get("LOG_LEVEL", "info").lower(),
     )
     return 0
-
-
-def _cmd_dev(args: argparse.Namespace) -> int:
-    paths = get_paths().ensure()
-    root = _require_repo()
-
-    env = _app_env(paths)
-    env["APP_ENV"] = "development"
-    env.pop("STATIC_DIR", None)
-    env.pop("OPERAD_STUDIO_STATIC_DIR", None)
-    env["VITE_API_PROXY_TARGET"] = f"http://127.0.0.1:{args.api_port}"
-    os.environ.update(env)
-
-    python = _ensure_python(paths, sync=args.sync)
-    npm = _ensure_web(paths, sync=args.sync)
-    _migrate()
-
-    polling = args.polling or _truthy(os.environ.get("OPERAD_STUDIO_POLLING"))
-    if polling:
-        env["VITE_USE_POLLING"] = "true"
-        env["WATCHFILES_FORCE_POLLING"] = "true"
-
-    api_cmd = [
-        str(python),
-        "-m",
-        "uvicorn",
-        "operad_studio.api.main:app",
-        "--reload",
-        "--reload-dir",
-        str(root / "apps" / "api" / "src"),
-        "--host",
-        args.host,
-        "--port",
-        str(args.api_port),
-        "--log-level",
-        env.get("LOG_LEVEL", "info").lower(),
-    ]
-    web_cmd = [
-        *npm,
-        "run",
-        "dev",
-        "--",
-        "--host",
-        args.host,
-        "--port",
-        str(args.web_port),
-    ]
-
-    web_url = _local_url(args.host, args.web_port)
-    print()
-    print(f"api  {_local_url(args.host, args.api_port)}/api/docs")
-    print(f"web  {web_url}")
-    print("press ctrl+c to stop")
-    print()
-
-    processes = [
-        _spawn(api_cmd, cwd=root / "apps" / "api", env=env),
-        _spawn(web_cmd, cwd=root / "apps" / "web", env=env),
-    ]
-    if args.open:
-        _open_when_ready(web_url)
-    return _wait(processes)
 
 
 # ---------------------------------------------------------------------------
@@ -471,26 +339,6 @@ def _venv_python() -> Path:
     if current.parent == expected.parent:
         return current
     return expected
-
-
-def _ensure_python(paths: AppPaths, *, sync: bool = False) -> Path:
-    python = _venv_python()
-    if python.exists() and not sync:
-        return python
-
-    uv = _find_uv(paths)
-    if uv is None:
-        raise SystemExit("operad: uv was not found. Run the installer or install uv, then retry.")
-
-    root = find_repo_root()
-    if root is None:
-        raise SystemExit("operad: the Python environment is missing. Reinstall Operad Studio.")
-
-    _run([uv, "sync", "--frozen"], cwd=root / "apps" / "api", env=_app_env(paths))
-    python = _venv_python()
-    if not python.exists():
-        raise SystemExit("operad: uv sync did not create the Python environment")
-    return python
 
 
 def _find_uv(paths: AppPaths) -> str | None:
@@ -577,43 +425,11 @@ def _web_dir() -> Path:
     return root / "apps" / "web"
 
 
-def _require_repo() -> Path:
-    root = find_repo_root()
-    if root is None:
-        raise SystemExit(
-            "operad: this command needs a source checkout. "
-            "Use `operad start` from an installed release."
-        )
-    return root
-
-
 def _resolved_static(paths: AppPaths) -> Path | None:
     from operad_studio.api.config import get_settings
 
     del paths
     return get_settings().resolved_static_dir
-
-
-# ---------------------------------------------------------------------------
-# Migrations
-# ---------------------------------------------------------------------------
-
-
-def _migrate() -> None:
-    from alembic import command
-    from alembic.config import Config
-
-    from operad_studio.api.config import get_settings
-
-    settings = get_settings()
-    migrations = Path(__file__).resolve().parents[1] / "migrations"
-    if not migrations.is_dir():
-        raise SystemExit("operad: database migrations are missing from this installation")
-
-    config = Config()
-    config.set_main_option("script_location", str(migrations))
-    config.set_main_option("sqlalchemy.url", settings.database_url)
-    command.upgrade(config, "head")
 
 
 # ---------------------------------------------------------------------------
@@ -624,19 +440,6 @@ def _migrate() -> None:
 def _run(command: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> None:
     print(f"$ {_display_command(command)}")
     subprocess.run(_platform_command(command), cwd=cwd, env=env, check=True)
-
-
-def _spawn(command: list[str], *, cwd: Path, env: dict[str, str]) -> subprocess.Popen:
-    print(f"$ {_display_command(command)}")
-    resolved = _platform_command(command)
-    if os.name == "nt":
-        return subprocess.Popen(
-            resolved,
-            cwd=cwd,
-            env=env,
-            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
-        )
-    return subprocess.Popen(resolved, cwd=cwd, env=env, start_new_session=True)
 
 
 def _platform_command(command: list[str]) -> list[str] | str:
@@ -666,41 +469,6 @@ def _windows_batch_command(command: list[str]) -> str:
 
 def _display_command(command: list[str]) -> str:
     return " ".join(f'"{part}"' if " " in part else part for part in command)
-
-
-def _terminate(process: subprocess.Popen) -> None:
-    if process.poll() is not None:
-        return
-
-    with contextlib.suppress(OSError):
-        if os.name == "nt":
-            subprocess.run(
-                ["taskkill", "/T", "/F", "/PID", str(process.pid)],
-                capture_output=True,
-                check=False,
-            )
-        else:
-            os.killpg(os.getpgid(process.pid), signal.SIGTERM)
-
-    try:
-        process.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        process.kill()
-
-
-def _wait(processes: list[subprocess.Popen]) -> int:
-    try:
-        while True:
-            for process in processes:
-                code = process.poll()
-                if code is not None:
-                    return code
-            time.sleep(0.2)
-    except KeyboardInterrupt:
-        return 130
-    finally:
-        for process in processes:
-            _terminate(process)
 
 
 def _open_when_ready(url: str) -> None:
@@ -757,8 +525,3 @@ def _version_of(command: list[str] | None) -> str:
         return "missing"
     lines = (result.stdout or result.stderr).strip().splitlines()
     return lines[0] if lines else "unknown"
-
-
-def _print_paths(paths: AppPaths) -> None:
-    for name, value in paths.as_dict().items():
-        print(f"  {name:<9} {value}")

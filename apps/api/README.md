@@ -15,7 +15,7 @@ For direct API work inside `apps/api`:
 
 ```bash
 uv sync
-uv run operad migrate
+uv run python -m operad_studio.migrations
 uv run uvicorn operad_studio.api.main:app --reload
 ```
 
