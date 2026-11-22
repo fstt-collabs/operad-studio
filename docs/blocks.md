@@ -1,8 +1,9 @@
 # Block definitions
 
-This note records the contracts introduced for issue #4. It is the base that
-pipeline definition/wiring (#5) builds on; there is no execution logic here.
-The implementation lives in `operad_studio.blocks`.
+This note records the contracts introduced for issue #4 and the runner
+contract added by [execution](execution.md) (#2). It is the base that pipeline
+definition/wiring (#5) builds on. The implementation lives in
+`operad_studio.blocks`.
 
 ## Contracts
 
@@ -50,5 +51,5 @@ consumes one.
 ## Out of scope here
 
 Loading a pipeline file and validating links is covered by the
-[pipeline manager](pipelines.md) (#5). Running blocks and persisting artifacts
-belong to issues #2 and #3 respectively.
+[pipeline manager](pipelines.md) (#5). Running blocks is covered by the
+[execution engine](execution.md) (#2); persisting artifacts is issue #3.
