@@ -11,10 +11,12 @@ from fastapi.staticfiles import StaticFiles
 from operad_studio import __version__
 from operad_studio.api.config import get_settings
 from operad_studio.api.data_file_store import DataFileStore
+from operad_studio.api.db import SessionLocal
 from operad_studio.api.pipeline_store import PipelineStore
 from operad_studio.api.project_store import ProjectStore
 from operad_studio.api.routers import data_files, health, pipelines, projects, runs
 from operad_studio.api.run_store import RunStore
+from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.blocks import builtin_runner_registry
 from operad_studio.paths import get_paths
 from operad_studio.pipelines import PipelineExecutor
@@ -38,6 +40,7 @@ def create_app() -> FastAPI:
         app.state.project_store = ProjectStore()
         app.state.pipeline_store = PipelineStore()
         app.state.data_file_store = DataFileStore()
+        app.state.artifact_store = ArtifactStore(session_factory=SessionLocal)
         try:
             yield
         finally:
