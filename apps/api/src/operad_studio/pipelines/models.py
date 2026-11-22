@@ -93,7 +93,8 @@ class RunStatus(StrEnum):
     """State of a block or a whole pipeline run.
 
     ``PENDING`` and ``RUNNING`` describe progress; the other values are
-    outcomes. Results only ever carry an outcome.
+    outcomes. Results only ever carry an outcome. ``CANCELLED`` is set when a
+    run is stopped deliberately; remaining blocks are still ``SKIPPED``.
     """
 
     PENDING = "pending"
@@ -101,6 +102,7 @@ class RunStatus(StrEnum):
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     SKIPPED = "skipped"
+    CANCELLED = "cancelled"
 
 
 class BlockResult(BaseModel):

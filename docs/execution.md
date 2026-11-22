@@ -50,7 +50,17 @@ A `PipelineRunResult` has the pipeline `name`, an overall `status`, and one `Blo
 - `outputs` — the values the runner returned (empty on failure or skip).
 - `error` — a failure message or the reason a block was skipped.
 
-`RunStatus` is shared by block and pipeline results. The overall status is `succeeded` only when every block succeeded; otherwise it is `failed`.
+`RunStatus` is shared by block and pipeline results. The overall status is `succeeded` only when every block succeeded, `cancelled` when a caller stopped the run, and `failed` otherwise.
+
+## Cancellation
+
+`run()` accepts an optional `should_cancel` callback, checked before each block:
+
+```python
+run = executor.run(pipeline, should_cancel=cancel_event.is_set)
+```
+
+When it returns true, the run ends as `cancelled` and every remaining block is recorded as `skipped` with the reason `cancelled`; the blocks that already ran keep their results. Cancellation is cooperative at block boundaries — a runner that is already executing is allowed to finish, because Python cannot safely interrupt an arbitrary thread. The [run supervisor](runs.md) passes a `threading.Event.is_set` callback so a run can be cancelled from another thread.
 
 ## Observability
 

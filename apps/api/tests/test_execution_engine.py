@@ -187,3 +187,43 @@ def test_failed_config_validation_is_reported_per_block() -> None:
     assert run.status is RunStatus.FAILED
     assert run.results[0].status is RunStatus.FAILED
     assert "ValidationError" in str(run.results[0].error)
+
+
+def test_cancellation_before_a_block_skips_all_blocks() -> None:
+    pipeline = _wired(builtin_registry(), [_instance("load", "source")], [])
+
+    run = PipelineExecutor(builtin_runner_registry()).run(pipeline, should_cancel=lambda: True)
+
+    assert run.status is RunStatus.CANCELLED
+    assert run.results[0].status is RunStatus.SKIPPED
+    assert run.results[0].error == "cancelled"
+
+
+def test_cancellation_is_checked_between_blocks() -> None:
+    calls: list[str] = []
+
+    def produce(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        calls.append("produce")
+        return {"value": 1}
+
+    def consume(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        calls.append("consume")
+        return dict(inputs)
+
+    runners = BlockRunnerRegistry()
+    runners.register("producer", produce)
+    runners.register("consumer", consume)
+    producer, consumer = _value_blocks()
+    pipeline = _wired(
+        _registry(producer, consumer),
+        [_instance("first", "producer"), _instance("second", "consumer")],
+        [_link(("first", "value"), ("second", "value"))],
+    )
+
+    run = PipelineExecutor(runners).run(pipeline, should_cancel=lambda: "produce" in calls)
+
+    assert calls == ["produce"]
+    assert run.status is RunStatus.CANCELLED
+    assert run.results[0].status is RunStatus.SUCCEEDED
+    assert run.results[1].status is RunStatus.SKIPPED
+    assert run.results[1].error == "cancelled"
