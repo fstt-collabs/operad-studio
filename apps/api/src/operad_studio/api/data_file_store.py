@@ -1,0 +1,137 @@
+"""Store project data files on disk with their metadata in ``app.db``."""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from operad_studio.api.db import SessionLocal
+from operad_studio.api.errors import UnknownProjectError
+from operad_studio.api.models import DataFile, Project
+from operad_studio.api.schemas import DataFileInfo
+from operad_studio.api.timestamps import as_utc
+from operad_studio.paths import get_paths
+
+
+class DuplicateDataFileNameError(Exception):
+    """Raised when a project already has a data file with the same name."""
+
+
+class DataFileNotFoundError(Exception):
+    """Raised when a file row or its bytes do not exist."""
+
+
+class DataFileIntegrityError(Exception):
+    """Raised when a stored file no longer matches its recorded checksum."""
+
+
+class DataFileStore:
+    """Write project files under ``<home>/data/files`` and index them in SQLite.
+
+    A row holds the name, size, checksum, and a path relative to that root;
+    the bytes live on disk. ``root`` and ``session_factory`` are injectable so
+    tests can use a throwaway directory and database.
+    """
+
+    def __init__(
+        self,
+        session_factory: Callable[[], Session] = SessionLocal,
+        root: Path | None = None,
+    ) -> None:
+        self._sessions = session_factory
+        self._root = root
+
+    @property
+    def root(self) -> Path:
+        """Directory holding the file contents."""
+        return self._root if self._root is not None else get_paths().data / "files"
+
+    def _path(self, row: DataFile) -> Path:
+        return self.root / row.project_id / row.id
+
+    def save(self, project_id: str, name: str, data: bytes) -> DataFileInfo:
+        """Write ``data`` for a project and return its stored metadata."""
+        stripped = name.strip()
+        if not stripped:
+            raise ValueError("data file name cannot be blank")
+        row = DataFile(
+            id=uuid.uuid4().hex,
+            project_id=project_id,
+            name=stripped,
+            path="",  # filled in below, once the id exists
+            size=len(data),
+            checksum=hashlib.sha256(data).hexdigest(),
+            created_at=datetime.now(UTC),
+        )
+        path = self._path(row)
+        row.path = f"{project_id}/{row.id}"
+        written = False
+        try:
+            with self._sessions() as session:
+                if session.get(Project, project_id) is None:
+                    raise UnknownProjectError(project_id)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+                written = True
+                session.add(row)
+                try:
+                    session.commit()
+                except IntegrityError as error:
+                    session.rollback()
+                    raise DuplicateDataFileNameError(stripped) from error
+        except Exception:
+            if written:
+                path.unlink(missing_ok=True)
+            raise
+        return self._info(row)
+
+    def list(self, project_id: str) -> list[DataFileInfo]:
+        """Return a project's files oldest first."""
+        with self._sessions() as session:
+            if session.get(Project, project_id) is None:
+                raise UnknownProjectError(project_id)
+            rows = session.scalars(
+                select(DataFile)
+                .where(DataFile.project_id == project_id)
+                .order_by(DataFile.created_at, DataFile.id)
+            ).all()
+            return [self._info(row) for row in rows]
+
+    def get(self, file_id: str) -> DataFileInfo | None:
+        """Return the metadata for one file, or ``None`` if it is unknown."""
+        with self._sessions() as session:
+            row = session.get(DataFile, file_id)
+            return self._info(row) if row is not None else None
+
+    def read(self, file_id: str) -> bytes:
+        """Return a file's bytes, verifying the recorded checksum."""
+        with self._sessions() as session:
+            row = session.get(DataFile, file_id)
+            if row is None:
+                raise DataFileNotFoundError(file_id)
+            path = self._path(row)
+        try:
+            data = path.read_bytes()
+        except FileNotFoundError:
+            raise DataFileNotFoundError(file_id) from None
+        if hashlib.sha256(data).hexdigest() != row.checksum:
+            raise DataFileIntegrityError(file_id)
+        return data
+
+    @staticmethod
+    def _info(row: DataFile) -> DataFileInfo:
+        return DataFileInfo(
+            id=row.id,
+            project_id=row.project_id,
+            name=row.name,
+            size=row.size,
+            checksum=row.checksum,
+            created_at=as_utc(row.created_at),
+        )
