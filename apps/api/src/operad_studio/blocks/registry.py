@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from operad_studio.blocks.builtins import BUILTIN_BLOCKS
-from operad_studio.blocks.contracts import BlockDefinition
+from operad_studio.blocks.builtins import BUILTIN_BLOCKS, BUILTIN_RUNNERS
+from operad_studio.blocks.contracts import BlockDefinition, BlockRunner
 
 
 class UnknownBlockError(KeyError):
@@ -54,4 +54,51 @@ def builtin_registry() -> BlockRegistry:
     registry = BlockRegistry()
     for block in BUILTIN_BLOCKS:
         registry.register(block)
+    return registry
+
+
+class DuplicateRunnerError(ValueError):
+    """Raised when a runner is registered twice for the same block id."""
+
+
+class UnknownRunnerError(KeyError):
+    """Raised when no runner is registered for a block id."""
+
+
+class BlockRunnerRegistry:
+    """In-memory runners keyed by block id.
+
+    Runners are kept next to, but separate from, block definitions: a
+    definition stays immutable metadata while this registry holds the logic
+    the execution engine calls. Registries hold no global state.
+    """
+
+    def __init__(self) -> None:
+        self._runners: dict[str, BlockRunner] = {}
+
+    def register(self, block_id: str, runner: BlockRunner) -> None:
+        """Add a runner; reject a second one for the same block id."""
+        if block_id in self._runners:
+            raise DuplicateRunnerError(f"runner for block {block_id!r} is already registered")
+        self._runners[block_id] = runner
+
+    def get(self, block_id: str) -> BlockRunner:
+        """Return the runner for ``block_id``."""
+        try:
+            return self._runners[block_id]
+        except KeyError:
+            raise UnknownRunnerError(f"no runner registered for block {block_id!r}") from None
+
+    def __contains__(self, block_id: object) -> bool:
+        return block_id in self._runners
+
+    def __len__(self) -> int:
+        return len(self._runners)
+
+
+def builtin_runner_registry() -> BlockRunnerRegistry:
+    """Create a registry populated with the built-in mock runners."""
+    registry = BlockRunnerRegistry()
+    for block_id, runner in BUILTIN_RUNNERS.items():
+        registry.register(block_id, runner)
     return registry

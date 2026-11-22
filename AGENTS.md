@@ -23,7 +23,7 @@ apps/api/src/operad_studio/
   cli/              `operad` command and process management
   migrations/       Alembic environment and revisions
   paths.py          platform data layout and env overrides
-  pipelines/        pipeline definitions, validation, and wiring
+  pipelines/        pipeline definitions, validation, wiring, and execution
 apps/api/tests/     pytest suite
 apps/web/           Vite + React + TypeScript SPA
 scripts/            native installers and release builder
