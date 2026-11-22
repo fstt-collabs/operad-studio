@@ -34,6 +34,31 @@ class CreateProjectRequest(BaseModel):
         return name
 
 
+class PipelineInfo(BaseModel):
+    id: str
+    project_id: str
+    name: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class PipelineDetail(PipelineInfo):
+    definition: PipelineDefinition
+
+
+class CreatePipelineRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    definition: PipelineDefinition
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str) -> str:
+        name = value.strip()
+        if not name:
+            raise ValueError("name cannot be blank")
+        return name
+
+
 class StartRunRequest(BaseModel):
     # NOTE: Accepting a whole definition is provisional. Once projects and
     # pipelines are persisted in the database, this should reference a stored

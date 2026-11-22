@@ -1,0 +1,57 @@
+"""HTTP routes for stored pipeline definitions."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+
+from operad_studio.api.pipeline_store import (
+    DuplicatePipelineNameError,
+    PipelineStore,
+    UnknownProjectError,
+)
+from operad_studio.api.schemas import CreatePipelineRequest, PipelineDetail, PipelineInfo
+
+router = APIRouter(tags=["pipelines"])
+
+
+def _get_store(request: Request) -> PipelineStore:
+    store: PipelineStore = request.app.state.pipeline_store
+    return store
+
+
+PipelineStoreDep = Annotated[PipelineStore, Depends(_get_store)]
+
+
+def _no_such_project(error: UnknownProjectError) -> HTTPException:
+    return HTTPException(status_code=404, detail=f"unknown project {error.args[0]!r}")
+
+
+@router.post("/projects/{project_id}/pipelines", status_code=status.HTTP_201_CREATED)
+def create_pipeline(
+    project_id: str, body: CreatePipelineRequest, store: PipelineStoreDep
+) -> PipelineDetail:
+    """Store a pipeline definition under a project."""
+    try:
+        return store.create(project_id, body.name, body.definition)
+    except UnknownProjectError as error:
+        raise _no_such_project(error) from error
+    except DuplicatePipelineNameError as error:
+        raise HTTPException(status_code=409, detail="pipeline name is already in use") from error
+
+
+@router.get("/projects/{project_id}/pipelines")
+def list_pipelines(project_id: str, store: PipelineStoreDep) -> list[PipelineInfo]:
+    """List a project's stored pipelines oldest first."""
+    try:
+        return store.list(project_id)
+    except UnknownProjectError as error:
+        raise _no_such_project(error) from error
+
+
+@router.get("/pipelines/{pipeline_id}")
+def get_pipeline(pipeline_id: str, store: PipelineStoreDep) -> PipelineDetail:
+    """Return one stored pipeline and its definition."""
+    pipeline = store.get(pipeline_id)
+    if pipeline is None:
+        raise HTTPException(status_code=404, detail=f"unknown pipeline {pipeline_id!r}")
+    return pipeline

@@ -86,6 +86,14 @@ def test_list_projects_endpoint(client: TestClient) -> None:
     assert [item["name"] for item in response.json()] == ["Alpha", "Beta"]
 
 
+def test_create_and_list_serialize_timestamps_consistently(client: TestClient) -> None:
+    created = client.post("/api/projects", json={"name": "Alpha"}).json()
+
+    listed = client.get("/api/projects")
+
+    assert listed.json()[0]["created_at"] == created["created_at"]
+
+
 def test_duplicate_project_name_returns_409(client: TestClient) -> None:
     client.post("/api/projects", json={"name": "Alpha"})
 
