@@ -1,15 +1,19 @@
-"""Block contracts, port types, and the block registry.
+"""Block contracts, port types, definitions, and runners.
 
-This package describes *what* blocks are. Loading, wiring, and running them
-belong to separate parts of the pipeline core.
+Definitions describe *what* blocks are; runners describe *how* they execute.
+Loading and wiring pipelines belong to :mod:`operad_studio.pipelines`.
 """
 
-from operad_studio.blocks.contracts import BlockDefinition, Port
+from operad_studio.blocks.contracts import BlockDefinition, BlockRunner, Port
 from operad_studio.blocks.registry import (
     BlockRegistry,
+    BlockRunnerRegistry,
     DuplicateBlockError,
+    DuplicateRunnerError,
     UnknownBlockError,
+    UnknownRunnerError,
     builtin_registry,
+    builtin_runner_registry,
 )
 from operad_studio.blocks.types import (
     ANY,
@@ -36,12 +40,17 @@ __all__ = [
     "STRING",
     "BlockDefinition",
     "BlockRegistry",
+    "BlockRunner",
+    "BlockRunnerRegistry",
     "DataType",
     "DataTypeKind",
     "DuplicateBlockError",
+    "DuplicateRunnerError",
     "Port",
     "UnknownBlockError",
+    "UnknownRunnerError",
     "builtin_registry",
+    "builtin_runner_registry",
     "is_compatible",
     "list_of",
     "map_of",

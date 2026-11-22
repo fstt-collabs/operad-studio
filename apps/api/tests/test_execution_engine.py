@@ -1,0 +1,189 @@
+from collections.abc import Mapping
+from typing import Any
+
+import pytest
+
+from operad_studio.blocks import (
+    ANY,
+    BlockDefinition,
+    BlockRegistry,
+    BlockRunnerRegistry,
+    Port,
+    builtin_registry,
+    builtin_runner_registry,
+)
+from operad_studio.pipelines import PipelineExecutor, PipelineManager, RunStatus, WiredPipeline
+
+
+def _instance(block_id: str, block: str, config: dict[str, Any] | None = None) -> dict[str, Any]:
+    result: dict[str, Any] = {"id": block_id, "block": block}
+    if config is not None:
+        result["config"] = config
+    return result
+
+
+def _link(source: tuple[str, str], target: tuple[str, str]) -> dict[str, Any]:
+    return {
+        "source": {"block": source[0], "port": source[1]},
+        "target": {"block": target[0], "port": target[1]},
+    }
+
+
+def _wired(
+    registry: BlockRegistry, blocks: list[dict[str, Any]], links: list[dict[str, Any]]
+) -> WiredPipeline:
+    definition: dict[str, Any] = {"name": "test", "blocks": blocks, "links": links}
+    return PipelineManager(registry).parse(definition)
+
+
+def _registry(*definitions: BlockDefinition) -> BlockRegistry:
+    registry = BlockRegistry()
+    for definition in definitions:
+        registry.register(definition)
+    return registry
+
+
+def _value_blocks() -> tuple[BlockDefinition, BlockDefinition]:
+    producer = BlockDefinition(
+        id="producer",
+        name="Producer",
+        version="1.0.0",
+        outputs=(Port(name="value", data_type=ANY),),
+    )
+    consumer = BlockDefinition(
+        id="consumer",
+        name="Consumer",
+        version="1.0.0",
+        inputs=(Port(name="value", data_type=ANY),),
+    )
+    return producer, consumer
+
+
+def test_builtin_pipeline_runs_end_to_end() -> None:
+    pipeline = _wired(
+        builtin_registry(),
+        [
+            _instance("load", "source", {"path": "in.csv"}),
+            _instance("scale", "transform", {"strategy": "normalize", "columns": ["a"]}),
+            _instance("save", "sink", {"path": "out.csv"}),
+        ],
+        [
+            _link(("load", "data"), ("scale", "data")),
+            _link(("scale", "data"), ("save", "data")),
+        ],
+    )
+
+    run = PipelineExecutor(builtin_runner_registry()).run(pipeline)
+
+    assert run.name == "test"
+    assert run.status is RunStatus.SUCCEEDED
+    assert [result.block for result in run.results] == ["load", "scale", "save"]
+    assert [result.status for result in run.results] == [RunStatus.SUCCEEDED] * 3
+    assert all(result.error is None for result in run.results)
+    assert run.results[0].outputs == {"data": {"path": "in.csv"}}
+    assert run.results[1].outputs["data"] == {
+        "input": {"path": "in.csv"},
+        "strategy": "normalize",
+        "columns": ["a"],
+    }
+    assert run.results[2].outputs == {}
+
+
+def test_runner_receives_config_and_resolved_inputs() -> None:
+    calls: list[tuple[dict[str, Any], dict[str, Any]]] = []
+
+    def produce(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        calls.append((dict(config), dict(inputs)))
+        return {"value": config["value"]}
+
+    def consume(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        calls.append((dict(config), dict(inputs)))
+        return {}
+
+    runners = BlockRunnerRegistry()
+    runners.register("producer", produce)
+    runners.register("consumer", consume)
+    producer, consumer = _value_blocks()
+    pipeline = _wired(
+        _registry(producer, consumer),
+        [_instance("first", "producer", {"value": 7}), _instance("second", "consumer")],
+        [_link(("first", "value"), ("second", "value"))],
+    )
+
+    run = PipelineExecutor(runners).run(pipeline)
+
+    assert calls == [({"value": 7}, {}), ({}, {"value": 7})]
+    assert run.status is RunStatus.SUCCEEDED
+    assert run.results[0].outputs == {"value": 7}
+
+
+def test_runner_failure_is_reported_per_block_and_downstream_is_skipped() -> None:
+    def explode(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        raise ValueError("bad config")
+
+    def passthrough(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        return dict(inputs)
+
+    runners = BlockRunnerRegistry()
+    runners.register("producer", explode)
+    runners.register("consumer", passthrough)
+    producer, consumer = _value_blocks()
+    pipeline = _wired(
+        _registry(producer, consumer),
+        [_instance("first", "producer", {}), _instance("second", "consumer")],
+        [_link(("first", "value"), ("second", "value"))],
+    )
+
+    run = PipelineExecutor(runners).run(pipeline)
+
+    assert run.status is RunStatus.FAILED
+    assert run.results[0].status is RunStatus.FAILED
+    assert run.results[0].error == "ValueError: bad config"
+    assert run.results[0].outputs == {}
+    assert run.results[1].status is RunStatus.SKIPPED
+    assert run.results[1].error == "skipped after failure in 'first'"
+    assert run.results[1].outputs == {}
+
+
+def test_missing_runner_is_reported_per_block() -> None:
+    pipeline = _wired(builtin_registry(), [_instance("load", "source")], [])
+
+    run = PipelineExecutor(BlockRunnerRegistry()).run(pipeline)
+
+    assert run.status is RunStatus.FAILED
+    assert run.results[0].status is RunStatus.FAILED
+    assert "UnknownRunnerError" in str(run.results[0].error)
+    assert "source" in str(run.results[0].error)
+
+
+@pytest.mark.parametrize(
+    ("produced", "expected"),
+    [
+        (42, "instead of a mapping"),
+        ({}, "did not produce output(s): value"),
+    ],
+)
+def test_invalid_runner_outputs_are_reported(produced: Any, expected: str) -> None:
+    def bad_runner(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Any:
+        return produced
+
+    runners = BlockRunnerRegistry()
+    runners.register("producer", bad_runner)
+    producer, _ = _value_blocks()
+    pipeline = _wired(_registry(producer), [_instance("only", "producer")], [])
+
+    run = PipelineExecutor(runners).run(pipeline)
+
+    assert run.status is RunStatus.FAILED
+    assert run.results[0].status is RunStatus.FAILED
+    assert expected in str(run.results[0].error)
+
+
+def test_failed_config_validation_is_reported_per_block() -> None:
+    pipeline = _wired(builtin_registry(), [_instance("load", "source", {})], [])
+
+    run = PipelineExecutor(builtin_runner_registry()).run(pipeline)
+
+    assert run.status is RunStatus.FAILED
+    assert run.results[0].status is RunStatus.FAILED
+    assert "ValidationError" in str(run.results[0].error)
