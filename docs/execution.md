@@ -50,7 +50,17 @@ A `PipelineRunResult` has the pipeline `name`, an overall `status`, and one `Blo
 - `outputs` — the values the runner returned (empty on failure or skip).
 - `error` — a failure message or the reason a block was skipped.
 
-`RunStatus` is shared by block and pipeline results. The overall status is `succeeded` only when every block succeeded; otherwise it is `failed`.
+`RunStatus` is shared by block and pipeline results. The overall status is `succeeded` only when every block succeeded, `cancelled` when a caller stopped the run, and `failed` otherwise.
+
+## Cancellation
+
+`run()` accepts an optional `should_cancel` callback, checked before each block:
+
+```python
+run = executor.run(pipeline, should_cancel=cancel_event.is_set)
+```
+
+When it returns true, the run ends as `cancelled` and every remaining block is recorded as `skipped` with the reason `cancelled`; the blocks that already ran keep their results. The callback is checked before each block and once more after the last one, so cancelling while the final block runs still marks the run as cancelled. Cancellation is cooperative at block boundaries — a runner that is already executing is allowed to finish, because Python cannot safely interrupt an arbitrary thread. The [run supervisor](runs.md) passes a `threading.Event.is_set` callback so a run can be cancelled from another thread.
 
 ## Observability
 
@@ -58,4 +68,4 @@ A caller can pass a `RunRecorder` to `run()` to receive progress events and a re
 
 ## Out of scope here
 
-Persisting artifacts produced by blocks is covered by the [artifact store](artifacts.md) (#3), and the [database schema](database.md#run-and-artifact-schema) has tables for runs, block runs, and events, though execution does not write to them yet. Loading config files, validating configs against `config_schema` in the manager, and exposing runs over HTTP are later work.
+Persisting artifacts produced by blocks is covered by the [artifact store](artifacts.md) (#3), and the [database schema](database.md#run-and-artifact-schema) has tables for runs, block runs, and events. The [run supervisor](runs.md) runs pipelines in the background and writes those tables. Loading config files and validating configs against `config_schema` in the manager are later work.

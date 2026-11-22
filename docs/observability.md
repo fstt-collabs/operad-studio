@@ -40,7 +40,7 @@ The events form a discriminated union, `RunEvent`, keyed by `kind`. They are imm
 
 `recorder.record` returns the latest `RunRecord`, a frozen snapshot. It has the run `id`, `pipeline`, overall `status`, `started_at`, `finished_at`, a `duration` property, `logs` emitted at run level, and one `BlockRunRecord` per block in execution order. Each block record has its `status`, `started_at`, `finished_at`, `duration`, `outputs`, `error`, and `logs`. `record.block("load")` looks up one block by instance id.
 
-The recorder replaces the snapshot on every event rather than mutating it. A snapshot held by an observer therefore stays as it was when the observer saw it. Block records start as `pending`, move to `running`, and end as `succeeded`, `failed`, or `skipped`; `RunStatus` carries all five values. Skipped blocks have no start time.
+The recorder replaces the snapshot on every event rather than mutating it. A snapshot held by an observer therefore stays as it was when the observer saw it. Block records start as `pending`, move to `running`, and end as `succeeded`, `failed`, or `skipped`; `RunStatus` also carries `cancelled` for a run stopped by its caller. Skipped blocks have no start time.
 
 ## Runner logs
 
@@ -58,4 +58,4 @@ Because observers run inline, they see `block_started` and any `log` events *bef
 
 ## Out of scope here
 
-The [database schema](database.md#run-and-artifact-schema) has matching tables, but the recorder does not write to them yet; records stay in memory. Exposing runs over HTTP, background execution, concurrency, cancellation, and crash recovery are issue #13. The mock runners do not emit logs yet — the opt-in callback is exercised by tests and available to real blocks.
+The [database schema](database.md#run-and-artifact-schema) has matching tables, and the [run supervisor](runs.md) subscribes a `RunStore` observer to persist them. The recorder itself still holds only in-memory records. The mock runners do not emit logs yet — the opt-in callback is exercised by tests and available to real blocks.

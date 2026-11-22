@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, cast
 
 from operad_studio.blocks.contracts import BlockRunner, LoggingBlockRunner
@@ -30,7 +30,11 @@ class PipelineExecutor:
         self._runners = runners
 
     def run(
-        self, pipeline: WiredPipeline, *, recorder: RunRecorder | None = None
+        self,
+        pipeline: WiredPipeline,
+        *,
+        recorder: RunRecorder | None = None,
+        should_cancel: Callable[[], bool] | None = None,
     ) -> PipelineRunResult:
         """Execute ``pipeline`` and report one result per wired block.
 
@@ -40,6 +44,10 @@ class PipelineExecutor:
 
         Pass a :class:`~operad_studio.runs.RunRecorder` to observe progress and
         keep the run record; otherwise an ephemeral recorder is used.
+        ``should_cancel`` is checked between blocks: when it returns true, the
+        run ends as ``CANCELLED`` and the remaining blocks are skipped with a
+        ``"cancelled"`` reason. A block that is already running is allowed to
+        finish, since runners cannot be interrupted safely in-process.
         """
         recorder = recorder if recorder is not None else RunRecorder()
         recorder.start_run(pipeline.name, (step.id for step in pipeline.steps))
@@ -47,12 +55,17 @@ class PipelineExecutor:
         outputs_by_block: dict[str, dict[str, Any]] = {}
         results: list[BlockResult] = []
         failed_at: str | None = None
+        cancelled = False
         status = RunStatus.SUCCEEDED
 
         try:
             for step in pipeline.steps:
-                if failed_at is not None:
-                    reason = f"skipped after failure in {failed_at!r}"
+                if not cancelled and should_cancel is not None and should_cancel():
+                    cancelled = True
+                    status = RunStatus.CANCELLED
+
+                if cancelled or failed_at is not None:
+                    reason = "cancelled" if cancelled else f"skipped after failure in {failed_at!r}"
                     recorder.finish_block(step.id, status=RunStatus.SKIPPED, error=reason)
                     results.append(
                         BlockResult(block=step.id, status=RunStatus.SKIPPED, error=reason)
@@ -95,6 +108,10 @@ class PipelineExecutor:
                             outputs=outputs,
                         )
                     )
+            # A cancellation that arrived while the last block was running has
+            # no next block boundary to be seen at, so check once more here.
+            if status is RunStatus.SUCCEEDED and should_cancel is not None and should_cancel():
+                status = RunStatus.CANCELLED
         finally:
             recorder.finish_run(status)
 
