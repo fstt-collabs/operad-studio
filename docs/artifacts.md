@@ -49,4 +49,14 @@ assert store.get_metadata(ref).run == "run-1"
 
 ## Out of scope here
 
-The [database schema](database.md#run-and-artifact-schema) has an `artifact_metadata` table, but the store still writes only files and JSON; persisting metadata there is later work. Run events and logs are [observable in memory](observability.md), and background execution is handled by the [run supervisor](runs.md).
+The [database schema](database.md#run-and-artifact-schema) also has an `artifact_metadata` table. Pass a database session factory to write it alongside the JSON file:
+
+```python
+from operad_studio.api.db import SessionLocal
+from operad_studio.artifacts import ArtifactStore
+
+store = ArtifactStore(session_factory=SessionLocal)
+ref = store.write(data, kind="model", block="trainer", run="run-1")
+```
+
+The row carries the same id, kind, size, checksum, and block. Its `run_id` is set only when that run is already persisted; otherwise it stays null, matching the [schema](database.md#run-and-artifact-schema). A standalone `ArtifactStore()` with no session factory remains file-only, and the app creates a database-backed store on startup. Run events and logs are [observable in memory](observability.md), and background execution is handled by the [run supervisor](runs.md).
