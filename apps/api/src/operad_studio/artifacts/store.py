@@ -6,10 +6,12 @@ import hashlib
 import json
 import re
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
 from pydantic import ValidationError
+from sqlalchemy.orm import Session
 
 from operad_studio.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from operad_studio.artifacts.models import ArtifactMetadata, ArtifactRef
@@ -30,16 +32,27 @@ class ArtifactStore:
     Each artifact gets a random id: its bytes live at ``objects/<id>`` and its
     metadata at ``metadata/<id>.json``. The run and producing block are recorded
     in the metadata, so a reference is just an id and can travel through block
-    outputs unchanged.
+    outputs unchanged. With a ``session_factory``, the same metadata is also
+    written to the ``artifact_metadata`` table.
 
     Like the block registries and the pipeline manager, a store holds no global
     state: create one and pass it to the code that needs it.
     """
 
-    def __init__(self, root: Path | None = None) -> None:
-        """Use ``root``, or the app's artifact directory when it is omitted."""
+    def __init__(
+        self,
+        root: Path | None = None,
+        session_factory: Callable[[], Session] | None = None,
+    ) -> None:
+        """Use ``root``, or the app's artifact directory when it is omitted.
+
+        Pass ``session_factory`` to also record each artifact's metadata in
+        the application database. Without it the store stays purely file-based,
+        which keeps standalone use independent of the database.
+        """
         base = root if root is not None else get_paths().artifacts
         self._root = Path(base).expanduser().resolve()
+        self._sessions = session_factory
 
     @property
     def root(self) -> Path:
@@ -65,14 +78,35 @@ class ArtifactStore:
 
         metadata_dir = self._root / "metadata"
         metadata_dir.mkdir(parents=True, exist_ok=True)
+        metadata_path = metadata_dir / f"{artifact_id}.json"
         try:
-            (metadata_dir / f"{artifact_id}.json").write_text(
-                json.dumps(metadata.model_dump(mode="json")), encoding="utf-8"
-            )
+            metadata_path.write_text(json.dumps(metadata.model_dump(mode="json")), encoding="utf-8")
+            if self._sessions is not None:
+                self._persist_metadata(metadata)
         except Exception:
+            metadata_path.unlink(missing_ok=True)
             object_path.unlink(missing_ok=True)
             raise
         return ArtifactRef(id=artifact_id)
+
+    def _persist_metadata(self, metadata: ArtifactMetadata) -> None:
+        """Store the same metadata as a row, linked to its run when it exists."""
+        from operad_studio.api.models import ArtifactMetadataRecord, PipelineRun
+
+        assert self._sessions is not None
+        with self._sessions() as session:
+            run = session.get(PipelineRun, metadata.run)
+            session.add(
+                ArtifactMetadataRecord(
+                    id=metadata.id,
+                    kind=metadata.kind,
+                    size=metadata.size,
+                    checksum=metadata.checksum,
+                    block=metadata.block,
+                    run_id=run.id if run is not None else None,
+                )
+            )
+            session.commit()
 
     def emitter(self, *, block: str, run: str) -> ArtifactEmitter:
         """Return a writer bound to one producing block and run.
