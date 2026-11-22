@@ -1,10 +1,20 @@
 from __future__ import annotations
 
+import argparse
 import importlib
 from argparse import Namespace
 from unittest import mock
 
 cli_main = importlib.import_module("operad_studio.cli.main")
+
+
+def test_cli_only_exposes_end_user_commands() -> None:
+    parser = cli_main._build_parser()
+    subcommands = next(
+        action for action in parser._actions if isinstance(action, argparse._SubParsersAction)
+    )
+
+    assert set(subcommands.choices) == {"paths", "doctor", "start", "version", "uninstall"}
 
 
 def test_windows_batch_shim_keeps_quoted_paths() -> None:
