@@ -52,6 +52,10 @@ A `PipelineRunResult` has the pipeline `name`, an overall `status`, and one `Blo
 
 `RunStatus` is shared by block and pipeline results. The overall status is `succeeded` only when every block succeeded; otherwise it is `failed`.
 
+## Observability
+
+A caller can pass a `RunRecorder` to `run()` to receive progress events and a record of each block while execution is in flight; see [execution observability](observability.md). The result above is unchanged for callers that do not need it. Runners may opt into a `log` callback to emit messages for their block.
+
 ## Out of scope here
 
 Persisting artifacts produced by blocks is covered by the [artifact store](artifacts.md) (#3). Loading config files, validating configs against `config_schema` in the manager, and exposing runs over HTTP are later work.

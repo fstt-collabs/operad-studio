@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import inspect
+from inspect import Parameter
+
 from operad_studio.blocks.builtins import BUILTIN_BLOCKS, BUILTIN_RUNNERS
-from operad_studio.blocks.contracts import BlockDefinition, BlockRunner
+from operad_studio.blocks.contracts import BlockDefinition, BlockRunner, LoggingBlockRunner
+
+BlockRunnerLike = BlockRunner | LoggingBlockRunner
+"""A runner with or without the optional log callback."""
 
 
 class UnknownBlockError(KeyError):
@@ -74,20 +80,31 @@ class BlockRunnerRegistry:
     """
 
     def __init__(self) -> None:
-        self._runners: dict[str, BlockRunner] = {}
+        self._runners: dict[str, BlockRunnerLike] = {}
+        self._logging: set[str] = set()
 
-    def register(self, block_id: str, runner: BlockRunner) -> None:
-        """Add a runner; reject a second one for the same block id."""
+    def register(self, block_id: str, runner: BlockRunnerLike) -> None:
+        """Add a runner; reject a second one for the same block id.
+
+        A runner that declares a keyword-capable ``log`` parameter receives a
+        log callback when the executor calls it.
+        """
         if block_id in self._runners:
             raise DuplicateRunnerError(f"runner for block {block_id!r} is already registered")
         self._runners[block_id] = runner
+        if _accepts_log(runner):
+            self._logging.add(block_id)
 
-    def get(self, block_id: str) -> BlockRunner:
+    def get(self, block_id: str) -> BlockRunnerLike:
         """Return the runner for ``block_id``."""
         try:
             return self._runners[block_id]
         except KeyError:
             raise UnknownRunnerError(f"no runner registered for block {block_id!r}") from None
+
+    def accepts_log(self, block_id: str) -> bool:
+        """Whether the runner for ``block_id`` declares a ``log`` callback."""
+        return block_id in self._logging
 
     def __contains__(self, block_id: object) -> bool:
         return block_id in self._runners
@@ -102,3 +119,16 @@ def builtin_runner_registry() -> BlockRunnerRegistry:
     for block_id, runner in BUILTIN_RUNNERS.items():
         registry.register(block_id, runner)
     return registry
+
+
+def _accepts_log(runner: BlockRunnerLike) -> bool:
+    """Check whether ``runner`` declares a keyword-capable ``log`` parameter."""
+    try:
+        parameter = inspect.signature(runner).parameters.get("log")
+    except (TypeError, ValueError):  # some callables have no inspectable signature
+        return False
+    if parameter is None:
+        return False
+    if parameter.kind is Parameter.POSITIONAL_ONLY:
+        raise ValueError("a runner's 'log' parameter must be passable by keyword")
+    return True

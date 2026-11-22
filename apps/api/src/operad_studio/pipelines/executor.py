@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
+from operad_studio.blocks.contracts import BlockRunner, LoggingBlockRunner
 from operad_studio.blocks.registry import BlockRunnerRegistry
 from operad_studio.pipelines.models import (
     BlockResult,
@@ -13,6 +14,7 @@ from operad_studio.pipelines.models import (
     WiredBlock,
     WiredPipeline,
 )
+from operad_studio.runs.recorder import RunRecorder
 
 
 class PipelineExecutor:
@@ -27,56 +29,75 @@ class PipelineExecutor:
     def __init__(self, runners: BlockRunnerRegistry) -> None:
         self._runners = runners
 
-    def run(self, pipeline: WiredPipeline) -> PipelineRunResult:
+    def run(
+        self, pipeline: WiredPipeline, *, recorder: RunRecorder | None = None
+    ) -> PipelineRunResult:
         """Execute ``pipeline`` and report one result per wired block.
 
         Execution stops at the first failed block: later blocks are recorded as
         skipped, since their inputs cannot be resolved. A runner failure is
         captured in that block's result instead of aborting the whole call.
+
+        Pass a :class:`~operad_studio.runs.RunRecorder` to observe progress and
+        keep the run record; otherwise an ephemeral recorder is used.
         """
+        recorder = recorder if recorder is not None else RunRecorder()
+        recorder.start_run(pipeline.name, (step.id for step in pipeline.steps))
+
         outputs_by_block: dict[str, dict[str, Any]] = {}
         results: list[BlockResult] = []
         failed_at: str | None = None
+        status = RunStatus.SUCCEEDED
 
-        for step in pipeline.steps:
-            if failed_at is not None:
-                results.append(
-                    BlockResult(
-                        block=step.id,
-                        status=RunStatus.SKIPPED,
-                        error=f"skipped after failure in {failed_at!r}",
+        try:
+            for step in pipeline.steps:
+                if failed_at is not None:
+                    reason = f"skipped after failure in {failed_at!r}"
+                    recorder.finish_block(step.id, status=RunStatus.SKIPPED, error=reason)
+                    results.append(
+                        BlockResult(block=step.id, status=RunStatus.SKIPPED, error=reason)
                     )
-                )
-                continue
+                    continue
 
-            try:
-                inputs = {
-                    name: outputs_by_block[binding.block][binding.port]
-                    for name, binding in step.inputs.items()
-                }
-                runner = self._runners.get(step.definition.id)
-                produced = runner(config=step.config, inputs=inputs)
-                outputs = _collect_outputs(step, produced)
-            except Exception as error:  # a runner failure is data, not a control-flow error
-                failed_at = step.id
-                results.append(
-                    BlockResult(
-                        block=step.id,
-                        status=RunStatus.FAILED,
-                        error=_describe(error),
+                recorder.start_block(step.id)
+                try:
+                    inputs = {
+                        name: outputs_by_block[binding.block][binding.port]
+                        for name, binding in step.inputs.items()
+                    }
+                    runner = self._runners.get(step.definition.id)
+                    if self._runners.accepts_log(step.definition.id):
+                        logging_runner = cast(LoggingBlockRunner, runner)
+                        produced = logging_runner(
+                            config=step.config,
+                            inputs=inputs,
+                            log=recorder.logger(block=step.id),
+                        )
+                    else:
+                        plain_runner = cast(BlockRunner, runner)
+                        produced = plain_runner(config=step.config, inputs=inputs)
+                    outputs = _collect_outputs(step, produced)
+                except Exception as error:  # a runner failure is data, not a control-flow error
+                    failed_at = step.id
+                    status = RunStatus.FAILED
+                    message = _describe(error)
+                    recorder.finish_block(step.id, status=RunStatus.FAILED, error=message)
+                    results.append(
+                        BlockResult(block=step.id, status=RunStatus.FAILED, error=message)
                     )
-                )
-            else:
-                outputs_by_block[step.id] = outputs
-                results.append(
-                    BlockResult(
-                        block=step.id,
-                        status=RunStatus.SUCCEEDED,
-                        outputs=outputs,
+                else:
+                    recorder.finish_block(step.id, status=RunStatus.SUCCEEDED, outputs=outputs)
+                    outputs_by_block[step.id] = outputs
+                    results.append(
+                        BlockResult(
+                            block=step.id,
+                            status=RunStatus.SUCCEEDED,
+                            outputs=outputs,
+                        )
                     )
-                )
+        finally:
+            recorder.finish_run(status)
 
-        status = RunStatus.FAILED if failed_at is not None else RunStatus.SUCCEEDED
         return PipelineRunResult(name=pipeline.name, status=status, results=tuple(results))
 
 
