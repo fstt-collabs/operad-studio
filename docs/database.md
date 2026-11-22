@@ -27,6 +27,10 @@ It calls `scripts/db_wipe.py`, deletes `app.db` and its `-wal`/`-shm` files, and
 
 Tests use the throwaway home and database set up in `apps/api/tests/conftest.py`, never the developer's real data.
 
+## Project schema
+
+Revision `0003_project_schema` adds the `projects` table: a random 128-bit id, a unique name, and a creation timestamp. `operad_studio.api.project_store.ProjectStore` is the writer, exposed as `POST /api/projects` and `GET /api/projects`. Names are trimmed and a duplicate name returns `409`; the list is ordered oldest first. A project is a database row for now — the `<home>/projects` directory from `operad paths` is not created or used yet. See [projects](projects.md).
+
 ## Run and artifact schema
 
 Revision `0002_run_schema` adds four tables to the same `app.db`. They are defined on `operad_studio.api.db.Base` in `operad_studio.api.models`, which Alembic imports through `env.py` so autogenerate sees them.
@@ -50,4 +54,4 @@ The columns mirror the in-memory [run records](observability.md) and [artifact m
 
 ## Out of scope
 
-No UI reads these tables yet, and artifact metadata has no database writer. The [run supervisor](runs.md) is what starts background runs and wires the store into the app lifecycle.
+No UI reads these tables yet, and artifact metadata has no database writer. Pipelines and data files are not yet associated with projects. The [run supervisor](runs.md) is what starts background runs and wires the store into the app lifecycle.

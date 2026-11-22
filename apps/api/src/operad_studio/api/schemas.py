@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 from operad_studio.pipelines.models import PipelineDefinition, RunStatus
 from operad_studio.runs.events import RunEvent
@@ -14,6 +14,24 @@ class Health(BaseModel):
     env: str
     version: str
     database: str
+
+
+class ProjectInfo(BaseModel):
+    id: str
+    name: str
+    created_at: datetime
+
+
+class CreateProjectRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str) -> str:
+        name = value.strip()
+        if not name:
+            raise ValueError("name cannot be blank")
+        return name
 
 
 class StartRunRequest(BaseModel):
