@@ -37,6 +37,10 @@ Revision `0004_pipeline_schema` adds `pipelines`: a random 128-bit id, a `projec
 
 `POST /api/projects/{project_id}/pipelines` stores a definition, `GET /api/projects/{project_id}/pipelines` lists a project's pipelines, and `GET /api/pipelines/{pipeline_id}` returns one with its definition. Unknown projects and pipelines return `404`; duplicate names return `409`. See [pipeline definitions](pipelines.md#persistence).
 
+## Data file schema
+
+Revision `0005_data_file_schema` adds `data_files`: a random 128-bit id, a `project_id` foreign key, a name, a path relative to `<home>/data/files`, size, checksum, and a creation timestamp. Names are unique within a project, and rows cascade when their project is deleted. `operad_studio.api.data_file_store.DataFileStore` writes the bytes under `<home>/data/files/<project_id>/<id>` and records the metadata in SQLite, so the database is not the file store. See [data files](data-files.md).
+
 ## Run and artifact schema
 
 Revision `0002_run_schema` adds four tables to the same `app.db`. They are defined on `operad_studio.api.db.Base` in `operad_studio.api.models`, which Alembic imports through `env.py` so autogenerate sees them.
@@ -60,4 +64,4 @@ The columns mirror the in-memory [run records](observability.md) and [artifact m
 
 ## Out of scope
 
-No UI reads these tables yet, and artifact metadata has no database writer. Pipelines and data files are not yet associated with projects. The [run supervisor](runs.md) is what starts background runs and wires the store into the app lifecycle.
+No UI reads these tables yet, and artifact metadata has no database writer. The [run supervisor](runs.md) is what starts background runs and wires the store into the app lifecycle.
