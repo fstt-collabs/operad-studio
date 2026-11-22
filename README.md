@@ -1,6 +1,6 @@
 # Operad Studio
 
-A local-first visual data pipeline studio. See [docs/vision.md](docs/vision.md) for the idea in a few words.
+A local-first visual data pipeline studio: build linear pipelines of blocks around scikit-learn in a local web app.
 
 ## Install
 
