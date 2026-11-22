@@ -1,0 +1,73 @@
+"""HTTP routes for project data files."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+
+from operad_studio.api.data_file_store import (
+    DataFileIntegrityError,
+    DataFileNotFoundError,
+    DataFileStore,
+    DuplicateDataFileNameError,
+)
+from operad_studio.api.errors import UnknownProjectError
+from operad_studio.api.schemas import CreateDataFileRequest, DataFileInfo
+
+router = APIRouter(tags=["data-files"])
+
+
+def _get_store(request: Request) -> DataFileStore:
+    store: DataFileStore = request.app.state.data_file_store
+    return store
+
+
+DataFileStoreDep = Annotated[DataFileStore, Depends(_get_store)]
+
+
+def _no_such_project(error: UnknownProjectError) -> HTTPException:
+    return HTTPException(status_code=404, detail=f"unknown project {error.args[0]!r}")
+
+
+@router.post("/projects/{project_id}/data-files", status_code=status.HTTP_201_CREATED)
+def add_data_file(
+    project_id: str, body: CreateDataFileRequest, store: DataFileStoreDep
+) -> DataFileInfo:
+    """Store the bytes and metadata for one project data file."""
+    try:
+        return store.save(project_id, body.name, body.content)
+    except UnknownProjectError as error:
+        raise _no_such_project(error) from error
+    except DuplicateDataFileNameError as error:
+        raise HTTPException(status_code=409, detail="data file name is already in use") from error
+
+
+@router.get("/projects/{project_id}/data-files")
+def list_data_files(project_id: str, store: DataFileStoreDep) -> list[DataFileInfo]:
+    """List a project's data files oldest first."""
+    try:
+        return store.list(project_id)
+    except UnknownProjectError as error:
+        raise _no_such_project(error) from error
+
+
+@router.get("/data-files/{file_id}")
+def get_data_file(file_id: str, store: DataFileStoreDep) -> DataFileInfo:
+    """Return one data file's metadata."""
+    info = store.get(file_id)
+    if info is None:
+        raise HTTPException(status_code=404, detail=f"unknown data file {file_id!r}")
+    return info
+
+
+@router.get("/data-files/{file_id}/content")
+def get_data_file_content(file_id: str, store: DataFileStoreDep) -> Response:
+    """Return one data file's bytes."""
+    try:
+        data = store.read(file_id)
+    except DataFileNotFoundError:
+        raise HTTPException(status_code=404, detail=f"unknown data file {file_id!r}") from None
+    except DataFileIntegrityError:
+        raise HTTPException(
+            status_code=500, detail="data file failed checksum verification"
+        ) from None
+    return Response(content=data, media_type="application/octet-stream")

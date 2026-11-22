@@ -17,6 +17,10 @@ A project currently has no files on disk: the `<home>/projects` directory report
 
 A pipeline definition is stored under a project, not in a JSON file. `POST /api/projects/{project_id}/pipelines` takes a `name` and a `definition` (the same document the [pipeline manager](pipelines.md#format) accepts), `GET /api/projects/{project_id}/pipelines` lists them, and `GET /api/pipelines/{pipeline_id}` returns one with its definition. Names must be unique within a project.
 
+## Data files
+
+A project owns data files whose bytes stay on disk under `<home>/data/files` and whose metadata lives in SQLite. `POST /api/projects/{project_id}/data-files` takes a `name` and base64-encoded `content`; `GET /api/projects/{project_id}/data-files` lists them, and `GET /api/data-files/{id}` and `GET /api/data-files/{id}/content` return metadata and bytes. See [data files](data-files.md).
+
 ## Out of scope
 
-Data files are not linked to projects yet, and there is no frontend for project management. Those are later work in the [database schema](database.md) series.
+There is no frontend for project management yet; that is later work in the [database schema](database.md) series.
