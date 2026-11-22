@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import pytest
@@ -82,3 +82,36 @@ def test_builtin_runner_registry_is_populated() -> None:
 
     assert all(block_id in registry for block_id in ("source", "transform", "sink"))
     assert len(registry) == 3
+    assert not any(registry.accepts_log(block_id) for block_id in ("source", "transform", "sink"))
+
+
+def test_runner_registry_detects_opt_in_log_callback() -> None:
+    def plain(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        return {}
+
+    def logging(
+        *,
+        config: Mapping[str, Any],
+        inputs: Mapping[str, Any],
+        log: Callable[[str], None],
+    ) -> Mapping[str, Any]:
+        log("hello")
+        return {}
+
+    registry = BlockRunnerRegistry()
+    registry.register("plain", plain)
+    registry.register("logging", logging)
+
+    assert not registry.accepts_log("plain")
+    assert registry.accepts_log("logging")
+    assert registry.get("logging") is logging
+
+
+def test_positional_only_log_parameter_is_rejected() -> None:
+    def runner(
+        log: str = "unused", /, *, config: Mapping[str, Any], inputs: Mapping[str, Any]
+    ) -> Mapping[str, Any]:
+        return {}
+
+    with pytest.raises(ValueError, match="passable by keyword"):
+        BlockRunnerRegistry().register("bad", runner)

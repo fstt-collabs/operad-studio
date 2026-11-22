@@ -90,8 +90,14 @@ class WiredPipeline(BaseModel):
 
 
 class RunStatus(StrEnum):
-    """Outcome of a block or a whole pipeline run."""
+    """State of a block or a whole pipeline run.
 
+    ``PENDING`` and ``RUNNING`` describe progress; the other values are
+    outcomes. Results only ever carry an outcome.
+    """
+
+    PENDING = "pending"
+    RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     SKIPPED = "skipped"

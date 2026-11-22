@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -86,4 +86,21 @@ class BlockRunner(Protocol):
 
     def __call__(
         self, *, config: Mapping[str, Any], inputs: Mapping[str, Any]
+    ) -> Mapping[str, Any]: ...
+
+
+class LoggingBlockRunner(Protocol):
+    """A runner that also accepts a log callback for its block.
+
+    Declaring the keyword-only ``log`` parameter opts a runner into logging.
+    The executor passes a callback bound to the block being run only to
+    runners that declare it; other runners keep the simpler contract above.
+    """
+
+    def __call__(
+        self,
+        *,
+        config: Mapping[str, Any],
+        inputs: Mapping[str, Any],
+        log: Callable[[str], None],
     ) -> Mapping[str, Any]: ...
