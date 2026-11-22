@@ -27,6 +27,10 @@ This is intentionally narrow. Adding a kind, a conversion rule, or a subtype edg
 
 `builtin_registry()` returns a fresh registry with the mock `source`, `transform`, and `sink` blocks. They declare ports and config schemas only — `source` produces a dataset, `transform` passes a dataset through, and `sink` consumes one.
 
+## HTTP catalog
+
+The API builds one registry at startup and keeps it on `app.state.block_registry`. `GET /api/blocks` lists its definitions sorted by id, and `GET /api/blocks/{id}` returns one definition or `404`. Each entry is the full `BlockDefinition`: ports with their data types and `required` flags, plus the config JSON Schema, so a frontend can render block choices and configuration forms without duplicating that metadata. Starting a run validates against the same registry, so a block added to it is immediately visible in both places.
+
 ## Out of scope here
 
 Loading a pipeline file and validating links is covered by the [pipeline manager](pipelines.md) (#5). Running blocks is covered by the [execution engine](execution.md) (#2); persisting artifacts is covered by the [artifact store](artifacts.md) (#3).
