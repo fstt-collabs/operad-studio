@@ -58,4 +58,4 @@ A caller can pass a `RunRecorder` to `run()` to receive progress events and a re
 
 ## Out of scope here
 
-Persisting artifacts produced by blocks is covered by the [artifact store](artifacts.md) (#3). Loading config files, validating configs against `config_schema` in the manager, and exposing runs over HTTP are later work.
+Persisting artifacts produced by blocks is covered by the [artifact store](artifacts.md) (#3), and the [database schema](database.md#run-and-artifact-schema) has tables for runs, block runs, and events, though execution does not write to them yet. Loading config files, validating configs against `config_schema` in the manager, and exposing runs over HTTP are later work.

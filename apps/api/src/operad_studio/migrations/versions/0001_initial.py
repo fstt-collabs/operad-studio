@@ -1,7 +1,7 @@
 """initial schema
 
-This repository is a scaffold. Domain tables are added here as models land in
-``operad_studio.api.models`` and are picked up by ``env.py``.
+This revision is intentionally empty. Domain tables land in later revisions as
+models arrive in ``operad_studio.api.models`` and are picked up by ``env.py``.
 
 Revision ID: 0001_initial
 Revises:
