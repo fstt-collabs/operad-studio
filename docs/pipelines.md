@@ -66,7 +66,7 @@ for step in pipeline.steps:
 
 A definition can be stored under a project in `app.db` instead of a JSON file. `POST /api/projects/{project_id}/pipelines` accepts a `name` and a `definition`, `GET /api/projects/{project_id}/pipelines` lists a project's pipelines, and `GET /api/pipelines/{pipeline_id}` returns the stored definition. `operad_studio.api.pipeline_store.PipelineStore` is the writer; the manager still validates the definition only when a run starts. See [projects](projects.md#pipelines) and the [database schema](database.md#pipeline-schema).
 
-`PipelineManager.load(path)` remains available for local JSON files.
+`PipelineManager.load(path)` remains available for local JSON files. `POST /api/runs` takes a stored pipeline id, loads its definition, and starts a [background run](runs.md#starting-a-run); the old request body carrying a whole definition is gone.
 
 ## Out of scope here
 

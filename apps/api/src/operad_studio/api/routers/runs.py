@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
+from operad_studio.api.pipeline_store import PipelineStore
 from operad_studio.api.schemas import RunDetail, RunSummary, StartedRun, StartRunRequest
 from operad_studio.blocks import builtin_registry
 from operad_studio.pipelines import PipelineDefinitionError, PipelineManager, RunStatus
@@ -18,7 +19,13 @@ def _get_supervisor(request: Request) -> RunSupervisor:
     return supervisor
 
 
+def _get_pipeline_store(request: Request) -> PipelineStore:
+    store: PipelineStore = request.app.state.pipeline_store
+    return store
+
+
 SupervisorDep = Annotated[RunSupervisor, Depends(_get_supervisor)]
+PipelineStoreDep = Annotated[PipelineStore, Depends(_get_pipeline_store)]
 
 
 def _summary(record: RunRecord) -> RunSummary:
@@ -32,10 +39,17 @@ def _summary(record: RunRecord) -> RunSummary:
 
 
 @router.post("/runs", status_code=status.HTTP_202_ACCEPTED)
-def start_run(body: StartRunRequest, supervisor: SupervisorDep) -> StartedRun:
-    """Validate a pipeline and start it in the background."""
+def start_run(
+    body: StartRunRequest, supervisor: SupervisorDep, store: PipelineStoreDep
+) -> StartedRun:
+    """Validate a stored pipeline and start it in the background."""
+    stored = store.get(body.pipeline_id)
+    if stored is None:
+        raise HTTPException(status_code=404, detail=f"unknown pipeline {body.pipeline_id!r}")
     try:
-        pipeline = PipelineManager(builtin_registry()).parse(body.pipeline.model_dump())
+        pipeline = PipelineManager(builtin_registry()).parse(
+            stored.definition.model_dump(mode="json")
+        )
     except PipelineDefinitionError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     return StartedRun(run_id=supervisor.start(pipeline), status=RunStatus.PENDING)

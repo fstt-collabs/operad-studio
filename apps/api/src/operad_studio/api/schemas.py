@@ -82,10 +82,7 @@ class CreateDataFileRequest(BaseModel):
 
 
 class StartRunRequest(BaseModel):
-    # NOTE: Accepting a whole definition is provisional. Once projects and
-    # pipelines are persisted in the database, this should reference a stored
-    # pipeline instead of carrying its definition.
-    pipeline: PipelineDefinition
+    pipeline_id: str
 
 
 class StartedRun(BaseModel):
