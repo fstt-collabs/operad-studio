@@ -58,4 +58,4 @@ Because observers run inline, they see `block_started` and any `log` events *bef
 
 ## Out of scope here
 
-Tables for runs, block runs, events, and artifact metadata are issue #11; exposing runs over HTTP, background execution, concurrency, cancellation, and crash recovery are issue #13. The mock runners do not emit logs yet — the opt-in callback is exercised by tests and available to real blocks.
+The [database schema](database.md#run-and-artifact-schema) has matching tables, but the recorder does not write to them yet; records stay in memory. Exposing runs over HTTP, background execution, concurrency, cancellation, and crash recovery are issue #13. The mock runners do not emit logs yet — the opt-in callback is exercised by tests and available to real blocks.
