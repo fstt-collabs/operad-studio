@@ -139,10 +139,15 @@ class AppPaths:
     def database_url(self) -> str:
         return sqlite_url(self.db_file)
 
+    @property
+    def artifacts(self) -> Path:
+        return self.data / "artifacts"
+
     def ensure(self) -> AppPaths:
         for path in (
             self.home,
             self.data,
+            self.artifacts,
             self.projects,
             self.models,
             self.outputs,
@@ -159,6 +164,7 @@ class AppPaths:
             "home": str(self.home),
             "data": str(self.data),
             "database": str(self.db_file),
+            "artifacts": str(self.artifacts),
             "projects": str(self.projects),
             "models": str(self.models),
             "outputs": str(self.outputs),
