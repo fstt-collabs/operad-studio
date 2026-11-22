@@ -34,6 +34,7 @@ def test_home_defines_the_layout(monkeypatch, tmp_path: Path) -> None:
     assert paths.tools == tmp_path / "tools"
     assert paths.db_file == tmp_path / "data" / "app.db"
     assert paths.database_url == sqlite_url(tmp_path / "data" / "app.db")
+    assert paths.artifacts == tmp_path / "data" / "artifacts"
 
 
 def test_directories_are_created(monkeypatch, tmp_path: Path) -> None:
@@ -42,8 +43,10 @@ def test_directories_are_created(monkeypatch, tmp_path: Path) -> None:
 
     get_paths().ensure()
 
+    home = tmp_path / "home"
+    assert (home / "data" / "artifacts").is_dir()
     for name in ("data", "projects", "models", "outputs", "cache", "logs", "config", "tools"):
-        assert (tmp_path / "home" / name).is_dir()
+        assert (home / name).is_dir()
 
 
 def test_explicit_overrides(monkeypatch, tmp_path: Path) -> None:
