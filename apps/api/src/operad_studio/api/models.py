@@ -1,10 +1,11 @@
-"""Persistence models for pipeline runs, their progress, and artifact metadata.
+"""Persistence models for projects, pipeline runs, and artifact metadata.
 
-These tables mirror the values the executor and artifact store already produce:
-:class:`~operad_studio.runs.RunRecord`, its block records and events, and
-:class:`~operad_studio.artifacts.ArtifactMetadata`. The in-memory records and
-the artifact JSON files remain the source of truth for those values;
+The run tables mirror the values the executor and artifact store already
+produce: :class:`~operad_studio.runs.RunRecord`, its block records and events,
+and :class:`~operad_studio.artifacts.ArtifactMetadata`. The in-memory records
+and the artifact JSON files remain the source of truth for those values;
 :class:`~operad_studio.api.run_store.RunStore` is the writer for run tables.
+Projects are stored directly, since they have no in-memory counterpart yet.
 """
 
 from __future__ import annotations
@@ -34,6 +35,16 @@ RUN_STATUS = Enum(
     native_enum=False,
 )
 """Store status values as their ``RunStatus`` strings, including on SQLite."""
+
+
+class Project(Base):
+    """A named project that owns pipelines and data files."""
+
+    __tablename__ = "projects"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class PipelineRun(Base):
