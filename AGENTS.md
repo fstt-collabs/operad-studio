@@ -1,29 +1,23 @@
 # Agent guide
 
-See [docs/vision.md](docs/vision.md) for the product idea — context, not a spec. This repo is still a scaffold.
+## Context
 
-## Don't
+Operad Studio is a local, single-user web app: installed on the user's machine, run there, opened in a browser, with all data kept on that machine. The product idea is a visual wrapper around scikit-learn. A project holds data files and any number of linear pipelines built from blocks that load and transform data, fit models, make predictions, and produce charts. Blocks have inputs, outputs, and parameters. Fitted models and other outputs are stored as artifacts that later blocks can use. The backend is FastAPI, the frontend Vite/React, SQLite stores metadata, and files live on disk.
 
-- Add domain CRUD, a canvas, or an execution engine unless the task explicitly asks. The first Alembic revision is empty on purpose.
-- Add a production Compose/Docker deployment; containers are dev-only, native releases are production.
-- Copy code from `../operad-studio-bak`; it is reference only.
-- Hard-code platform paths; use `operad_studio.paths.get_paths()`.
-- Let `/api` fall through to the SPA.
-- Run native and container dev servers at once — same ports, separate environments and data.
+That is the intended product, not the current state. The repo is a scaffold: the platform foundation exists, but projects, files, execution, and artifacts are not implemented. The first Alembic revision is empty on purpose. Build foundations when asked, but domain CRUD, a pipeline canvas, and an execution engine are separate tasks that need to be requested explicitly. Docker is a development environment only, native releases are the production path, and there is no production Compose/Docker deployment. `../operad-studio-bak` is reference material; never copy code from it.
 
-## Do
+## Development
 
-- Keep CLI code dependency-light: it must run before the app venv exists.
-- Register SQLAlchemy tables on `operad_studio.api.db.Base` so Alembic autogenerate sees them; add a real migration when models land.
-- Keep `install.sh` and `install.ps1` behaviorally aligned: same flags, app-home layout, launchers, migration step.
-- Keep host `justfile` recipes to one command per line (`bash` on Unix, `cmd.exe` on Windows); gate shell scripts with `[unix]`/`[windows]`. `just up` reuses the image — rebuild only after Dockerfile/toolchain changes.
-- Strict TypeScript: no `any`, explicit prop types.
-- Markdown: no hard wrapping; keep paragraphs on one line.
+The native and container workflows are independent. The container mounts the checkout at `/workspace`, keeps `apps/api/.venv` and `apps/web/node_modules` in named volumes, and has its own app data. Both workflows bind ports 8000/5173, so only one dev server should run at a time. `just up` reuses the existing image; `just docker-build` is needed only after changing `docker/Dockerfile` or a toolchain version, because `docker/entrypoint.sh` resyncs dependencies from the lockfiles on the next start. The `justfile` is cross-platform: Unix recipes run under `bash`, Windows recipes under `cmd.exe`. Keep host recipes to one command per line, gate shell scripts with `[unix]`/`[windows]`, and avoid host-side `bash -c`.
 
-## Process
+A few technical details are easy to miss while working. The CLI must stay dependency-light because it runs before the app venv exists. Resolve filesystem locations through `operad_studio.paths.get_paths()` rather than hard-coding platform paths. Register new SQLAlchemy tables on `operad_studio.api.db.Base` so Alembic autogenerate sees them, and add a real migration when models land. Routes live under `/api`, and `/api` must never fall through to the SPA. Tests use the temporary `OPERAD_STUDIO_HOME` and database from `tests/conftest.py`, so they never touch a developer's real data.
 
-- Issues: short goal plus dependencies, no implementation details.
-- Commits: focused, prefixed `scope: description`.
-- Merge PRs with a **merge commit** only — no squash or rebase.
-- Keep `__version__` in sync with release tags. CI and release run on manual dispatch; publish from a `v*` tag.
-- Release asset names are a contract: `operad_studio-<version>-py3-none-any.whl`, `version.txt`, `SHA256SUMS`, `install.sh`, `install.ps1`. Smoke-test with `./scripts/build-release.sh` then `./dist/install.sh --release --wheel dist/*.whl --home /tmp/operad --bin-dir /tmp/operad/bin`.
+On the frontend, use strict TypeScript with no `any` and explicit prop types. The shell should stay responsive and support light/dark color schemes. The two installers are dual-mode: a checkout installs from source, a standalone copy installs a release wheel. Keep `install.sh` and `install.ps1` behaviorally aligned — same flags, app-home layout, launcher names, and migration step. Markdown has no column limit; keep paragraphs on one line.
+
+## Workflow
+
+Issues are short statements of the goal plus any dependencies; leave implementation details to the work itself. Commits are focused and prefixed with a scope or change type, `scope: description`, without mixing refactors and features. Merge pull requests with a **merge commit** only — never squash or rebase — so every PR becomes one divider in the history with its individual commits preserved beneath it.
+
+## Release
+
+Keep `__version__` in `apps/api/src/operad_studio/__init__.py` in sync with release tags. CI and release workflows run only on manual dispatch; publish by dispatching the Release workflow from a `v*` tag. Release asset names are a contract: `operad_studio-<version>-py3-none-any.whl`, `version.txt`, `SHA256SUMS`, `install.sh`, and `install.ps1`. To smoke-test a release locally, run `./scripts/build-release.sh`, then install the wheel with `./dist/install.sh --release --wheel dist/*.whl --home /tmp/operad --bin-dir /tmp/operad/bin`.
