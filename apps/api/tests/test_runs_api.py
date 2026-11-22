@@ -1,0 +1,168 @@
+import threading
+import time
+from collections.abc import Iterator, Mapping
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import delete
+
+from operad_studio.api.db import SessionLocal
+from operad_studio.api.main import app
+from operad_studio.api.models import ArtifactMetadataRecord, BlockRun, PipelineRun, RunEventRecord
+from operad_studio.api.run_store import RunStore
+from operad_studio.blocks import (
+    ANY,
+    BlockDefinition,
+    BlockRunnerRegistry,
+    Port,
+    builtin_registry,
+)
+from operad_studio.migrations.runner import migrate
+from operad_studio.pipelines import PipelineExecutor
+from operad_studio.runs.supervisor import RunSupervisor
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _migrated_schema() -> None:
+    migrate()
+
+
+@pytest.fixture(autouse=True)
+def _clean_runs() -> Iterator[None]:
+    with SessionLocal() as session:
+        for model in (RunEventRecord, ArtifactMetadataRecord, BlockRun, PipelineRun):
+            session.execute(delete(model))
+        session.commit()
+    yield
+    with SessionLocal() as session:
+        for model in (RunEventRecord, ArtifactMetadataRecord, BlockRun, PipelineRun):
+            session.execute(delete(model))
+        session.commit()
+
+
+def _payload() -> dict[str, Any]:
+    return {
+        "pipeline": {
+            "name": "demo",
+            "blocks": [
+                {"id": "load", "block": "source", "config": {"path": "in.csv"}},
+                {"id": "save", "block": "sink", "config": {"path": "out.csv"}},
+            ],
+            "links": [
+                {
+                    "source": {"block": "load", "port": "data"},
+                    "target": {"block": "save", "port": "data"},
+                }
+            ],
+        }
+    }
+
+
+def _wait_detail(client: TestClient, run_id: str) -> dict[str, Any]:
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        response = client.get(f"/api/runs/{run_id}")
+        assert response.status_code == 200
+        detail = response.json()
+        if detail["status"] in {"succeeded", "failed", "cancelled"}:
+            return detail
+        time.sleep(0.01)
+    raise AssertionError(f"run {run_id} did not finish in time")
+
+
+def test_start_run_is_non_blocking_and_persists(client: TestClient) -> None:
+    response = client.post("/api/runs", json=_payload())
+
+    assert response.status_code == 202
+    started = response.json()
+    assert started["status"] == "pending"
+    run_id = started["run_id"]
+
+    detail = _wait_detail(client, run_id)
+    assert detail["status"] == "succeeded"
+    assert [block["status"] for block in detail["blocks"]] == ["succeeded", "succeeded"]
+    kinds = [event["kind"] for event in detail["events"]]
+    assert kinds[0] == "run_started"
+    assert kinds[-1] == "run_finished"
+
+
+def test_list_and_detail_routes(client: TestClient) -> None:
+    run_id = client.post("/api/runs", json=_payload()).json()["run_id"]
+    _wait_detail(client, run_id)
+
+    listing = client.get("/api/runs")
+    assert listing.status_code == 200
+    assert [run["id"] for run in listing.json()] == [run_id]
+
+    detail = client.get(f"/api/runs/{run_id}")
+    assert detail.status_code == 200
+    assert detail.json()["pipeline"] == "demo"
+    assert client.get("/api/runs/unknown").status_code == 404
+
+
+def test_invalid_pipeline_is_rejected(client: TestClient) -> None:
+    payload = _payload()
+    payload["pipeline"]["blocks"].append(dict(payload["pipeline"]["blocks"][0]))
+
+    response = client.post("/api/runs", json=payload)
+
+    assert response.status_code == 422
+    assert "load" in response.json()["detail"]
+
+
+def test_cancel_route_stops_an_active_run(client: TestClient) -> None:
+    release = threading.Event()
+    definition = BlockDefinition(
+        id="hold",
+        name="Hold",
+        version="1.0.0",
+        outputs=(Port(name="value", data_type=ANY),),
+    )
+
+    def run_hold(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        release.wait(timeout=5)
+        return {"value": 1}
+
+    registry = builtin_registry()
+    registry.register(definition)
+    runners = BlockRunnerRegistry()
+    runners.register("hold", run_hold)
+    payload = {
+        "pipeline": {"name": "blocking", "blocks": [{"id": "only", "block": "hold"}], "links": []}
+    }
+    supervisor = RunSupervisor(executor=PipelineExecutor(runners), store=RunStore(), max_workers=1)
+    original = app.state.supervisor
+    app.state.supervisor = supervisor
+    try:
+        with patch("operad_studio.api.routers.runs.builtin_registry", return_value=registry):
+            run_id = client.post("/api/runs", json=payload).json()["run_id"]
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            detail = client.get(f"/api/runs/{run_id}").json()
+            if detail["blocks"] and detail["blocks"][0]["status"] == "running":
+                break
+            time.sleep(0.01)
+        else:
+            raise AssertionError("block did not start")
+
+        response = client.post(f"/api/runs/{run_id}/cancel")
+        assert response.status_code == 202
+        release.set()
+
+        detail = _wait_detail(client, run_id)
+        assert detail["status"] == "cancelled"
+        assert detail["blocks"][0]["status"] == "succeeded"
+    finally:
+        release.set()
+        supervisor.shutdown(wait=True)
+        app.state.supervisor = original
+
+
+def test_cancel_route_rejects_unknown_and_finished_runs(client: TestClient) -> None:
+    assert client.post("/api/runs/unknown/cancel").status_code == 404
+
+    run_id = client.post("/api/runs", json=_payload()).json()["run_id"]
+    _wait_detail(client, run_id)
+    assert client.post(f"/api/runs/{run_id}/cancel").status_code == 409

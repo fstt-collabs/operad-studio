@@ -10,17 +10,32 @@ from fastapi.staticfiles import StaticFiles
 
 from operad_studio import __version__
 from operad_studio.api.config import get_settings
-from operad_studio.api.routers import health
+from operad_studio.api.routers import health, runs
+from operad_studio.api.run_store import RunStore
+from operad_studio.blocks import builtin_runner_registry
 from operad_studio.paths import get_paths
+from operad_studio.pipelines import PipelineExecutor
+from operad_studio.runs.supervisor import RunSupervisor
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
 
     @asynccontextmanager
-    async def lifespan(_app: FastAPI):
+    async def lifespan(app: FastAPI):
         get_paths().ensure()
-        yield
+        store = RunStore()
+        store.recover_interrupted()
+        supervisor = RunSupervisor(
+            executor=PipelineExecutor(builtin_runner_registry()),
+            store=store,
+            max_workers=settings.max_run_workers,
+        )
+        app.state.supervisor = supervisor
+        try:
+            yield
+        finally:
+            supervisor.shutdown()
 
     app = FastAPI(
         title="Operad Studio API",
@@ -46,6 +61,7 @@ def create_app() -> FastAPI:
         return {"app": "Operad Studio", "version": __version__}
 
     app.include_router(health.router, prefix="/api")
+    app.include_router(runs.router, prefix="/api")
 
     _mount_spa(app, settings.resolved_static_dir)
     return app
