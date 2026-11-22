@@ -1,8 +1,10 @@
 # Agent guide
 
+This guide is not exhaustive and can go out of date. Investigate the code and ask questions when something is unclear.
+
 ## Vision
 
-Operad Studio is a local, single-user web app: installed on the user's machine, run there, opened in a browser, with all data kept on that machine. It is a visual wrapper around scikit-learn. A project holds data files and linear pipelines built from blocks that load and transform data, fit models, make predictions, and produce charts. Fitted models and other outputs become artifacts that later blocks can use. The backend is FastAPI, the frontend Vite/React, SQLite stores metadata, and files live on disk.
+Operad Studio is a local, single-user web app: installed on the user's machine, run there, opened in a browser, with all data kept on that machine. It is a sort of visual wrapper around scikit-learn. A project holds data files and linear pipelines built from blocks that load and transform data, fit models, make predictions, and produce charts, etc. Fitted models and other outputs become artifacts that later blocks can use. The backend is FastAPI, the frontend Vite/React, SQLite stores metadata, and files live on disk.
 
 This is context, not a spec, and may be out of date.
 
