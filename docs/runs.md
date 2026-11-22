@@ -6,18 +6,16 @@ Issue #13 moves pipeline execution off the request thread. The [execution engine
 
 ```
 POST /api/runs
-{"pipeline": {"name": "demo", "blocks": [...], "links": [...]}}
+{"pipeline_id": "<id of a stored pipeline>"}
 ```
 
-The route validates the definition with `PipelineManager` against the built-in block registry, starts the run, and returns `202` with `{"run_id": "...", "status": "pending"}`. An invalid definition returns `422`. The response does not wait for execution.
-
-The request currently carries a whole `PipelineDefinition`. This is provisional: once projects and pipelines are persisted in the database, the endpoint should accept a stored pipeline id instead.
+The route loads the [stored definition](pipelines.md#persistence) from `app.db`, validates it with `PipelineManager` against the built-in block registry, starts the run, and returns `202` with `{"run_id": "...", "status": "pending"}`. An unknown pipeline id returns `404`; a stored definition that fails validation returns `422`. The response does not wait for execution. Store a definition with `POST /api/projects/{project_id}/pipelines` first.
 
 ## Endpoints
 
 | Route | Result |
 | --- | --- |
-| `POST /api/runs` | Start a run; `202` with its id and initial status. |
+| `POST /api/runs` | Start a run from a stored pipeline id; `202` with its id and initial status. |
 | `GET /api/runs` | Most recently started runs, newest first; `limit` defaults to 100 and is capped at 500. |
 | `GET /api/runs/{id}` | Full `RunRecord`: status, times, per-block records, logs, and typed events. `404` when unknown. |
 | `POST /api/runs/{id}/cancel` | Request cancellation; `202` with the current summary. `404` when unknown, `409` when the run is not active. |
