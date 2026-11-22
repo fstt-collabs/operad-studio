@@ -12,14 +12,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from operad_studio.api.db import SessionLocal
+from operad_studio.api.errors import UnknownProjectError
 from operad_studio.api.models import Pipeline, Project
 from operad_studio.api.schemas import PipelineDetail, PipelineInfo
 from operad_studio.api.timestamps import as_utc
 from operad_studio.pipelines.models import PipelineDefinition
-
-
-class UnknownProjectError(Exception):
-    """Raised when a pipeline references a project that does not exist."""
 
 
 class DuplicatePipelineNameError(Exception):
