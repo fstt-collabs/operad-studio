@@ -49,4 +49,4 @@ assert store.get_metadata(ref).run == "run-1"
 
 ## Out of scope here
 
-The [database schema](database.md#run-and-artifact-schema) has an `artifact_metadata` table, but the store still writes only files and JSON; persisting metadata there is later work. Run events and logs are [observable in memory](observability.md), and background execution is issue #13.
+The [database schema](database.md#run-and-artifact-schema) has an `artifact_metadata` table, but the store still writes only files and JSON; persisting metadata there is later work. Run events and logs are [observable in memory](observability.md), and background execution is handled by the [run supervisor](runs.md).
