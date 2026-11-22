@@ -49,6 +49,28 @@ class Project(Base):
     pipelines: Mapped[list[Pipeline]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
+    data_files: Mapped[list[DataFile]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+
+
+class DataFile(Base):
+    """Metadata for one file owned by a project; bytes stay on disk."""
+
+    __tablename__ = "data_files"
+    __table_args__ = (UniqueConstraint("project_id", "name", name="uq_data_files_project_name"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    path: Mapped[str] = mapped_column(String, nullable=False)
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+    checksum: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    project: Mapped[Project] = relationship(back_populates="data_files")
 
 
 class Pipeline(Base):
