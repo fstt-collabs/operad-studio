@@ -29,4 +29,4 @@ This is intentionally narrow. Adding a kind, a conversion rule, or a subtype edg
 
 ## Out of scope here
 
-Loading a pipeline file and validating links is covered by the [pipeline manager](pipelines.md) (#5). Running blocks is covered by the [execution engine](execution.md) (#2); persisting artifacts is issue #3.
+Loading a pipeline file and validating links is covered by the [pipeline manager](pipelines.md) (#5). Running blocks is covered by the [execution engine](execution.md) (#2); persisting artifacts is covered by the [artifact store](artifacts.md) (#3).
