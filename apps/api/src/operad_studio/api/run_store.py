@@ -1,0 +1,240 @@
+"""Read and write run records in the application database.
+
+The tables were added in #11 but nothing wrote to them. ``RunStore`` bridges
+the in-memory records from :mod:`operad_studio.runs` to those tables: a worker
+thread persists each event in a short transaction together with the latest
+snapshot of its run and blocks, so a reader can follow a run while it is still
+in flight. A single store holds no state of its own; every method opens a fresh
+session from the shared engine.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
+from typing import Any
+
+from pydantic import TypeAdapter
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from operad_studio.api.db import SessionLocal
+from operad_studio.api.models import BlockRun, PipelineRun, RunEventRecord
+from operad_studio.pipelines.models import RunStatus
+from operad_studio.runs.events import LogEmitted, RunEvent
+from operad_studio.runs.models import BlockRunRecord, LogEntry, RunRecord
+from operad_studio.runs.recorder import RunObserver, RunRecorder
+
+_INTERRUPTED = "Run interrupted by application restart"
+_EVENTS = TypeAdapter(RunEvent)
+
+
+def _event_row(event: RunEvent) -> RunEventRecord:
+    """Build the database row for one run event."""
+    return RunEventRecord(
+        run_id=event.run_id,
+        at=event.at,
+        kind=event.kind,
+        block=getattr(event, "block", None),
+        payload=event.model_dump(mode="json"),
+    )
+
+
+def _parse_event(row: RunEventRecord) -> RunEvent:
+    """Turn a stored event row back into its typed event."""
+    payload: dict[str, Any] = dict(row.payload)
+    payload.setdefault("run_id", row.run_id)
+    payload.setdefault("at", row.at.isoformat())
+    return _EVENTS.validate_python(payload)
+
+
+def _to_record(
+    run: PipelineRun,
+    blocks: Iterable[BlockRun],
+    events: Iterable[RunEventRecord],
+) -> RunRecord:
+    """Rebuild a run record from its rows, including logs from log events."""
+    typed = [_parse_event(event) for event in events]
+    logs = tuple(
+        LogEntry(at=event.at, message=event.message, block=event.block)
+        for event in typed
+        if isinstance(event, LogEmitted)
+    )
+    block_logs: dict[str, list[LogEntry]] = defaultdict(list)
+    for entry in logs:
+        if entry.block is not None:
+            block_logs[entry.block].append(entry)
+    return RunRecord(
+        id=run.id,
+        pipeline=run.pipeline,
+        status=run.status,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        blocks=tuple(
+            BlockRunRecord(
+                block=row.block,
+                status=row.status,
+                started_at=row.started_at,
+                finished_at=row.finished_at,
+                outputs=row.outputs,
+                error=row.error,
+                logs=tuple(block_logs.get(row.block, ())),
+            )
+            for row in blocks
+        ),
+        logs=logs,
+    )
+
+
+class RunStore:
+    """Persist and read runs, block records, and events in ``app.db``.
+
+    ``session_factory`` is injectable so tests can point the store at the
+    throwaway database configured in ``tests/conftest.py``.
+    """
+
+    def __init__(self, session_factory: Callable[[], Session] = SessionLocal) -> None:
+        self._sessions = session_factory
+
+    def create_run(self, run_id: str, pipeline: str, blocks: Iterable[str]) -> None:
+        """Insert a pending run with one pending block row per block instance."""
+        with self._sessions() as session:
+            session.add(PipelineRun(id=run_id, pipeline=pipeline, status=RunStatus.PENDING))
+            for position, block in enumerate(blocks):
+                session.add(
+                    BlockRun(
+                        run_id=run_id,
+                        block=block,
+                        position=position,
+                        status=RunStatus.PENDING,
+                    )
+                )
+            session.commit()
+
+    def observer(self, recorder: RunRecorder) -> RunObserver:
+        """Return an observer that persists every event from ``recorder``."""
+
+        def persist(event: RunEvent) -> None:
+            self.persist(event, recorder.record)
+
+        return persist
+
+    def persist(self, event: RunEvent, record: RunRecord) -> None:
+        """Write one event and update the run and blocks from ``record``."""
+        with self._sessions() as session:
+            run = session.get(PipelineRun, event.run_id)
+            if run is None:
+                return
+            session.add(_event_row(event))
+            run.status = record.status
+            run.started_at = record.started_at
+            run.finished_at = record.finished_at
+            for block in record.blocks:
+                row = session.scalar(
+                    select(BlockRun).where(
+                        BlockRun.run_id == event.run_id, BlockRun.block == block.block
+                    )
+                )
+                if row is None:
+                    continue
+                row.status = block.status
+                row.started_at = block.started_at
+                row.finished_at = block.finished_at
+                row.outputs = block.outputs
+                row.error = block.error
+            session.commit()
+
+    def get(self, run_id: str) -> RunRecord | None:
+        """Return the stored record for one run, or ``None`` if it is unknown."""
+        with self._sessions() as session:
+            run = session.get(PipelineRun, run_id)
+            if run is None:
+                return None
+            return _to_record(
+                run,
+                self._blocks(session, [run_id]).get(run_id, ()),
+                self._events(session, [run_id]).get(run_id, ()),
+            )
+
+    def list(self, *, limit: int = 100) -> list[RunRecord]:
+        """Return the most recently started runs, newest first."""
+        with self._sessions() as session:
+            runs = session.scalars(
+                select(PipelineRun)
+                .order_by(PipelineRun.started_at.desc(), PipelineRun.id)
+                .limit(limit)
+            ).all()
+            ids = [run.id for run in runs]
+            blocks = self._blocks(session, ids)
+            events = self._events(session, ids)
+            return [_to_record(run, blocks.get(run.id, ()), events.get(run.id, ())) for run in runs]
+
+    def events(self, run_id: str) -> list[RunEvent]:
+        """Return the events of one run in the order they were emitted."""
+        with self._sessions() as session:
+            rows = session.scalars(
+                select(RunEventRecord)
+                .where(RunEventRecord.run_id == run_id)
+                .order_by(RunEventRecord.at, RunEventRecord.id)
+            ).all()
+            return [_parse_event(row) for row in rows]
+
+    def recover_interrupted(self) -> list[str]:
+        """Finish runs left pending or running by a previous process.
+
+        A crash cannot notify the executor, so its in-flight runs stay marked
+        as running in the database. On startup they are failed with an explicit
+        message: a running block becomes failed, a pending one skipped. Their
+        ids are returned for logging.
+        """
+        at = datetime.now(UTC)
+        recovered: list[str] = []
+        with self._sessions() as session:
+            runs = session.scalars(
+                select(PipelineRun).where(
+                    PipelineRun.status.in_([RunStatus.PENDING, RunStatus.RUNNING])
+                )
+            ).all()
+            for run in runs:
+                run.status = RunStatus.FAILED
+                run.finished_at = at
+                for block in run.blocks:
+                    if block.status is RunStatus.RUNNING:
+                        block.status = RunStatus.FAILED
+                        block.finished_at = at
+                        block.error = _INTERRUPTED
+                    elif block.status is RunStatus.PENDING:
+                        block.status = RunStatus.SKIPPED
+                        block.finished_at = at
+                        block.error = _INTERRUPTED
+                session.add(_event_row(LogEmitted(run_id=run.id, at=at, message=_INTERRUPTED)))
+                recovered.append(run.id)
+            session.commit()
+        return recovered
+
+    @staticmethod
+    def _blocks(session: Session, run_ids: list[str]) -> dict[str, list[BlockRun]]:
+        grouped: dict[str, list[BlockRun]] = defaultdict(list)
+        if not run_ids:
+            return grouped
+        rows = session.scalars(
+            select(BlockRun).where(BlockRun.run_id.in_(run_ids)).order_by(BlockRun.position)
+        ).all()
+        for row in rows:
+            grouped[row.run_id].append(row)
+        return grouped
+
+    @staticmethod
+    def _events(session: Session, run_ids: list[str]) -> dict[str, list[RunEventRecord]]:
+        grouped: dict[str, list[RunEventRecord]] = defaultdict(list)
+        if not run_ids:
+            return grouped
+        rows = session.scalars(
+            select(RunEventRecord)
+            .where(RunEventRecord.run_id.in_(run_ids))
+            .order_by(RunEventRecord.at, RunEventRecord.id)
+        ).all()
+        for row in rows:
+            grouped[row.run_id].append(row)
+        return grouped

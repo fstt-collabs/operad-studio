@@ -64,4 +64,4 @@ for step in pipeline.steps:
 
 ## Out of scope here
 
-Running blocks is covered by the [execution engine](execution.md) (#2). Storing artifacts is covered by the [artifact store](artifacts.md) (#3); HTTP endpoints and database models come with later frontend work.
+Running blocks is covered by the [execution engine](execution.md) (#2). Storing artifacts is covered by the [artifact store](artifacts.md) (#3), and starting runs over HTTP by the [run supervisor](runs.md) (#13). A pipeline editor and project management are later frontend work.

@@ -25,6 +25,11 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("OPERAD_STUDIO_STATIC_DIR", "STATIC_DIR"),
     )
     cors_origins: list[str] = Field(default_factory=list)
+    max_run_workers: int = Field(
+        default=4,
+        ge=1,
+        validation_alias=AliasChoices("OPERAD_STUDIO_MAX_RUN_WORKERS", "MAX_RUN_WORKERS"),
+    )
 
     @property
     def is_sqlite(self) -> bool:
