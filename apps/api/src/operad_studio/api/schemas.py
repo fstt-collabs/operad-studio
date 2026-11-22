@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import Base64Bytes, BaseModel, Field, field_validator
 
 from operad_studio.pipelines.models import PipelineDefinition, RunStatus
 from operad_studio.runs.events import RunEvent
@@ -49,6 +49,28 @@ class PipelineDetail(PipelineInfo):
 class CreatePipelineRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     definition: PipelineDefinition
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str) -> str:
+        name = value.strip()
+        if not name:
+            raise ValueError("name cannot be blank")
+        return name
+
+
+class DataFileInfo(BaseModel):
+    id: str
+    project_id: str
+    name: str
+    size: int
+    checksum: str
+    created_at: datetime
+
+
+class CreateDataFileRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    content: Base64Bytes
 
     @field_validator("name")
     @classmethod
