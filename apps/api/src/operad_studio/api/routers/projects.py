@@ -1,0 +1,33 @@
+"""HTTP routes for creating and listing projects."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+
+from operad_studio.api.project_store import DuplicateProjectNameError, ProjectStore
+from operad_studio.api.schemas import CreateProjectRequest, ProjectInfo
+
+router = APIRouter(tags=["projects"])
+
+
+def _get_store(request: Request) -> ProjectStore:
+    store: ProjectStore = request.app.state.project_store
+    return store
+
+
+ProjectStoreDep = Annotated[ProjectStore, Depends(_get_store)]
+
+
+@router.post("/projects", status_code=status.HTTP_201_CREATED)
+def create_project(body: CreateProjectRequest, store: ProjectStoreDep) -> ProjectInfo:
+    """Create a project with a unique name."""
+    try:
+        return store.create(body.name)
+    except DuplicateProjectNameError as error:
+        raise HTTPException(status_code=409, detail="project name is already in use") from error
+
+
+@router.get("/projects")
+def list_projects(store: ProjectStoreDep) -> list[ProjectInfo]:
+    """List projects in creation order."""
+    return store.list()
