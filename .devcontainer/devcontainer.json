@@ -16,7 +16,7 @@
       "onAutoForward": "openBrowser"
     }
   },
-  "postCreateCommand": "uv sync --frozen --project apps/api && npm --prefix apps/web ci --include=dev && uv run --project apps/api operad migrate",
+  "postCreateCommand": "uv sync --frozen --project apps/api && npm --prefix apps/web ci --include=dev && uv run --project apps/api python -m operad_studio.migrations",
   "customizations": {
     "vscode": {
       "extensions": [

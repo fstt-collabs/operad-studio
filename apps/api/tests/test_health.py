@@ -2,7 +2,7 @@ import sqlite3
 
 from fastapi.testclient import TestClient
 
-from operad_studio.cli.main import _migrate
+from operad_studio.migrations.runner import migrate
 from operad_studio.paths import get_paths
 
 
@@ -31,7 +31,7 @@ def test_unknown_api_route_is_not_the_spa(client: TestClient) -> None:
 
 
 def test_migrations_apply() -> None:
-    _migrate()
+    migrate()
 
     with sqlite3.connect(get_paths().db_file) as connection:
         tables = {

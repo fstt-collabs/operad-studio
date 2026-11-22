@@ -85,10 +85,8 @@ Native Windows uses the operating system file watchers, so `just dev` does not n
 Without `just`:
 
 ```bash
-uv sync --project apps/api --frozen
-npm --prefix apps/web ci --include=dev
-uv run --project apps/api operad migrate
-uv run --project apps/api operad dev
+uv run --project apps/api python scripts/dev.py setup
+uv run --project apps/api python scripts/dev.py dev
 ```
 
 Pass flags through with `--` (the same works in PowerShell and `cmd.exe`):
@@ -120,7 +118,7 @@ Equivalent without `just`:
 
 ```bash
 docker compose up -d --wait
-docker compose exec dev operad dev --host 0.0.0.0
+docker compose exec dev uv run --project apps/api python scripts/dev.py dev --host 0.0.0.0
 docker compose down
 ```
 
@@ -149,7 +147,7 @@ Reopen the checkout in the included dev container. It uses the same `compose.yam
 Start the dev loop from a terminal in the container:
 
 ```bash
-operad dev --host 0.0.0.0
+uv run --project apps/api python scripts/dev.py dev --host 0.0.0.0
 ```
 
 ### Checks
@@ -164,8 +162,10 @@ just build-web   # build the SPA into apps/web/dist
 Direct equivalents:
 
 ```bash
-uv run --project apps/api ruff check apps/api
-uv run --project apps/api ruff format --check apps/api
+uv run --project apps/api ruff check apps/api scripts
+uv run --project apps/api ruff format --check apps/api scripts
+uv run --project apps/api pyright --project apps/api/pyproject.toml
+uv run --project apps/api pyright scripts
 npm --prefix apps/web run lint
 npm --prefix apps/web run typecheck
 uv run --project apps/api pytest apps/api/tests
@@ -185,6 +185,8 @@ operad paths             # print the resolved layout
 operad paths --json      # machine-readable
 operad paths --ensure    # create missing directories
 ```
+
+Migrations run automatically on setup and start; use the dev-only `just db-migrate` task to apply them explicitly. For a fresh local database, `just db-wipe` deletes it before you re-run migrations. See [docs/database.md](docs/database.md) for the commands and what they leave untouched.
 
 Every directory can be overridden with an `OPERAD_STUDIO_*_DIR` environment variable. Copy `.env.example` to `.env.local` for local overrides; the native workflow reads `.env` and `.env.local`. For Compose, pass variables in the shell:
 
@@ -207,7 +209,7 @@ justfile         host and container recipes
 
 - `operad: command not found` — use `uv run --project apps/api operad ...`, or add the installer's bin directory to `PATH`.
 - Port already in use — `just dev -- --api-port 8001 --web-port 5174`, or stop the process using the port.
-- Container ports are not reachable — start `operad dev` with `--host 0.0.0.0` inside the container.
+- Container ports are not reachable — start the dev server with `just dev-docker`, which binds `0.0.0.0` inside the container.
 - `just` reports `Could not find shell 'bash'` — update to just 1.56+; the justfile selects `cmd.exe` on Windows.
 - Reload does not fire inside the container on a Windows/macOS bind mount — set `OPERAD_STUDIO_POLLING=1` before `just dev-docker`. Native Windows does not need polling.
 - Container dependencies look stale — restart with `just up`; the entrypoint resyncs when the lockfiles change. Resetting everything with `docker compose down -v && just up` is the last resort: it deletes the container's venv, `node_modules`, and app data.

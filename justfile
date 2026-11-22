@@ -17,19 +17,23 @@ help:
 
 # Create the host Python and Node environments and apply migrations.
 setup:
-    uv sync --project apps/api --frozen
-    npm --prefix apps/web ci --include=dev
-    uv run --project apps/api operad migrate
+    uv run --project apps/api python scripts/dev.py setup
+
+# Apply database migrations (dev only).
+db-migrate:
+    uv run --project apps/api python scripts/dev.py migrate
+
+# Delete the local SQLite database so migrations start fresh (dev only).
+db-wipe *args:
+    uv run --project apps/api python scripts/db_wipe.py {{ trim_start_match(args, "-- ") }}
 
 # Run Vite and the API with reload on the host.
 dev *args:
-    uv run --project apps/api operad dev {{ trim_start_match(args, "-- ") }}
+    uv run --project apps/api python scripts/dev.py dev {{ trim_start_match(args, "-- ") }}
 
 # Create the container dependencies and apply migrations.
 setup-docker:
-    docker compose run --rm dev uv sync --frozen --project apps/api
-    docker compose run --rm dev npm --prefix apps/web ci --include=dev
-    docker compose run --rm dev uv run --project apps/api operad migrate
+    docker compose run --rm dev uv run --project apps/api python scripts/dev.py setup
 
 # Serve the built app from one process on the host.
 start *args:
@@ -41,29 +45,31 @@ test:
 
 # Lint and typecheck everything.
 check:
-    uv run --project apps/api ruff check apps/api
-    uv run --project apps/api ruff format --check apps/api
+    uv run --project apps/api ruff check apps/api scripts
+    uv run --project apps/api ruff format --check apps/api scripts
     uv run --project apps/api pyright --project "{{justfile_directory()}}/apps/api/pyproject.toml"
+    uv run --project apps/api pyright scripts
     npm --prefix apps/web run lint
     npm --prefix apps/web run typecheck
 
 # Lint and typecheck inside the development container.
 check-docker:
-    docker compose run --rm dev uv run --project apps/api ruff check apps/api
-    docker compose run --rm dev uv run --project apps/api ruff format --check apps/api
+    docker compose run --rm dev uv run --project apps/api ruff check apps/api scripts
+    docker compose run --rm dev uv run --project apps/api ruff format --check apps/api scripts
     docker compose run --rm dev pyright --project /workspace/apps/api/pyproject.toml
+    docker compose run --rm dev uv run --project apps/api pyright scripts
     docker compose run --rm dev npm --prefix apps/web run lint
     docker compose run --rm dev npm --prefix apps/web run typecheck
 
 # Format Python sources.
 format:
-    uv run --project apps/api ruff format apps/api
-    uv run --project apps/api ruff check --fix apps/api
+    uv run --project apps/api ruff format apps/api scripts
+    uv run --project apps/api ruff check --fix apps/api scripts
 
 # Format Python sources inside the development container.
 format-docker:
-    docker compose run --rm dev uv run --project apps/api ruff format apps/api
-    docker compose run --rm dev uv run --project apps/api ruff check --fix apps/api
+    docker compose run --rm dev uv run --project apps/api ruff format apps/api scripts
+    docker compose run --rm dev uv run --project apps/api ruff check --fix apps/api scripts
 
 # Build the web UI into apps/web/dist.
 build-web:
@@ -122,7 +128,7 @@ shell:
 
 # Run Vite and the API inside the development container.
 dev-docker *args: up
-    docker compose exec dev operad dev --host 0.0.0.0 {{ trim_start_match(args, "-- ") }}
+    docker compose exec dev uv run --project apps/api python scripts/dev.py dev --host 0.0.0.0 {{ trim_start_match(args, "-- ") }}
 
 # Run the Python test suite inside the development container.
 test-docker:
