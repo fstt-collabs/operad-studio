@@ -1,43 +1,29 @@
 # Agent guide
 
-Operad Studio is a local-first, single-user data pipeline studio. The repo is a scaffold: the platform foundation exists, but projects, files, execution, and artifacts do not.
+See [docs/vision.md](docs/vision.md) for the product idea — context, not a spec. This repo is still a scaffold.
 
-## Scope
+## Don't
 
-- Keep it local and single-user: no accounts, auth, cloud sync, or telemetry.
-- No domain CRUD, canvas, or execution engine unless the task asks for it. The initial Alembic revision is empty on purpose.
-- Docker is development only; native releases are production. Do not add a production Compose deployment.
-- `../operad-studio-bak` is reference only; do not copy code from it.
+- Add domain CRUD, a canvas, or an execution engine unless the task explicitly asks. The first Alembic revision is empty on purpose.
+- Add a production Compose/Docker deployment; containers are dev-only, native releases are production.
+- Copy code from `../operad-studio-bak`; it is reference only.
+- Hard-code platform paths; use `operad_studio.paths.get_paths()`.
+- Let `/api` fall through to the SPA.
+- Run native and container dev servers at once — same ports, separate environments and data.
 
-## Layout
+## Do
 
-`apps/api/src/operad_studio/`: `api/` (FastAPI app, settings, SQLAlchemy), `blocks/`, `cli/`, `migrations/`, `paths.py`, `pipelines/`. Tests in `apps/api/tests/`, SPA in `apps/web/`, installers in `scripts/`, dev image in `docker/`.
+- Keep CLI code dependency-light: it must run before the app venv exists.
+- Register SQLAlchemy tables on `operad_studio.api.db.Base` so Alembic autogenerate sees them; add a real migration when models land.
+- Keep `install.sh` and `install.ps1` behaviorally aligned: same flags, app-home layout, launchers, migration step.
+- Keep host `justfile` recipes to one command per line (`bash` on Unix, `cmd.exe` on Windows); gate shell scripts with `[unix]`/`[windows]`. `just up` reuses the image — rebuild only after Dockerfile/toolchain changes.
+- Strict TypeScript: no `any`, explicit prop types.
+- Markdown: no hard wrapping; keep paragraphs on one line.
 
-## Commands
+## Process
 
-Prefer `just`: `setup`, `dev`, `check`, `test`, `release`, `setup-docker`, `dev-docker`. Direct equivalents: `uv sync --project apps/api --frozen`, `uv run --project apps/api pytest`, `uv run --project apps/api ruff check .`, `uv run --project apps/api ruff format --check .`, `uv run --project apps/api pyright`, `npm --prefix apps/web ci --include=dev`, `npm --prefix apps/web run lint`, `npm --prefix apps/web run typecheck`.
-
-Native and container workflows are independent: separate environments, app data, and ports 8000/5173. Run one dev server at a time. The `justfile` uses `bash` on Unix and `cmd.exe` on Windows; keep host recipes to one command per line and gate shell scripts with `[unix]`/`[windows]`. `just up` reuses the image; rebuild only after Dockerfile or toolchain changes.
-
-## Conventions
-
-- Python 3.13+, `from __future__ import annotations`, Ruff (line length 100, double quotes), dependency-light CLI, filesystem paths via `get_paths()`.
-- Register SQLAlchemy tables on `operad_studio.api.db.Base`; add a real migration when models land.
-- Routes live under `/api`; `/api` must never fall through to the SPA.
-- Tests use the temporary `OPERAD_STUDIO_HOME` and database from `tests/conftest.py`.
-- Strict TypeScript, no `any`, explicit props; API calls in `src/api/client.ts`, shared types in `src/api/types.ts`, no hard-coded API host; responsive shell with light/dark.
-- `install.sh` and `install.ps1` are dual-mode and behaviorally aligned. Release asset names are a contract: `operad_studio-<version>-py3-none-any.whl`, `version.txt`, `SHA256SUMS`, `install.sh`, `install.ps1`.
-- Never print secrets. Do not commit `.env`, local databases, or build output.
-- Markdown has no column limit: keep paragraphs on one line.
-
-## Generated files
-
-Never edit by hand: `apps/web/dist/`, `apps/api/src/operad_studio/static/`, `dist/`, `*.db`, `node_modules/`, `.venv/`.
-
-## Workflow
-
-- Issues: short goal plus dependencies; no implementation details.
-- Commits: focused, prefixed with `scope: ` or `type: `.
-- Merge PRs with a **merge commit** only — no squash, no rebase.
+- Issues: short goal plus dependencies, no implementation details.
+- Commits: focused, prefixed `scope: description`.
+- Merge PRs with a **merge commit** only — no squash or rebase.
 - Keep `__version__` in sync with release tags. CI and release run on manual dispatch; publish from a `v*` tag.
-- Test a release with `./scripts/build-release.sh`, then `./dist/install.sh --release --wheel dist/*.whl --home /tmp/operad --bin-dir /tmp/operad/bin`.
+- Release asset names are a contract: `operad_studio-<version>-py3-none-any.whl`, `version.txt`, `SHA256SUMS`, `install.sh`, `install.ps1`. Smoke-test with `./scripts/build-release.sh` then `./dist/install.sh --release --wheel dist/*.whl --home /tmp/operad --bin-dir /tmp/operad/bin`.
