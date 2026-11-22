@@ -46,6 +46,28 @@ class Project(Base):
     name: Mapped[str] = mapped_column(String, nullable=False, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
+    pipelines: Mapped[list[Pipeline]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+
+
+class Pipeline(Base):
+    """A stored pipeline definition belonging to one project."""
+
+    __tablename__ = "pipelines"
+    __table_args__ = (UniqueConstraint("project_id", "name", name="uq_pipelines_project_name"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    definition: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    project: Mapped[Project] = relationship(back_populates="pipelines")
+
 
 class PipelineRun(Base):
     """One execution of a pipeline, as a row and its related progress records."""

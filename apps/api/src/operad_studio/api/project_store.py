@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from operad_studio.api.db import SessionLocal
 from operad_studio.api.models import Project
 from operad_studio.api.schemas import ProjectInfo
+from operad_studio.api.timestamps import as_utc
 
 
 class DuplicateProjectNameError(Exception):
@@ -43,12 +44,13 @@ class ProjectStore:
             except IntegrityError as error:
                 session.rollback()
                 raise DuplicateProjectNameError(stripped) from error
-        return ProjectInfo(id=project.id, name=project.name, created_at=project.created_at)
+        return ProjectInfo(id=project.id, name=project.name, created_at=as_utc(project.created_at))
 
     def list(self) -> list[ProjectInfo]:
         """Return projects oldest first, in creation order."""
         with self._sessions() as session:
             rows = session.scalars(select(Project).order_by(Project.created_at, Project.id)).all()
             return [
-                ProjectInfo(id=row.id, name=row.name, created_at=row.created_at) for row in rows
+                ProjectInfo(id=row.id, name=row.name, created_at=as_utc(row.created_at))
+                for row in rows
             ]
