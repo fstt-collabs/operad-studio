@@ -124,6 +124,12 @@ To test a release locally, run `./scripts/build-release.sh`, then install the
 wheel with `./dist/install.sh --release --wheel dist/*.whl --home /tmp/operad
 --bin-dir /tmp/operad/bin`.
 
+## Issues
+
+Keep issue bodies minimal: a short statement of the goal, plus dependencies if
+there are any. Leave implementation details — classes, schemas, file names,
+and step-by-step designs — to the work itself.
+
 ## Commit messages
 
 Keep commits focused; do not mix scaffold refactors with domain features.
