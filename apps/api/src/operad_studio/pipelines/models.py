@@ -1,13 +1,15 @@
-"""Models for pipeline definitions and their wired form.
+"""Models for pipeline definitions, their wired form, and run results.
 
 A :class:`PipelineDefinition` is what a user writes. A :class:`WiredPipeline`
 is what validation produces: an ordered chain with every link resolved to a
-concrete upstream port.
+concrete upstream port. :class:`PipelineRunResult` reports what execution of a
+wired pipeline did.
 """
 
 from __future__ import annotations
 
 import re
+from enum import StrEnum
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -85,3 +87,39 @@ class WiredPipeline(BaseModel):
 
     name: str
     steps: tuple[WiredBlock, ...]
+
+
+class RunStatus(StrEnum):
+    """Outcome of a block or a whole pipeline run."""
+
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+
+
+class BlockResult(BaseModel):
+    """What happened when one wired block was run.
+
+    ``outputs`` holds the values produced by the block; ``error`` explains a
+    failure or why a block was skipped after an earlier one failed.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    block: InstanceId
+    status: RunStatus
+    outputs: dict[str, Any] = Field(default_factory=dict)
+    error: str | None = None
+
+
+class PipelineRunResult(BaseModel):
+    """Outcome of one execution of a wired pipeline.
+
+    ``results`` follows the same order as ``WiredPipeline.steps``.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    status: RunStatus
+    results: tuple[BlockResult, ...]
