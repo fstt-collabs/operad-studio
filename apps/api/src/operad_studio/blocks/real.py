@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import io
 import pickle
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +37,7 @@ class LoadCsvConfig(BaseModel):
 
 class ScaleConfig(BaseModel):
     columns: list[str] = Field(
-        default_factory=list, description="Columns to scale; empty means all."
+        default_factory=list, description="Columns to scale; empty means all numeric columns."
     )
 
 
@@ -93,6 +93,12 @@ EXPORT = BlockDefinition.from_config_model(
 REAL_BLOCKS: tuple[BlockDefinition, ...] = (LOAD_CSV, SCALE, TRAIN, EXPORT)
 
 
+def _require_columns(frame: pd.DataFrame, columns: Iterable[str]) -> None:
+    missing = [column for column in columns if column not in frame.columns]
+    if missing:
+        raise ValueError(f"missing columns: {', '.join(missing)}")
+
+
 def run_load_csv(
     *, config: Mapping[str, Any], inputs: Mapping[str, Any], context: BlockContext, log: LogSink
 ) -> Mapping[str, Any]:
@@ -106,10 +112,11 @@ def run_load_csv(
 def run_scale(
     *, config: Mapping[str, Any], inputs: Mapping[str, Any], log: LogSink
 ) -> Mapping[str, Any]:
-    """Standardize the chosen columns into a new dataset."""
+    """Standardize the chosen columns, or all numeric ones, into a new dataset."""
     settings = ScaleConfig.model_validate(config)
     frame = as_dataset(inputs["data"]).frame.copy()
-    columns = settings.columns or list(frame.columns)
+    columns = settings.columns or list(frame.select_dtypes(include="number").columns)
+    _require_columns(frame, columns)
     values = StandardScaler().fit_transform(frame[columns])
     # A frame assignment lets pandas widen integer columns under copy-on-write.
     frame[columns] = pd.DataFrame(values, columns=columns, index=frame.index)
@@ -123,6 +130,7 @@ def run_train(
     """Fit a linear regression and emit the fitted estimator as an artifact."""
     settings = TrainConfig.model_validate(config)
     frame = as_dataset(inputs["data"]).frame
+    _require_columns(frame, [settings.target])
     estimator = LinearRegression().fit(
         frame.drop(columns=[settings.target]), frame[settings.target]
     )
