@@ -20,7 +20,19 @@ It receives the instance config and a mapping from input port name to the values
 | `transform` | Wraps the incoming `data` with `strategy` and `columns`. |
 | `sink` | Consumes `data` and produces no outputs. |
 
-These are deliberately trivial: they make data flow visible in the run result without pulling in file or dataset libraries. Real blocks can replace them by registering runners for the same or new block ids.
+These are deliberately trivial: they make data flow visible in the run result without pulling in file or dataset libraries.
+
+## Runner context
+
+A block that needs services outside the pipeline often needs more than its config and inputs. Declaring a keyword-only `context` parameter opts a runner into receiving a `BlockContext`, bound by the executor to the current run and block instance:
+
+```python
+def run(*, config, inputs, context: BlockContext, log) -> Mapping[str, Any]: ...
+```
+
+`context.read_data_file(file_id)` reads bytes from `DataFileStore`, checking that the file belongs to the run's project. `context.emit_artifact(data, kind=...)` writes through `ArtifactStore.emitter()`, stamping the artifact with the current block and run. Both helpers raise a clear error when the corresponding store was not supplied. `RunSupervisor` derives a fresh context per run from the services installed in `create_app()`, so pipelines started through `POST /api/runs` have both stores available; direct `PipelineExecutor` calls can pass their own context or omit it.
+
+`BlockRunnerRegistry.accepts_context(id)` reports the opt-in, just as `accepts_log(id)` does. A `context` or `log` parameter passed positionally is rejected at registration.
 
 ## Running a pipeline
 
@@ -39,7 +51,7 @@ run = PipelineExecutor(builtin_runner_registry()).run(pipeline)
 3. checks that the returned mapping contains every declared output port; and
 4. records the outputs for downstream blocks.
 
-Execution stops at the first failed block. Later blocks are recorded as `skipped`, since their inputs cannot be resolved. Errors raised by a runner, including config validation errors, are reported on that block rather than escaping the call.
+A failed runner is reported on its own block rather than escaping the call. Blocks that consume a failed or skipped block's output are skipped with a reason naming the first bad upstream block; independent branches keep running. The run is `failed` if any block failed. Errors from a runner, including config validation errors, are handled the same way.
 
 ## Results
 
