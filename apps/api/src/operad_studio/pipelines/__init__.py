@@ -24,6 +24,7 @@ from operad_studio.pipelines.models import (
     WiredBlock,
     WiredPipeline,
 )
+from operad_studio.pipelines.validation import ValidationIssue, ValidationReport
 
 __all__ = [
     "BlockInstance",
@@ -44,6 +45,8 @@ __all__ = [
     "RunStatus",
     "UnknownBlockError",
     "UnknownPortError",
+    "ValidationIssue",
+    "ValidationReport",
     "WiredBlock",
     "WiredPipeline",
 ]
