@@ -97,10 +97,24 @@ class RunStore:
     def __init__(self, session_factory: Callable[[], Session] = SessionLocal) -> None:
         self._sessions = session_factory
 
-    def create_run(self, run_id: str, pipeline: str, blocks: Iterable[str]) -> None:
+    def create_run(
+        self,
+        run_id: str,
+        pipeline: str,
+        blocks: Iterable[str],
+        *,
+        project_id: str | None = None,
+    ) -> None:
         """Insert a pending run with one pending block row per block instance."""
         with self._sessions() as session:
-            session.add(PipelineRun(id=run_id, pipeline=pipeline, status=RunStatus.PENDING))
+            session.add(
+                PipelineRun(
+                    id=run_id,
+                    project_id=project_id,
+                    pipeline=pipeline,
+                    status=RunStatus.PENDING,
+                )
+            )
             for position, block in enumerate(blocks):
                 session.add(
                     BlockRun(
@@ -157,13 +171,18 @@ class RunStore:
                 self._events(session, [run_id]).get(run_id, ()),
             )
 
-    def list(self, *, limit: int = 100) -> list[RunRecord]:
-        """Return the most recently started runs, newest first."""
+    def list(self, *, project_id: str | None = None, limit: int = 100) -> list[RunRecord]:
+        """Return the most recently started runs, newest first.
+
+        ``project_id`` restricts the result to one project's runs; ``None``
+        keeps the global listing used by ``GET /api/runs``.
+        """
         with self._sessions() as session:
+            statement = select(PipelineRun)
+            if project_id is not None:
+                statement = statement.where(PipelineRun.project_id == project_id)
             runs = session.scalars(
-                select(PipelineRun)
-                .order_by(PipelineRun.started_at.desc(), PipelineRun.id)
-                .limit(limit)
+                statement.order_by(PipelineRun.started_at.desc(), PipelineRun.id).limit(limit)
             ).all()
             ids = [run.id for run in runs]
             blocks = self._blocks(session, ids)

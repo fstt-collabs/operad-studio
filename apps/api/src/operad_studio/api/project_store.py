@@ -11,8 +11,21 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from operad_studio.api.db import SessionLocal
-from operad_studio.api.models import Project
-from operad_studio.api.schemas import ProjectInfo
+from operad_studio.api.models import (
+    ArtifactMetadataRecord,
+    DataFile,
+    Pipeline,
+    PipelineRun,
+    Project,
+)
+from operad_studio.api.schemas import (
+    ArtifactInfo,
+    DataFileInfo,
+    PipelineInfo,
+    ProjectContext,
+    ProjectInfo,
+    RunSummary,
+)
 from operad_studio.api.timestamps import as_utc
 
 
@@ -54,3 +67,87 @@ class ProjectStore:
                 ProjectInfo(id=row.id, name=row.name, created_at=as_utc(row.created_at))
                 for row in rows
             ]
+
+    def context(self, project_id: str) -> ProjectContext | None:
+        """Return one project with everything needed to open its screen.
+
+        Pipelines and data files come back oldest first, runs and their
+        artifacts newest first. All four groups come from one session so a
+        screen never mixes snapshots taken at different times.
+        """
+        with self._sessions() as session:
+            project = session.get(Project, project_id)
+            if project is None:
+                return None
+
+            pipelines = session.scalars(
+                select(Pipeline)
+                .where(Pipeline.project_id == project_id)
+                .order_by(Pipeline.created_at, Pipeline.id)
+            ).all()
+            data_files = session.scalars(
+                select(DataFile)
+                .where(DataFile.project_id == project_id)
+                .order_by(DataFile.created_at, DataFile.id)
+            ).all()
+            runs = session.scalars(
+                select(PipelineRun)
+                .where(PipelineRun.project_id == project_id)
+                .order_by(PipelineRun.started_at.desc(), PipelineRun.id)
+            ).all()
+            artifacts = session.scalars(
+                select(ArtifactMetadataRecord)
+                .join(PipelineRun, ArtifactMetadataRecord.run_id == PipelineRun.id)
+                .where(PipelineRun.project_id == project_id)
+                .order_by(PipelineRun.started_at.desc(), ArtifactMetadataRecord.id)
+            ).all()
+
+            return ProjectContext(
+                project=ProjectInfo(
+                    id=project.id,
+                    name=project.name,
+                    created_at=as_utc(project.created_at),
+                ),
+                pipelines=[
+                    PipelineInfo(
+                        id=row.id,
+                        project_id=row.project_id,
+                        name=row.name,
+                        created_at=as_utc(row.created_at),
+                        updated_at=as_utc(row.updated_at),
+                    )
+                    for row in pipelines
+                ],
+                data_files=[
+                    DataFileInfo(
+                        id=row.id,
+                        project_id=row.project_id,
+                        name=row.name,
+                        size=row.size,
+                        checksum=row.checksum,
+                        created_at=as_utc(row.created_at),
+                    )
+                    for row in data_files
+                ],
+                runs=[
+                    RunSummary(
+                        id=row.id,
+                        pipeline=row.pipeline,
+                        status=row.status,
+                        started_at=as_utc(row.started_at) if row.started_at else None,
+                        finished_at=as_utc(row.finished_at) if row.finished_at else None,
+                    )
+                    for row in runs
+                ],
+                artifacts=[
+                    ArtifactInfo(
+                        id=row.id,
+                        kind=row.kind,
+                        size=row.size,
+                        checksum=row.checksum,
+                        block=row.block,
+                        run_id=row.run_id,
+                    )
+                    for row in artifacts
+                ],
+            )

@@ -6,7 +6,13 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from operad_studio.api.db import SessionLocal
-from operad_studio.api.models import ArtifactMetadataRecord, BlockRun, PipelineRun, RunEventRecord
+from operad_studio.api.models import (
+    ArtifactMetadataRecord,
+    BlockRun,
+    PipelineRun,
+    Project,
+    RunEventRecord,
+)
 from operad_studio.api.run_store import RunStore
 from operad_studio.migrations.runner import migrate
 from operad_studio.pipelines import RunStatus
@@ -27,12 +33,12 @@ def _migrated_schema() -> None:
 @pytest.fixture(autouse=True)
 def _clean_runs() -> Iterator[None]:
     with SessionLocal() as session:
-        for model in (RunEventRecord, ArtifactMetadataRecord, BlockRun, PipelineRun):
+        for model in (RunEventRecord, ArtifactMetadataRecord, BlockRun, PipelineRun, Project):
             session.execute(delete(model))
         session.commit()
     yield
     with SessionLocal() as session:
-        for model in (RunEventRecord, ArtifactMetadataRecord, BlockRun, PipelineRun):
+        for model in (RunEventRecord, ArtifactMetadataRecord, BlockRun, PipelineRun, Project):
             session.execute(delete(model))
         session.commit()
 
@@ -123,6 +129,31 @@ def test_list_returns_runs_newest_first() -> None:
         session.commit()
 
     assert [record.id for record in store.list()] == ["newer", "older"]
+
+
+def test_runs_can_be_scoped_to_a_project() -> None:
+    store = RunStore()
+    with SessionLocal() as session:
+        session.add_all(
+            [
+                Project(id="p" * 32, name="scoped", created_at=datetime.now(UTC)),
+                Project(id="q" * 32, name="other-scope", created_at=datetime.now(UTC)),
+            ]
+        )
+        session.commit()
+
+    store.create_run("mine", "demo", [], project_id="p" * 32)
+    store.create_run("other", "demo", [], project_id="q" * 32)
+    store.create_run("global", "demo", [])
+
+    with SessionLocal() as session:
+        run = _record(session, "mine")
+        assert run is not None and run.project_id == "p" * 32
+        global_run = _record(session, "global")
+        assert global_run is not None and global_run.project_id is None
+
+    assert [record.id for record in store.list(project_id="p" * 32)] == ["mine"]
+    assert {record.id for record in store.list()} == {"mine", "other", "global"}
 
 
 def test_recovery_finishes_interrupted_runs_and_leaves_finished_ones() -> None:

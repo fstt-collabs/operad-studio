@@ -67,7 +67,7 @@ just dev       # Vite and uvicorn with reload
 ```
 
 - Web: <http://127.0.0.1:5173>
-- API docs: <http://127.0.0.1:8000/api/docs>
+- API docs: <http://127.0.0.1:8000/api/docs> (route summary in [docs/api.md](docs/api.md))
 
 #### Windows
 

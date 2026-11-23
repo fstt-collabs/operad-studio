@@ -102,3 +102,22 @@ class RunDetail(RunSummary):
     blocks: tuple[BlockRunRecord, ...] = ()
     logs: tuple[LogEntry, ...] = ()
     events: tuple[RunEvent, ...] = ()
+
+
+class ArtifactInfo(BaseModel):
+    id: str
+    kind: str
+    size: int
+    checksum: str
+    block: str
+    run_id: str | None = None
+
+
+class ProjectContext(BaseModel):
+    """Everything a frontend needs to open a project screen."""
+
+    project: ProjectInfo
+    pipelines: list[PipelineInfo] = Field(default_factory=list)
+    data_files: list[DataFileInfo] = Field(default_factory=list)
+    runs: list[RunSummary] = Field(default_factory=list)
+    artifacts: list[ArtifactInfo] = Field(default_factory=list)

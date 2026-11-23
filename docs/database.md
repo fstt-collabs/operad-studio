@@ -43,18 +43,18 @@ Revision `0005_data_file_schema` adds `data_files`: a random 128-bit id, a `proj
 
 ## Run and artifact schema
 
-Revision `0002_run_schema` adds four tables to the same `app.db`. They are defined on `operad_studio.api.db.Base` in `operad_studio.api.models`, which Alembic imports through `env.py` so autogenerate sees them.
+Revision `0002_run_schema` adds four tables to the same `app.db`, and `0006_run_project_schema` later links runs to projects. They are defined on `operad_studio.api.db.Base` in `operad_studio.api.models`, which Alembic imports through `env.py` so autogenerate sees them.
 
 | Table | Holds |
 | --- | --- |
-| `pipeline_runs` | One run: its id, pipeline name, status, and start/finish times. |
+| `pipeline_runs` | One run: its id, optional project id, pipeline name, status, and start/finish times. |
 | `block_runs` | One record per block instance, with its position, status, outputs (JSON), and error. Unique per `(run_id, block)`. |
 | `run_events` | One progress event: `kind`, `at`, an optional `block`, and the full event as JSON in `payload`. |
 | `artifact_metadata` | An artifact's kind, size, checksum, producing block, and optional run id. |
 
-`block_runs` and `run_events` cascade when their run is deleted. An artifact outlives its run: its metadata row stays and `run_id` becomes null. Statuses are stored as `RunStatus` strings such as `succeeded`. Artifact metadata may also have no run at all, for artifacts written before any run is persisted.
+`block_runs` and `run_events` cascade when their run is deleted. Runs cascade when their project is deleted. An artifact outlives its run: its metadata row stays and `run_id` becomes null. Statuses are stored as `RunStatus` strings such as `succeeded`. Artifact metadata may also have no run at all, for artifacts written before any run is persisted. A run's `project_id` is nullable so standalone runs stay valid; runs started through `POST /api/runs` get it from the stored pipeline's project.
 
-The columns mirror the in-memory [run records](observability.md) and [artifact metadata](artifacts.md). `0001_initial` stays empty on purpose, so a fresh database applies both revisions.
+The columns mirror the in-memory [run records](observability.md) and [artifact metadata](artifacts.md). `0001_initial` stays empty on purpose, so a fresh database applies every revision in order.
 
 ## Writing run records
 

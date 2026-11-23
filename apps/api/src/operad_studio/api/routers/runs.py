@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from operad_studio.api.pipeline_store import PipelineStore
 from operad_studio.api.schemas import RunDetail, RunSummary, StartedRun, StartRunRequest
-from operad_studio.blocks import builtin_registry
+from operad_studio.blocks import BlockRegistry
 from operad_studio.pipelines import PipelineDefinitionError, PipelineManager, RunStatus
 from operad_studio.runs.models import RunRecord
 from operad_studio.runs.supervisor import RunSupervisor
@@ -24,8 +24,14 @@ def _get_pipeline_store(request: Request) -> PipelineStore:
     return store
 
 
+def _get_block_registry(request: Request) -> BlockRegistry:
+    registry: BlockRegistry = request.app.state.block_registry
+    return registry
+
+
 SupervisorDep = Annotated[RunSupervisor, Depends(_get_supervisor)]
 PipelineStoreDep = Annotated[PipelineStore, Depends(_get_pipeline_store)]
+BlockRegistryDep = Annotated[BlockRegistry, Depends(_get_block_registry)]
 
 
 def _summary(record: RunRecord) -> RunSummary:
@@ -40,19 +46,23 @@ def _summary(record: RunRecord) -> RunSummary:
 
 @router.post("/runs", status_code=status.HTTP_202_ACCEPTED)
 def start_run(
-    body: StartRunRequest, supervisor: SupervisorDep, store: PipelineStoreDep
+    body: StartRunRequest,
+    supervisor: SupervisorDep,
+    store: PipelineStoreDep,
+    registry: BlockRegistryDep,
 ) -> StartedRun:
     """Validate a stored pipeline and start it in the background."""
     stored = store.get(body.pipeline_id)
     if stored is None:
         raise HTTPException(status_code=404, detail=f"unknown pipeline {body.pipeline_id!r}")
     try:
-        pipeline = PipelineManager(builtin_registry()).parse(
-            stored.definition.model_dump(mode="json")
-        )
+        pipeline = PipelineManager(registry).parse(stored.definition.model_dump(mode="json"))
     except PipelineDefinitionError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    return StartedRun(run_id=supervisor.start(pipeline), status=RunStatus.PENDING)
+    return StartedRun(
+        run_id=supervisor.start(pipeline, project_id=stored.project_id),
+        status=RunStatus.PENDING,
+    )
 
 
 @router.get("/runs")
