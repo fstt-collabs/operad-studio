@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from operad_studio.api.project_store import DuplicateProjectNameError, ProjectStore
-from operad_studio.api.schemas import CreateProjectRequest, ProjectInfo
+from operad_studio.api.schemas import CreateProjectRequest, ProjectContext, ProjectInfo
 
 router = APIRouter(tags=["projects"])
 
@@ -31,3 +31,12 @@ def create_project(body: CreateProjectRequest, store: ProjectStoreDep) -> Projec
 def list_projects(store: ProjectStoreDep) -> list[ProjectInfo]:
     """List projects in creation order."""
     return store.list()
+
+
+@router.get("/projects/{project_id}/context")
+def get_project_context(project_id: str, store: ProjectStoreDep) -> ProjectContext:
+    """Return a project with its pipelines, data files, runs, and artifacts."""
+    context = store.context(project_id)
+    if context is None:
+        raise HTTPException(status_code=404, detail=f"unknown project {project_id!r}")
+    return context

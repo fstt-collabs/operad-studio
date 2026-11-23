@@ -10,9 +10,9 @@ This is context, not a spec, and may be out of date.
 
 ## Scope
 
-The repo is still a scaffold. The platform foundation exists, but projects, files, execution, and artifacts are not implemented, and the first Alembic revision is empty on purpose.
+The platform foundation, the metadata schema, and background execution are in place: projects, pipelines, data files, artifact metadata, and runs are persisted in SQLite. The blocks are still mocks and the frontend is a shell; real data/ML blocks and the API surface a UI needs are the next work.
 
-- Foundations are built when asked. Domain CRUD, a pipeline canvas, and an execution engine are separate tasks that need to be requested explicitly.
+- Foundations are built when asked. Domain CRUD beyond create/list, a pipeline canvas, real blocks, and UI screens are separate tasks that need to be requested explicitly.
 - Docker is a development environment only. Native releases are the production path; there is no production Compose/Docker deployment.
 - `../operad-studio-bak` is reference material, never a source to copy code from.
 
@@ -27,7 +27,8 @@ Details that are easy to miss:
 - The CLI must stay dependency-light because it runs before the app venv exists. It exposes only end-user commands; dev tasks live in the justfile and `scripts/` (`scripts/dev.py`, `scripts/db_wipe.py`). Installers apply migrations through `python -m operad_studio.migrations`, not an `operad` command.
 - Filesystem locations go through `operad_studio.paths.get_paths()`, never hard-coded platform paths.
 - New SQLAlchemy tables are registered on `operad_studio.api.db.Base` so Alembic autogenerate sees them, and a real migration lands with the models.
-- Routes live under `/api`, and `/api` never falls through to the SPA.
+- Data file bytes stay under `<home>/data/files`; `data_files` rows hold only metadata. Artifact metadata rows are written only when the artifact store is given a session factory.
+- `POST /api/runs` takes a stored pipeline id, not an inline definition. Routes live under `/api`, and `/api` never falls through to the SPA.
 - Tests use the temporary `OPERAD_STUDIO_HOME` and database from `tests/conftest.py`, never the developer's real data.
 
 Frontend: strict TypeScript, no `any`, explicit prop types. The shell stays responsive and supports light/dark color schemes.

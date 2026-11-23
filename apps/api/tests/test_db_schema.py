@@ -11,6 +11,7 @@ from operad_studio.api.models import (
     ArtifactMetadataRecord,
     BlockRun,
     PipelineRun,
+    Project,
     RunEventRecord,
 )
 from operad_studio.migrations.runner import migrate
@@ -35,6 +36,7 @@ def _clean_schema() -> Iterator[None]:
         session.query(RunEventRecord).delete()
         session.query(BlockRun).delete()
         session.query(PipelineRun).delete()
+        session.query(Project).delete()
         session.commit()
 
 
@@ -93,6 +95,30 @@ def test_models_are_registered_on_the_shared_base() -> None:
         "run_events",
         "artifact_metadata",
     }
+
+
+def test_migration_links_runs_to_projects() -> None:
+    columns = {column["name"] for column in inspect(engine).get_columns("pipeline_runs")}
+    assert "project_id" in columns
+    assert "project_id" in PipelineRun.__table__.columns
+
+    with SessionLocal() as session:
+        project = Project(id="p" * 32, name="linked", created_at=datetime.now(UTC))
+        session.add(project)
+        session.add(
+            PipelineRun(
+                id="r" * 32, project_id=project.id, pipeline="demo", status=RunStatus.PENDING
+            )
+        )
+        session.commit()
+        run_id = "r" * 32
+
+    with SessionLocal() as session:
+        session.delete(session.get(Project, "p" * 32))
+        session.commit()
+
+    with SessionLocal() as session:
+        assert session.get(PipelineRun, run_id) is None
 
 
 def test_run_blocks_events_and_artifact_metadata_round_trip() -> None:

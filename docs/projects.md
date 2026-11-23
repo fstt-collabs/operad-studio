@@ -21,6 +21,10 @@ A pipeline definition is stored under a project, not in a JSON file. `POST /api/
 
 A project owns data files whose bytes stay on disk under `<home>/data/files` and whose metadata lives in SQLite. `POST /api/projects/{project_id}/data-files` takes a `name` and base64-encoded `content`; `GET /api/projects/{project_id}/data-files` lists them, and `GET /api/data-files/{id}` and `GET /api/data-files/{id}/content` return metadata and bytes. See [data files](data-files.md).
 
+## Project screen data
+
+`GET /api/projects/{project_id}/context` returns the project together with its pipelines, data files, runs, and artifact metadata in one response, so a screen can load everything it needs in one request. See the [HTTP API](api.md#project-context) for the response shape and ordering.
+
 ## Out of scope
 
 There is no frontend for project management yet; that is later work in the [database schema](database.md) series.

@@ -51,10 +51,16 @@ class RunSupervisor:
         """The store backing this supervisor, for reading run state."""
         return self._store
 
-    def start(self, pipeline: WiredPipeline) -> str:
-        """Persist and start a run, returning its id immediately."""
+    def start(self, pipeline: WiredPipeline, *, project_id: str | None = None) -> str:
+        """Persist and start a run, returning its id immediately.
+
+        ``project_id`` links the run to the project that owns the pipeline when
+        the run came from a stored definition.
+        """
         run_id = new_run_id()
-        self._store.create_run(run_id, pipeline.name, (step.id for step in pipeline.steps))
+        self._store.create_run(
+            run_id, pipeline.name, (step.id for step in pipeline.steps), project_id=project_id
+        )
 
         cancel = threading.Event()
         recorder = RunRecorder(run_id=run_id)
