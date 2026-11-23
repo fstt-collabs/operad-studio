@@ -116,6 +116,20 @@ def test_list_and_detail_routes(client: TestClient) -> None:
     assert client.get("/api/runs/unknown").status_code == 404
 
 
+def test_started_run_is_linked_to_the_pipeline_project(client: TestClient) -> None:
+    pipeline_id = _store_pipeline(client)
+    with SessionLocal() as session:
+        pipeline = session.get(Pipeline, pipeline_id)
+        assert pipeline is not None
+        project_id = pipeline.project_id
+
+    run_id = client.post("/api/runs", json={"pipeline_id": pipeline_id}).json()["run_id"]
+
+    with SessionLocal() as session:
+        run = session.get(PipelineRun, run_id)
+        assert run is not None and run.project_id == project_id
+
+
 def test_invalid_stored_pipeline_is_rejected(client: TestClient) -> None:
     definition = _definition()
     definition["blocks"].append(dict(definition["blocks"][0]))

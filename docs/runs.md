@@ -9,7 +9,7 @@ POST /api/runs
 {"pipeline_id": "<id of a stored pipeline>"}
 ```
 
-The route loads the [stored definition](pipelines.md#persistence) from `app.db`, validates it with `PipelineManager` against the built-in block registry, starts the run, and returns `202` with `{"run_id": "...", "status": "pending"}`. An unknown pipeline id returns `404`; a stored definition that fails validation returns `422`. The response does not wait for execution. Store a definition with `POST /api/projects/{project_id}/pipelines` first.
+The route loads the [stored definition](pipelines.md#persistence) from `app.db`, validates it with `PipelineManager` against the block registry kept on `app.state`, starts the run, and returns `202` with `{"run_id": "...", "status": "pending"}`. The run is linked to the project that owns the pipeline, so it appears in that project's [context](api.md#project-context). An unknown pipeline id returns `404`; a stored definition that fails validation returns `422`. The response does not wait for execution. Store a definition with `POST /api/projects/{project_id}/pipelines` first.
 
 ## Endpoints
 

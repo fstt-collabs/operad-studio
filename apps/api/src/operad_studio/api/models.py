@@ -52,6 +52,9 @@ class Project(Base):
     data_files: Mapped[list[DataFile]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
+    runs: Mapped[list[PipelineRun]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
 
 
 class DataFile(Base):
@@ -92,15 +95,25 @@ class Pipeline(Base):
 
 
 class PipelineRun(Base):
-    """One execution of a pipeline, as a row and its related progress records."""
+    """One execution of a pipeline, as a row and its related progress records.
+
+    ``project_id`` is nullable because a run can be started outside a stored
+    project; runs started through the API are linked to the project that owns
+    the pipeline.
+    """
 
     __tablename__ = "pipeline_runs"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    project_id: Mapped[str | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
     pipeline: Mapped[str] = mapped_column(String, nullable=False)
     status: Mapped[RunStatus] = mapped_column(RUN_STATUS, nullable=False)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    project: Mapped[Project | None] = relationship(back_populates="runs")
 
     blocks: Mapped[list[BlockRun]] = relationship(
         back_populates="run", cascade="all, delete-orphan"
