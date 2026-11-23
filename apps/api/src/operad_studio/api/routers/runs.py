@@ -59,7 +59,10 @@ def start_run(
         pipeline = PipelineManager(registry).parse(stored.definition.model_dump(mode="json"))
     except PipelineDefinitionError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    return StartedRun(run_id=supervisor.start(pipeline), status=RunStatus.PENDING)
+    return StartedRun(
+        run_id=supervisor.start(pipeline, project_id=stored.project_id),
+        status=RunStatus.PENDING,
+    )
 
 
 @router.get("/runs")
