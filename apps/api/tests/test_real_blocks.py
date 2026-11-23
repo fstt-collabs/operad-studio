@@ -170,6 +170,29 @@ def test_load_csv_reads_a_project_file(tmp_path: Any) -> None:
     assert logs == [f"loaded 6 rows from {saved.id}"]
 
 
+def test_load_csv_rejects_another_projects_file(tmp_path: Any) -> None:
+    project_id = ProjectStore().create("Source").id
+    other_id = ProjectStore().create("Other").id
+    data_files = DataFileStore(root=tmp_path / "files")
+    foreign = data_files.save(other_id, "foreign.csv", _CSV)
+    context = BlockContext(run_id="run-1", project_id=project_id, data_files=data_files)
+    logs: list[str] = []
+
+    with pytest.raises(FileNotFoundError, match="unknown data file"):
+        run_load_csv(config={"file_id": foreign.id}, inputs={}, context=context, log=logs.append)
+
+
+def test_scale_defaults_to_numeric_columns() -> None:
+    source = Dataset(pd.DataFrame({"x": [1.0, 2.0, 3.0], "label": ["a", "b", "c"]}))
+    logs: list[str] = []
+
+    scaled = as_dataset(run_scale(config={}, inputs={"data": source}, log=logs.append)["data"])
+
+    assert scaled.frame["x"].tolist() == pytest.approx([-1.224744871, 0.0, 1.224744871])
+    assert scaled.frame["label"].tolist() == ["a", "b", "c"]
+    assert logs == ["scaled 1 column(s)"]
+
+
 def test_scale_copies_the_frame_and_scales_the_chosen_columns() -> None:
     source = Dataset(pd.DataFrame({"x": [1.0, 2.0, 3.0], "label": ["a", "b", "c"]}))
     logs: list[str] = []
@@ -184,6 +207,8 @@ def test_scale_copies_the_frame_and_scales_the_chosen_columns() -> None:
     assert logs == ["scaled 1 column(s)"]
     with pytest.raises(TypeError, match="expected a Dataset"):
         run_scale(config={}, inputs={"data": {"path": "in.csv"}}, log=logs.append)
+    with pytest.raises(ValueError, match="missing columns: nope"):
+        run_scale(config={"columns": ["nope"]}, inputs={"data": source}, log=logs.append)
 
 
 def test_train_fits_a_model_and_emits_the_fitted_artifact(tmp_path: Any) -> None:
@@ -208,6 +233,10 @@ def test_train_fits_a_model_and_emits_the_fitted_artifact(tmp_path: Any) -> None
         16.0
     )
     assert logs[0].startswith("fitted LinearRegression as ")
+    with pytest.raises(ValueError, match="missing columns: nope"):
+        run_train(
+            config={"target": "nope"}, inputs={"data": frame}, context=context, log=logs.append
+        )
 
 
 def test_export_writes_the_artifact_to_the_outputs_directory(
