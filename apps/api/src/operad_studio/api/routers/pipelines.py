@@ -9,7 +9,14 @@ from operad_studio.api.pipeline_store import (
     PipelineStore,
     UnknownProjectError,
 )
-from operad_studio.api.schemas import CreatePipelineRequest, PipelineDetail, PipelineInfo
+from operad_studio.api.schemas import (
+    CreatePipelineRequest,
+    PipelineDetail,
+    PipelineInfo,
+    ValidatePipelineRequest,
+)
+from operad_studio.blocks import BlockRegistry
+from operad_studio.pipelines import PipelineManager, ValidationReport
 
 router = APIRouter(tags=["pipelines"])
 
@@ -19,7 +26,13 @@ def _get_store(request: Request) -> PipelineStore:
     return store
 
 
+def _get_registry(request: Request) -> BlockRegistry:
+    registry: BlockRegistry = request.app.state.block_registry
+    return registry
+
+
 PipelineStoreDep = Annotated[PipelineStore, Depends(_get_store)]
+BlockRegistryDep = Annotated[BlockRegistry, Depends(_get_registry)]
 
 
 def _no_such_project(error: UnknownProjectError) -> HTTPException:
@@ -46,6 +59,14 @@ def list_pipelines(project_id: str, store: PipelineStoreDep) -> list[PipelineInf
         return store.list(project_id)
     except UnknownProjectError as error:
         raise _no_such_project(error) from error
+
+
+@router.post("/pipelines/validate")
+def validate_pipeline(
+    body: ValidatePipelineRequest, registry: BlockRegistryDep
+) -> ValidationReport:
+    """Validate a draft definition without storing it or starting a run."""
+    return PipelineManager(registry).validate(body.model_dump(mode="json"))
 
 
 @router.get("/pipelines/{pipeline_id}")

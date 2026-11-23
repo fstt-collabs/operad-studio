@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pydantic import Base64Bytes, BaseModel, Field, field_validator
 
-from operad_studio.pipelines.models import PipelineDefinition, RunStatus
+from operad_studio.pipelines.models import BlockInstance, Link, PipelineDefinition, RunStatus
 from operad_studio.runs.events import RunEvent
 from operad_studio.runs.models import BlockRunRecord, LogEntry
 
@@ -44,6 +44,14 @@ class PipelineInfo(BaseModel):
 
 class PipelineDetail(PipelineInfo):
     definition: PipelineDefinition
+
+
+class ValidatePipelineRequest(BaseModel):
+    """A draft graph; empty names and empty block lists are reported as issues."""
+
+    name: str = ""
+    blocks: list[BlockInstance] = Field(default_factory=list)
+    links: list[Link] = Field(default_factory=list)
 
 
 class CreatePipelineRequest(BaseModel):
