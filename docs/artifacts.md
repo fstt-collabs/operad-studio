@@ -33,13 +33,13 @@ TRAIN = BlockDefinition(
 )
 ```
 
-The executor now supplies the run and block through a [runner context](execution.md#runner-context): a runner declares `context` and calls `context.emit_artifact(data, kind=...)`, which uses the emitter bound to the current block and run. The reference is an ordinary value that flows along links like any other output.
+The executor now supplies the run and block through a [runner context](execution.md#runner-context): a runner declares `context` and calls `context.emit_artifact(data, kind=...)`, which uses the emitter bound to the current block and run. The reference is an ordinary value that flows along links like any other output. `model.train` emits a pickled estimator this way and returns both a `Model` payload and the artifact reference; `export.file` consumes that reference and writes the stored bytes to a file under `<home>/outputs`.
 
 ## Metadata and reading
 
 `ArtifactStore.write(data, *, kind, block, run)` returns an `ArtifactRef` with just an `id`. `get_metadata(ref)` returns an `ArtifactMetadata` with that `id`, the `kind`, the byte `size`, a SHA-256 `checksum`, and the producing `block` and `run`.
 
-`read(ref)` returns the original bytes and checks their checksum first, so a modified file is detected. Both methods accept an `ArtifactRef` or a raw id string. A missing artifact raises `ArtifactNotFoundError`; tampered bytes or invalid metadata raise `ArtifactIntegrityError`.
+`read(ref)` returns the original bytes and checks their checksum first, so a modified file is detected. Both methods accept an `ArtifactRef` or a raw id string. A runner can call the same method through `context.read_artifact(ref)`, which is how `export.file` gets the bytes it writes. A missing artifact raises `ArtifactNotFoundError`; tampered bytes or invalid metadata raise `ArtifactIntegrityError`.
 
 ```python
 ref = emit(b"trained model", kind="model")

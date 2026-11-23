@@ -21,11 +21,32 @@ A `Port` has a `name` (lowercase identifier), a `data_type`, and a `required` fl
 
 This is intentionally narrow. Adding a kind, a conversion rule, or a subtype edge is a deliberate change to this one function, and #5 can use it directly for its "incompatible port type" check.
 
+## Values on ports
+
+`DataType` describes a kind; the concrete Python value for each kind is fixed in `operad_studio.blocks.values`. A `dataset` port carries a `Dataset` wrapping a pandas DataFrame, a `model` port carries a `Model` with a fitted estimator, and an `artifact` port carries an `ArtifactRef`. The `as_dataset` and `as_artifact` helpers return those values or raise a clear `TypeError`, so a real block never has to guess at the shape of an incoming value. Mock runners can still pass arbitrary values; a real block rejects anything else.
+
+A dataset is always copied before a block changes it, so upstream values are never mutated. Both payloads implement `as_record()`: the [executor](execution.md#results) stores that compact summary on the run while the live objects keep flowing to downstream runners. This is the cross-block representation chosen for #35.
+
 ## Registry
 
 `BlockRegistry` maps ids to definitions with `register`, `get`, `list` (sorted for stable discovery), and membership/length. Duplicate ids are rejected. It holds no global state: callers create one and pass it along, which keeps tests isolated and leaves room for plugin loading later.
 
-`builtin_registry()` returns a fresh registry with the mock `source`, `transform`, and `sink` blocks. They declare ports and config schemas only — `source` produces a dataset, `transform` passes a dataset through, and `sink` consumes one.
+`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`) and four real ones from `operad_studio.blocks.real`:
+
+| Block id | What it does |
+| --- | --- |
+| `data.load_csv` | Reads a project data file as CSV into a `Dataset`. |
+| `features.scale` | Standardizes numeric columns into a new `Dataset`. |
+| `model.train` | Fits a linear regression and emits a `Model` plus a fitted model artifact. |
+| `export.file` | Writes an artifact's bytes to a file under `<home>/outputs`. |
+
+The mocks keep exercising the contracts with trivial values. The real blocks use [block context](execution.md#runner-context) to read stored files and persist artifacts, and they compose into one end-to-end pipeline: `data.load_csv` → `features.scale` → `model.train` → `export.file`. `builtin_runner_registry()` carries the matching runners; a runner that declares `log` or `context` receives those services automatically.
+
+These four are a thin reference layer, not a finished modeling library: each shows one use of the contracts in as few lines as practical. Implement actual blocks (a KMeans trainer, for example) by copying the pattern, not by extending these.
+
+## Adding a block
+
+Definitions and runners live side by side but stay separate: a definition is immutable metadata, while a runner holds the logic. See [how to add a block](how-to-add-a-block.md) for the full recipe, including registration, tests, and docs.
 
 ## HTTP catalog
 

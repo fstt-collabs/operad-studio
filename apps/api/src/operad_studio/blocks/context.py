@@ -1,8 +1,8 @@
 """Runtime services and identity handed to blocks that need them.
 
 Mock runners only need config and inputs. Real blocks also read stored data
-files and persist artifacts, so the executor gives them a :class:`BlockContext`
-when their runner declares a ``context`` parameter. A context is immutable and
+files and both persist and read artifacts, so the executor gives them a
+:class:`BlockContext` when their runner declares a ``context`` parameter. A context is immutable and
 bound to one run and one block instance; :meth:`BlockContext.for_block` derives
 the next one as execution moves along the pipeline.
 """
@@ -56,3 +56,9 @@ class BlockContext:
             raise RuntimeError("no artifact store is available to this run")
         emitter = self.artifacts.emitter(block=self.block_id, run=self.run_id)
         return emitter(data, kind=kind)
+
+    def read_artifact(self, artifact: ArtifactRef | str) -> bytes:
+        """Read the bytes of a stored artifact, verifying its checksum."""
+        if self.artifacts is None:
+            raise RuntimeError("no artifact store is available to this run")
+        return self.artifacts.read(artifact)

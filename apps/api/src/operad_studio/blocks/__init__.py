@@ -8,6 +8,7 @@ from operad_studio.blocks.contracts import (
     BlockDefinition,
     BlockRunner,
     ContextualBlockRunner,
+    ContextualLoggingBlockRunner,
     LoggingBlockRunner,
     Port,
 )
@@ -36,6 +37,7 @@ from operad_studio.blocks.types import (
     list_of,
     map_of,
 )
+from operad_studio.blocks.values import Dataset, Model, as_artifact, as_dataset
 
 __all__ = [
     "ANY",
@@ -51,14 +53,19 @@ __all__ = [
     "BlockRunnerLike",
     "BlockRunnerRegistry",
     "ContextualBlockRunner",
+    "ContextualLoggingBlockRunner",
     "DataType",
     "DataTypeKind",
+    "Dataset",
     "DuplicateBlockError",
     "DuplicateRunnerError",
     "LoggingBlockRunner",
+    "Model",
     "Port",
     "UnknownBlockError",
     "UnknownRunnerError",
+    "as_artifact",
+    "as_dataset",
     "builtin_registry",
     "builtin_runner_registry",
     "is_compatible",
