@@ -51,7 +51,7 @@ run = PipelineExecutor(builtin_runner_registry()).run(pipeline)
 3. checks that the returned mapping contains every declared output port; and
 4. records the outputs for downstream blocks.
 
-Execution stops at the first failed block. Later blocks are recorded as `skipped`, since their inputs cannot be resolved. Errors raised by a runner, including config validation errors, are reported on that block rather than escaping the call.
+A failed runner is reported on its own block rather than escaping the call. Blocks that consume a failed or skipped block's output are skipped with a reason naming the first bad upstream block; independent branches keep running. The run is `failed` if any block failed. Errors from a runner, including config validation errors, are handled the same way.
 
 ## Results
 

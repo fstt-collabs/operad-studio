@@ -217,6 +217,112 @@ def test_cancellation_during_the_last_block_marks_the_run_cancelled() -> None:
     assert run.results[0].status is RunStatus.SUCCEEDED
 
 
+def test_fan_in_resolves_inputs_from_both_branches() -> None:
+    producer = BlockDefinition(
+        id="producer",
+        name="Producer",
+        version="1.0.0",
+        outputs=(Port(name="value", data_type=ANY),),
+    )
+    join = BlockDefinition(
+        id="join",
+        name="Join",
+        version="1.0.0",
+        inputs=(Port(name="left", data_type=ANY), Port(name="right", data_type=ANY)),
+        outputs=(Port(name="value", data_type=ANY),),
+    )
+    runners = BlockRunnerRegistry()
+    runners.register("producer", lambda *, config, inputs: {"value": config["value"]})
+    runners.register(
+        "join",
+        lambda *, config, inputs: {"value": inputs["left"] + inputs["right"]},
+    )
+    pipeline = _wired(
+        _registry(producer, join),
+        [
+            _instance("b", "producer", {"value": 2}),
+            _instance("a", "producer", {"value": 1}),
+            _instance("sum", "join"),
+        ],
+        [
+            _link(("b", "value"), ("sum", "right")),
+            _link(("a", "value"), ("sum", "left")),
+        ],
+    )
+
+    run = PipelineExecutor(runners).run(pipeline)
+
+    assert [result.block for result in run.results] == ["a", "b", "sum"]
+    assert run.status is RunStatus.SUCCEEDED
+    assert run.results[2].outputs == {"value": 3}
+
+
+def test_failure_skips_dependents_but_keeps_independent_branches() -> None:
+    producer = BlockDefinition(
+        id="producer",
+        name="Producer",
+        version="1.0.0",
+        outputs=(Port(name="value", data_type=ANY),),
+    )
+    join = BlockDefinition(
+        id="join",
+        name="Join",
+        version="1.0.0",
+        inputs=(Port(name="left", data_type=ANY), Port(name="right", data_type=ANY)),
+        outputs=(Port(name="value", data_type=ANY),),
+    )
+    consumer = BlockDefinition(
+        id="consumer",
+        name="Consumer",
+        version="1.0.0",
+        inputs=(Port(name="value", data_type=ANY),),
+    )
+
+    def explode(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        raise ValueError("boom")
+
+    runners = BlockRunnerRegistry()
+    runners.register("producer", lambda *, config, inputs: {"value": config["value"]})
+    runners.register("explode", explode)
+    runners.register("join", lambda *, config, inputs: {"value": inputs["left"]})
+    runners.register("consumer", lambda *, config, inputs: {})
+    bad = BlockDefinition(
+        id="explode",
+        name="Explode",
+        version="1.0.0",
+        outputs=(Port(name="value", data_type=ANY),),
+    )
+    registry = _registry(producer, bad, join, consumer)
+    pipeline = _wired(
+        registry,
+        [
+            _instance("bad", "explode"),
+            _instance("good", "producer", {"value": 1}),
+            _instance("other", "producer", {"value": 2}),
+            _instance("sum", "join"),
+            _instance("sink", "consumer"),
+        ],
+        [
+            _link(("bad", "value"), ("sum", "left")),
+            _link(("good", "value"), ("sum", "right")),
+            _link(("other", "value"), ("sink", "value")),
+        ],
+    )
+
+    run = PipelineExecutor(runners).run(pipeline)
+
+    assert [result.block for result in run.results] == ["bad", "good", "other", "sink", "sum"]
+    assert [result.status for result in run.results] == [
+        RunStatus.FAILED,
+        RunStatus.SUCCEEDED,
+        RunStatus.SUCCEEDED,
+        RunStatus.SUCCEEDED,
+        RunStatus.SKIPPED,
+    ]
+    assert run.results[4].error == "skipped after failure in 'bad'"
+    assert run.status is RunStatus.FAILED
+
+
 def test_cancellation_is_checked_between_blocks() -> None:
     calls: list[str] = []
 

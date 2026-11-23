@@ -1,7 +1,7 @@
 """Models for pipeline definitions, their wired form, and run results.
 
 A :class:`PipelineDefinition` is what a user writes. A :class:`WiredPipeline`
-is what validation produces: an ordered chain with every link resolved to a
+is what validation produces: an ordered graph with every link resolved to a
 concrete upstream port. :class:`PipelineRunResult` reports what execution of a
 wired pipeline did.
 """

@@ -1,6 +1,6 @@
 # Pipeline definitions
 
-Issue #5 adds the pipeline manager. It turns a JSON definition into a validated, ordered chain of blocks using the contracts from [blocks](blocks.md). There is no execution logic here; that is issue #2. The implementation lives in `operad_studio.pipelines`.
+Issue #5 adds the pipeline manager. It turns a JSON definition into a validated, ordered DAG of blocks using the contracts from [blocks](blocks.md). There is no execution logic here; that is issue #2. The implementation lives in `operad_studio.pipelines`.
 
 ## Format
 
@@ -40,8 +40,9 @@ A definition is a JSON object with a `name`, a non-empty list of `blocks`, and a
 | `MissingRequiredInputError` | A required input has no incoming link. |
 | `MultipleInputLinksError` | More than one link feeds the same input port. |
 | `IncompatiblePortTypeError` | `is_compatible()` rejects the output/input types. |
-| `NonLinearPipelineError` | A block has more than one upstream or downstream block. |
 | `CycleError` | The links contain a cycle, so no execution order exists. |
+
+Fan-in and fan-out are allowed: one output can feed several inputs, and one block can take inputs from several upstream blocks. Each individual input port still accepts only one link.
 
 Config values are carried through as data. Validating them against the block's `config_schema` needs a JSON Schema validator and is left to a later change; the manager checks only that config is a JSON object.
 
@@ -50,7 +51,7 @@ Config values are carried through as data. Validating them against the block's `
 `load(path)` reads a JSON file; `parse(mapping)` validates an in-memory definition. Both return a `WiredPipeline`:
 
 - `name` — the definition name.
-- `steps` — block instances in **execution order** (topologically sorted). With no links, isolated blocks come first in id order.
+- `steps` — block instances in **execution order** (topologically sorted). Ties are broken by instance id, so a graph with several independent roots or branches always gets the same order. With no links, isolated blocks come first in id order.
 - Each `WiredBlock` has its `id`, the registered `definition`, its `config`, and `inputs`: a mapping from input port name to `InputBinding(block, port)` describing the upstream output that feeds it.
 
 ```python
