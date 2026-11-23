@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from operad_studio.blocks.types import DataType
+
+if TYPE_CHECKING:
+    from operad_studio.blocks.context import BlockContext
 
 _PORT_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 _BLOCK_ID = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$")
@@ -104,3 +107,25 @@ class LoggingBlockRunner(Protocol):
         inputs: Mapping[str, Any],
         log: Callable[[str], None],
     ) -> Mapping[str, Any]: ...
+
+
+class ContextualBlockRunner(Protocol):
+    """A runner that needs the services and identity of its block instance.
+
+    Declaring a keyword-only ``context`` parameter opts a runner into receiving
+    a :class:`~operad_studio.blocks.context.BlockContext`, bound to the current
+    run and block instance. Like ``log``, it is passed only to runners that
+    declare it, so simple runners keep their one-line signature.
+    """
+
+    def __call__(
+        self,
+        *,
+        config: Mapping[str, Any],
+        inputs: Mapping[str, Any],
+        context: BlockContext,
+    ) -> Mapping[str, Any]: ...
+
+
+BlockRunnerLike = BlockRunner | LoggingBlockRunner | ContextualBlockRunner
+"""A runner with or without the optional log callback and block context."""

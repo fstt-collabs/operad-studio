@@ -6,10 +6,7 @@ import inspect
 from inspect import Parameter
 
 from operad_studio.blocks.builtins import BUILTIN_BLOCKS, BUILTIN_RUNNERS
-from operad_studio.blocks.contracts import BlockDefinition, BlockRunner, LoggingBlockRunner
-
-BlockRunnerLike = BlockRunner | LoggingBlockRunner
-"""A runner with or without the optional log callback."""
+from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike
 
 
 class UnknownBlockError(KeyError):
@@ -82,18 +79,22 @@ class BlockRunnerRegistry:
     def __init__(self) -> None:
         self._runners: dict[str, BlockRunnerLike] = {}
         self._logging: set[str] = set()
+        self._contextual: set[str] = set()
 
     def register(self, block_id: str, runner: BlockRunnerLike) -> None:
         """Add a runner; reject a second one for the same block id.
 
         A runner that declares a keyword-capable ``log`` parameter receives a
-        log callback when the executor calls it.
+        log callback, and one that declares ``context`` receives the block
+        context. Both are opt-in so simple runners keep their signature.
         """
         if block_id in self._runners:
             raise DuplicateRunnerError(f"runner for block {block_id!r} is already registered")
         self._runners[block_id] = runner
-        if _accepts_log(runner):
+        if _accepts(runner, "log"):
             self._logging.add(block_id)
+        if _accepts(runner, "context"):
+            self._contextual.add(block_id)
 
     def get(self, block_id: str) -> BlockRunnerLike:
         """Return the runner for ``block_id``."""
@@ -105,6 +106,10 @@ class BlockRunnerRegistry:
     def accepts_log(self, block_id: str) -> bool:
         """Whether the runner for ``block_id`` declares a ``log`` callback."""
         return block_id in self._logging
+
+    def accepts_context(self, block_id: str) -> bool:
+        """Whether the runner for ``block_id`` declares a ``context`` parameter."""
+        return block_id in self._contextual
 
     def __contains__(self, block_id: object) -> bool:
         return block_id in self._runners
@@ -121,14 +126,14 @@ def builtin_runner_registry() -> BlockRunnerRegistry:
     return registry
 
 
-def _accepts_log(runner: BlockRunnerLike) -> bool:
-    """Check whether ``runner`` declares a keyword-capable ``log`` parameter."""
+def _accepts(runner: BlockRunnerLike, name: str) -> bool:
+    """Check whether ``runner`` declares a keyword-capable parameter ``name``."""
     try:
-        parameter = inspect.signature(runner).parameters.get("log")
+        parameter = inspect.signature(runner).parameters.get(name)
     except (TypeError, ValueError):  # some callables have no inspectable signature
         return False
     if parameter is None:
         return False
     if parameter.kind is Parameter.POSITIONAL_ONLY:
-        raise ValueError("a runner's 'log' parameter must be passable by keyword")
+        raise ValueError(f"a runner's {name!r} parameter must be passable by keyword")
     return True

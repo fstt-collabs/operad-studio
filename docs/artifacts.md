@@ -33,7 +33,7 @@ TRAIN = BlockDefinition(
 )
 ```
 
-The run and block are supplied by the caller because runners do not yet receive run context; execution is a single in-process call. The registry and executor do not need to change: the reference is an ordinary value that flows along links like any other output.
+The executor now supplies the run and block through a [runner context](execution.md#runner-context): a runner declares `context` and calls `context.emit_artifact(data, kind=...)`, which uses the emitter bound to the current block and run. The reference is an ordinary value that flows along links like any other output.
 
 ## Metadata and reading
 

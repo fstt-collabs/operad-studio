@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from operad_studio.api.run_store import RunStore
+from operad_studio.blocks.context import BlockContext
 from operad_studio.pipelines.executor import PipelineExecutor
 from operad_studio.pipelines.models import WiredPipeline
 from operad_studio.runs.models import RunRecord
@@ -38,10 +39,16 @@ class RunSupervisor:
     """
 
     def __init__(
-        self, *, executor: PipelineExecutor, store: RunStore, max_workers: int = 4
+        self,
+        *,
+        executor: PipelineExecutor,
+        store: RunStore,
+        context: BlockContext | None = None,
+        max_workers: int = 4,
     ) -> None:
         self._executor = executor
         self._store = store
+        self._context = context
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="run-worker")
         self._lock = threading.Lock()
         self._active: dict[str, _ActiveRun] = {}
@@ -65,7 +72,16 @@ class RunSupervisor:
         cancel = threading.Event()
         recorder = RunRecorder(run_id=run_id)
         recorder.subscribe(self._store.observer(recorder))
-        future = self._pool.submit(self._execute, pipeline, recorder, cancel)
+        context = (
+            replace(
+                self._context,
+                run_id=run_id,
+                project_id=project_id or self._context.project_id,
+            )
+            if self._context is not None
+            else None
+        )
+        future = self._pool.submit(self._execute, pipeline, recorder, cancel, context)
         with self._lock:
             self._active[run_id] = _ActiveRun(cancel=cancel, future=future)
         future.add_done_callback(lambda _: self._forget(run_id))
@@ -100,8 +116,11 @@ class RunSupervisor:
         pipeline: WiredPipeline,
         recorder: RunRecorder,
         cancel: threading.Event,
+        context: BlockContext | None,
     ) -> None:
-        self._executor.run(pipeline, recorder=recorder, should_cancel=cancel.is_set)
+        self._executor.run(
+            pipeline, recorder=recorder, should_cancel=cancel.is_set, context=context
+        )
 
     def _forget(self, run_id: str) -> None:
         with self._lock:

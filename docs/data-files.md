@@ -16,6 +16,10 @@ The response is `201` with `id`, `project_id`, `name`, `size`, `checksum`, and `
 
 `DataFileStore.save(project_id, name, data)`, `.list(project_id)`, `.get(id)`, and `.read(id)` offer the same operations in Python. `read()` checks the recorded SHA-256 checksum and raises `DataFileIntegrityError` if the file on disk was changed.
 
+## Use from blocks
+
+A runner can read a stored file through `BlockContext.read_data_file(...)`, which verifies the checksum and rejects files from another project. A run started from a stored pipeline gets the app's `DataFileStore` automatically; see [runner context](execution.md#runner-context). No shipped block uses this helper yet.
+
 ## Out of scope
 
-There is no delete endpoint, upload form, or frontend yet. Data files are not yet connected to pipeline blocks or runs.
+There is no delete endpoint, upload form, or frontend yet. Blocks that read or write project data files are not implemented yet.
