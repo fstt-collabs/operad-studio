@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import heapq
 import json
-from collections import deque
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -24,7 +24,6 @@ from operad_studio.pipelines.errors import (
     IncompatiblePortTypeError,
     MissingRequiredInputError,
     MultipleInputLinksError,
-    NonLinearPipelineError,
     PipelineDefinitionError,
     UnknownBlockError,
     UnknownPortError,
@@ -39,7 +38,7 @@ from operad_studio.pipelines.models import (
 
 
 class PipelineManager:
-    """Turn pipeline definition data into a validated, ordered chain of blocks.
+    """Turn pipeline definition data into a validated, ordered graph of blocks.
 
     Like :class:`~operad_studio.blocks.registry.BlockRegistry`, this holds no
     global state: construct it with a registry and pass it where it is needed.
@@ -84,8 +83,8 @@ class PipelineManager:
         bindings: dict[str, dict[str, InputBinding]] = {
             instance.id: {} for instance in definition.blocks
         }
-        successors: dict[str, str] = {}
-        predecessors: dict[str, str] = {}
+        successors: dict[str, set[str]] = {instance.id: set() for instance in definition.blocks}
+        predecessors: dict[str, set[str]] = {instance.id: set() for instance in definition.blocks}
 
         for link in definition.links:
             source_id = link.source.block
@@ -106,15 +105,6 @@ class PipelineManager:
                 raise MultipleInputLinksError(
                     f"input {target_id}.{target_port.name} has more than one incoming link"
                 )
-            if target_id in predecessors:
-                raise NonLinearPipelineError(
-                    f"block {target_id!r} has more than one upstream block"
-                )
-            if source_id in successors:
-                raise NonLinearPipelineError(
-                    f"block {source_id!r} has more than one downstream block"
-                )
-
             if not is_compatible(source_port.data_type, target_port.data_type):
                 raise IncompatiblePortTypeError(
                     f"output {source_id}.{source_port.name} ({source_port.data_type}) is "
@@ -125,8 +115,8 @@ class PipelineManager:
             bindings[target_id][target_port.name] = InputBinding(
                 block=source_id, port=source_port.name
             )
-            predecessors[target_id] = source_id
-            successors[source_id] = target_id
+            predecessors[target_id].add(source_id)
+            successors[source_id].add(target_id)
 
         for instance in definition.blocks:
             for port in definitions[instance.id].inputs:
@@ -158,22 +148,22 @@ def _find_port(ports: tuple[Port, ...], name: str, instance_id: str, side: str) 
 
 
 def _topological_order(
-    instance_ids: list[str], predecessors: dict[str, str], successors: dict[str, str]
+    instance_ids: list[str],
+    predecessors: dict[str, set[str]],
+    successors: dict[str, set[str]],
 ) -> list[str]:
-    indegree = {instance_id: 0 for instance_id in instance_ids}
-    for target_id in predecessors:
-        indegree[target_id] += 1
-
-    ready = deque(sorted(instance_id for instance_id, degree in indegree.items() if degree == 0))
+    """Order a DAG, breaking ties by instance id for reproducible runs."""
+    indegree = {instance_id: len(predecessors[instance_id]) for instance_id in instance_ids}
+    ready = [instance_id for instance_id, degree in indegree.items() if degree == 0]
+    heapq.heapify(ready)
     order: list[str] = []
     while ready:
-        instance_id = ready.popleft()
+        instance_id = heapq.heappop(ready)
         order.append(instance_id)
-        successor = successors.get(instance_id)
-        if successor is not None:
+        for successor in successors[instance_id]:
             indegree[successor] -= 1
             if indegree[successor] == 0:
-                ready.append(successor)
+                heapq.heappush(ready, successor)
 
     if len(order) != len(instance_ids):
         raise CycleError("pipeline links contain a cycle")

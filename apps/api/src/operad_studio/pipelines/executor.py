@@ -41,9 +41,11 @@ class PipelineExecutor:
     ) -> PipelineRunResult:
         """Execute ``pipeline`` and report one result per wired block.
 
-        Execution stops at the first failed block: later blocks are recorded as
-        skipped, since their inputs cannot be resolved. A runner failure is
-        captured in that block's result instead of aborting the whole call.
+        A runner failure is captured in that block's result instead of
+        aborting the whole call. Blocks that depend on a failed or skipped
+        block are skipped too, with the reason naming the first bad upstream
+        block; independent branches keep running. The run is ``FAILED`` if any
+        block failed, or ``CANCELLED`` if cancellation was requested.
 
         Pass a :class:`~operad_studio.runs.RunRecorder` to observe progress and
         keep the run record; otherwise an ephemeral recorder is used.
@@ -63,7 +65,8 @@ class PipelineExecutor:
 
         outputs_by_block: dict[str, dict[str, Any]] = {}
         results: list[BlockResult] = []
-        failed_at: str | None = None
+        failed: set[str] = set()
+        skipped: set[str] = set()
         cancelled = False
         status = RunStatus.SUCCEEDED
 
@@ -73,8 +76,18 @@ class PipelineExecutor:
                     cancelled = True
                     status = RunStatus.CANCELLED
 
-                if cancelled or failed_at is not None:
-                    reason = "cancelled" if cancelled else f"skipped after failure in {failed_at!r}"
+                if cancelled:
+                    reason = "cancelled"
+                else:
+                    blockers = [
+                        binding.block
+                        for binding in step.inputs.values()
+                        if binding.block in failed or binding.block in skipped
+                    ]
+                    reason = f"skipped after failure in {blockers[0]!r}" if blockers else ""
+
+                if reason:
+                    skipped.add(step.id)
                     recorder.finish_block(step.id, status=RunStatus.SKIPPED, error=reason)
                     results.append(
                         BlockResult(block=step.id, status=RunStatus.SKIPPED, error=reason)
@@ -98,7 +111,7 @@ class PipelineExecutor:
                     outputs = _collect_outputs(step, produced)
                     recorded = _json_safe(outputs)
                 except Exception as error:  # a runner failure is data, not a control-flow error
-                    failed_at = step.id
+                    failed.add(step.id)
                     status = RunStatus.FAILED
                     message = _describe(error)
                     recorder.finish_block(step.id, status=RunStatus.FAILED, error=message)

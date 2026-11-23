@@ -18,7 +18,6 @@ from operad_studio.pipelines import (
     InputBinding,
     MissingRequiredInputError,
     MultipleInputLinksError,
-    NonLinearPipelineError,
     PipelineManager,
     UnknownBlockError,
     UnknownPortError,
@@ -195,7 +194,7 @@ def test_two_links_into_one_input_are_rejected() -> None:
         )
 
 
-def test_branching_is_not_linear() -> None:
+def test_fan_out_is_wired_in_topological_order() -> None:
     source = BlockDefinition(
         id="source",
         name="Source",
@@ -210,20 +209,69 @@ def test_branching_is_not_linear() -> None:
     )
     manager = PipelineManager(_registry(source, sink))
 
-    with pytest.raises(NonLinearPipelineError, match="more than one downstream block"):
-        manager.parse(
-            _pipeline(
-                [
-                    _instance("source", "source"),
-                    _instance("first", "sink"),
-                    _instance("second", "sink"),
-                ],
-                [
-                    _link(("source", "data"), ("first", "data")),
-                    _link(("source", "data"), ("second", "data")),
-                ],
-            )
+    pipeline = manager.parse(
+        _pipeline(
+            [
+                _instance("source", "source"),
+                _instance("second", "sink"),
+                _instance("first", "sink"),
+            ],
+            [
+                _link(("source", "data"), ("second", "data")),
+                _link(("source", "data"), ("first", "data")),
+            ],
         )
+    )
+
+    assert [step.id for step in pipeline.steps] == ["source", "first", "second"]
+
+
+def test_fan_in_resolves_both_upstream_ports() -> None:
+    source = BlockDefinition(
+        id="source",
+        name="Source",
+        version="1.0.0",
+        outputs=(Port(name="data", data_type=DATASET),),
+    )
+    join = BlockDefinition(
+        id="join",
+        name="Join",
+        version="1.0.0",
+        inputs=(
+            Port(name="left", data_type=DATASET),
+            Port(name="right", data_type=DATASET),
+        ),
+        outputs=(Port(name="data", data_type=DATASET),),
+    )
+    sink = BlockDefinition(
+        id="sink",
+        name="Sink",
+        version="1.0.0",
+        inputs=(Port(name="data", data_type=DATASET),),
+    )
+    manager = PipelineManager(_registry(source, join, sink))
+
+    pipeline = manager.parse(
+        _pipeline(
+            [
+                _instance("b", "source"),
+                _instance("a", "source"),
+                _instance("join", "join"),
+                _instance("save", "sink"),
+            ],
+            [
+                _link(("b", "data"), ("join", "right")),
+                _link(("a", "data"), ("join", "left")),
+                _link(("join", "data"), ("save", "data")),
+            ],
+        )
+    )
+
+    assert [step.id for step in pipeline.steps] == ["a", "b", "join", "save"]
+    assert pipeline.steps[2].inputs == {
+        "left": InputBinding(block="a", port="data"),
+        "right": InputBinding(block="b", port="data"),
+    }
 
 
 def test_cycles_are_rejected() -> None:

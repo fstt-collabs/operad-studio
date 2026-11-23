@@ -1,6 +1,6 @@
 # Operad Studio
 
-A local-first visual data pipeline studio: build linear pipelines of blocks around scikit-learn in a local web app.
+A local-first visual data pipeline studio: build DAG pipelines of blocks around scikit-learn in a local web app.
 
 ## Install
 
