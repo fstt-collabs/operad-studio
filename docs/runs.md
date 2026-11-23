@@ -40,4 +40,4 @@ The worker pool is in-memory only. There is no queue, scheduling, worker identit
 
 ## Out of scope
 
-No frontend surfaces runs yet. Artifacts are not linked into the run record beyond the run id supplied to emitters; their metadata rows are written by the [artifact store](artifacts.md#emitting-an-artifact) when the run already exists. Authentication, per-project isolation, durable result values across restarts, and resuming interrupted runs are future work.
+No frontend surfaces runs yet. Artifacts appear in a block's recorded outputs through their reference, and their metadata rows are linked to the run by the [artifact store](artifacts.md#emitting-an-artifact). Authentication, per-project isolation, durable result values across restarts, and resuming interrupted runs are future work.

@@ -31,9 +31,5 @@ class IncompatiblePortTypeError(PipelineDefinitionError):
     """An output's type cannot feed an input's type."""
 
 
-class NonLinearPipelineError(PipelineDefinitionError):
-    """A block has more than one upstream or downstream neighbour."""
-
-
 class CycleError(PipelineDefinitionError):
     """The links form a cycle, so no execution order exists."""

@@ -13,6 +13,14 @@ The block registry is created once at startup and shared by the catalog and run 
 
 Each entry carries `id`, `name`, `version`, `description`, ordered `inputs` and `outputs` (each with `name`, `data_type`, and `required`), and `config_schema`. That is enough to render a block palette, check port compatibility, and build configuration forms without a second source of truth. See [block definitions](blocks.md#http-catalog) for the contracts behind those fields.
 
+## Draft validation
+
+```
+POST /api/pipelines/validate
+```
+
+Accepts `{ "name": ..., "blocks": [...], "links": [...] }` and returns a [`ValidationReport`](pipelines.md#validating-a-draft) with every issue found and its `code`, `message`, `severity`, and optional `block`/`port`/`side`. It uses the same registry and rules as run-time validation, accepts incomplete drafts, and has no side effects. A UI can call it debounced while editing a graph; `POST /api/projects/{project_id}/pipelines` still stores definitions without validating them, and a run still validates strictly before starting.
+
 ## Project context
 
 ```

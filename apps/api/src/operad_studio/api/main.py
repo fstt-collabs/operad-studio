@@ -18,6 +18,7 @@ from operad_studio.api.routers import blocks, data_files, health, pipelines, pro
 from operad_studio.api.run_store import RunStore
 from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.blocks import builtin_registry, builtin_runner_registry
+from operad_studio.blocks.context import BlockContext
 from operad_studio.paths import get_paths
 from operad_studio.pipelines import PipelineExecutor
 from operad_studio.runs.supervisor import RunSupervisor
@@ -32,17 +33,22 @@ def create_app() -> FastAPI:
         store = RunStore()
         store.recover_interrupted()
         registry = builtin_registry()
+        data_files = DataFileStore()
+        artifacts = ArtifactStore(session_factory=SessionLocal)
         supervisor = RunSupervisor(
             executor=PipelineExecutor(builtin_runner_registry()),
             store=store,
+            context=BlockContext(
+                run_id="", block_id="", data_files=data_files, artifacts=artifacts
+            ),
             max_workers=settings.max_run_workers,
         )
         app.state.block_registry = registry
         app.state.supervisor = supervisor
         app.state.project_store = ProjectStore()
         app.state.pipeline_store = PipelineStore()
-        app.state.data_file_store = DataFileStore()
-        app.state.artifact_store = ArtifactStore(session_factory=SessionLocal)
+        app.state.data_file_store = data_files
+        app.state.artifact_store = artifacts
         try:
             yield
         finally:

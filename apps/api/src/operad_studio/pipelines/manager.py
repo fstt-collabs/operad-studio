@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import heapq
 import json
-from collections import deque
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -24,7 +24,6 @@ from operad_studio.pipelines.errors import (
     IncompatiblePortTypeError,
     MissingRequiredInputError,
     MultipleInputLinksError,
-    NonLinearPipelineError,
     PipelineDefinitionError,
     UnknownBlockError,
     UnknownPortError,
@@ -36,13 +35,24 @@ from operad_studio.pipelines.models import (
     WiredBlock,
     WiredPipeline,
 )
+from operad_studio.pipelines.validation import (
+    IssueSeverity,
+    IssueSide,
+    ValidationIssue,
+    ValidationReport,
+)
 
 
 class PipelineManager:
-    """Turn pipeline definition data into a validated, ordered chain of blocks.
+    """Turn pipeline definition data into a validated, ordered graph of blocks.
 
     Like :class:`~operad_studio.blocks.registry.BlockRegistry`, this holds no
     global state: construct it with a registry and pass it where it is needed.
+
+    :meth:`parse` is the strict entry point used when a run starts: it raises
+    the first :class:`~operad_studio.pipelines.errors.PipelineDefinitionError`.
+    :meth:`validate` runs the same rules in draft mode and returns every issue
+    found, so a UI can check a half-finished graph without starting a run.
     """
 
     def __init__(self, registry: BlockRegistry) -> None:
@@ -65,79 +75,170 @@ class PipelineManager:
             raise PipelineDefinitionError(f"invalid pipeline definition: {error}") from error
         return self._wire(definition)
 
-    def _wire(self, definition: PipelineDefinition) -> WiredPipeline:
+    def validate(self, data: Mapping[str, Any]) -> ValidationReport:
+        """Check a draft definition and report all issues, without raising.
+
+        Missing required inputs are reported as warnings because they are the
+        expected state while a user is still wiring a block. Every other rule
+        is an error. A report is only ``valid`` when there are no issues at
+        all; warnings still have to be resolved before the draft can run.
+        """
+        try:
+            definition = PipelineDefinition.model_validate(data)
+        except ValidationError as error:
+            return ValidationReport(
+                valid=False,
+                issues=(
+                    ValidationIssue(
+                        code="invalid_definition",
+                        message=f"invalid pipeline definition: {error}",
+                    ),
+                ),
+            )
+        issues: list[ValidationIssue] = []
+        self._wire(definition, issues=issues)
+        return ValidationReport(valid=not issues, issues=tuple(issues))
+
+    def _wire(
+        self,
+        definition: PipelineDefinition,
+        *,
+        issues: list[ValidationIssue] | None = None,
+    ) -> WiredPipeline:
         instances: dict[str, BlockInstance] = {}
         for instance in definition.blocks:
             if instance.id in instances:
-                raise DuplicateBlockInstanceError(f"duplicate block instance id {instance.id!r}")
+                _problem(
+                    issues=issues,
+                    error=DuplicateBlockInstanceError(
+                        f"duplicate block instance id {instance.id!r}"
+                    ),
+                    code="duplicate_instance",
+                    message=f"duplicate block instance id {instance.id!r}",
+                    block=instance.id,
+                )
+                continue
             instances[instance.id] = instance
 
         definitions: dict[str, BlockDefinition] = {}
         for instance in definition.blocks:
             try:
                 definitions[instance.id] = self._registry.get(instance.block)
-            except RegistryUnknownBlockError as error:
-                raise UnknownBlockError(
-                    f"block instance {instance.id!r} uses unknown block {instance.block!r}"
-                ) from error
+            except RegistryUnknownBlockError:
+                message = f"block instance {instance.id!r} uses unknown block {instance.block!r}"
+                _problem(
+                    issues=issues,
+                    error=UnknownBlockError(message),
+                    code="unknown_block",
+                    message=message,
+                    block=instance.id,
+                )
 
         bindings: dict[str, dict[str, InputBinding]] = {
             instance.id: {} for instance in definition.blocks
         }
-        successors: dict[str, str] = {}
-        predecessors: dict[str, str] = {}
+        successors: dict[str, set[str]] = {instance.id: set() for instance in definition.blocks}
+        predecessors: dict[str, set[str]] = {instance.id: set() for instance in definition.blocks}
 
         for link in definition.links:
             source_id = link.source.block
             target_id = link.target.block
             if source_id not in instances:
-                raise UnknownBlockError(f"link source references unknown instance {source_id!r}")
+                message = f"link source references unknown instance {source_id!r}"
+                _problem(
+                    issues=issues,
+                    error=UnknownBlockError(message),
+                    code="unknown_instance",
+                    message=message,
+                    block=source_id,
+                )
+                continue
             if target_id not in instances:
-                raise UnknownBlockError(f"link target references unknown instance {target_id!r}")
+                message = f"link target references unknown instance {target_id!r}"
+                _problem(
+                    issues=issues,
+                    error=UnknownBlockError(message),
+                    code="unknown_instance",
+                    message=message,
+                    block=target_id,
+                )
+                continue
+            if source_id not in definitions or target_id not in definitions:
+                # The unknown block was already reported above.
+                continue
 
             source_port = _find_port(
-                definitions[source_id].outputs, link.source.port, source_id, "output"
+                definitions[source_id].outputs,
+                link.source.port,
+                source_id,
+                "output",
+                issues,
             )
+            if source_port is None:
+                continue
             target_port = _find_port(
-                definitions[target_id].inputs, link.target.port, target_id, "input"
+                definitions[target_id].inputs,
+                link.target.port,
+                target_id,
+                "input",
+                issues,
             )
+            if target_port is None:
+                continue
 
             if target_port.name in bindings[target_id]:
-                raise MultipleInputLinksError(
-                    f"input {target_id}.{target_port.name} has more than one incoming link"
+                message = f"input {target_id}.{target_port.name} has more than one incoming link"
+                _problem(
+                    issues=issues,
+                    error=MultipleInputLinksError(message),
+                    code="multiple_input_links",
+                    message=message,
+                    block=target_id,
+                    port=target_port.name,
+                    side="input",
                 )
-            if target_id in predecessors:
-                raise NonLinearPipelineError(
-                    f"block {target_id!r} has more than one upstream block"
-                )
-            if source_id in successors:
-                raise NonLinearPipelineError(
-                    f"block {source_id!r} has more than one downstream block"
-                )
+                continue
 
             if not is_compatible(source_port.data_type, target_port.data_type):
-                raise IncompatiblePortTypeError(
+                message = (
                     f"output {source_id}.{source_port.name} ({source_port.data_type}) is "
                     f"incompatible with input {target_id}.{target_port.name} "
                     f"({target_port.data_type})"
                 )
+                _problem(
+                    issues=issues,
+                    error=IncompatiblePortTypeError(message),
+                    code="incompatible_types",
+                    message=message,
+                    block=target_id,
+                    port=target_port.name,
+                    side="input",
+                )
+                # In draft mode, keep the binding so we don't also report the
+                # input as missing; in strict mode _problem already raised.
 
             bindings[target_id][target_port.name] = InputBinding(
                 block=source_id, port=source_port.name
             )
-            predecessors[target_id] = source_id
-            successors[source_id] = target_id
+            predecessors[target_id].add(source_id)
+            successors[source_id].add(target_id)
 
-        for instance in definition.blocks:
-            for port in definitions[instance.id].inputs:
-                if port.required and port.name not in bindings[instance.id]:
-                    raise MissingRequiredInputError(
-                        f"required input {instance.id}.{port.name} has no incoming link"
+        for instance_id, block in definitions.items():
+            for port in block.inputs:
+                if port.required and port.name not in bindings[instance_id]:
+                    message = f"required input {instance_id}.{port.name} has no incoming link"
+                    _problem(
+                        issues=issues,
+                        error=MissingRequiredInputError(message),
+                        code="missing_required_input",
+                        message=message,
+                        severity="warning",
+                        block=instance_id,
+                        port=port.name,
+                        side="input",
                     )
 
-        order = _topological_order(
-            [instance.id for instance in definition.blocks], predecessors, successors
-        )
+        order = _topological_order(list(predecessors), predecessors, successors, issues)
         steps = tuple(
             WiredBlock(
                 id=instance_id,
@@ -146,35 +247,85 @@ class PipelineManager:
                 inputs=bindings[instance_id],
             )
             for instance_id in order
+            if instance_id in definitions
         )
         return WiredPipeline(name=definition.name, steps=steps)
 
 
-def _find_port(ports: tuple[Port, ...], name: str, instance_id: str, side: str) -> Port:
+def _problem(
+    *,
+    issues: list[ValidationIssue] | None,
+    error: PipelineDefinitionError,
+    code: str,
+    message: str,
+    severity: IssueSeverity = "error",
+    block: str | None = None,
+    port: str | None = None,
+    side: IssueSide | None = None,
+) -> None:
+    """Raise ``error`` in strict mode, or append a structured issue in draft mode."""
+    if issues is None:
+        raise error
+    issues.append(
+        ValidationIssue(
+            code=code,
+            message=message,
+            severity=severity,
+            block=block,
+            port=port,
+            side=side,
+        )
+    )
+
+
+def _find_port(
+    ports: tuple[Port, ...],
+    name: str,
+    instance_id: str,
+    side: IssueSide,
+    issues: list[ValidationIssue] | None,
+) -> Port | None:
     for port in ports:
         if port.name == name:
             return port
-    raise UnknownPortError(f"unknown {side} port {name!r} on block {instance_id!r}")
+    message = f"unknown {side} port {name!r} on block {instance_id!r}"
+    _problem(
+        issues=issues,
+        error=UnknownPortError(message),
+        code="unknown_port",
+        message=message,
+        block=instance_id,
+        port=name,
+        side=side,
+    )
+    return None
 
 
 def _topological_order(
-    instance_ids: list[str], predecessors: dict[str, str], successors: dict[str, str]
+    instance_ids: list[str],
+    predecessors: dict[str, set[str]],
+    successors: dict[str, set[str]],
+    issues: list[ValidationIssue] | None = None,
 ) -> list[str]:
-    indegree = {instance_id: 0 for instance_id in instance_ids}
-    for target_id in predecessors:
-        indegree[target_id] += 1
-
-    ready = deque(sorted(instance_id for instance_id, degree in indegree.items() if degree == 0))
+    """Order a DAG, breaking ties by instance id for reproducible runs."""
+    indegree = {instance_id: len(predecessors[instance_id]) for instance_id in instance_ids}
+    ready = [instance_id for instance_id, degree in indegree.items() if degree == 0]
+    heapq.heapify(ready)
     order: list[str] = []
     while ready:
-        instance_id = ready.popleft()
+        instance_id = heapq.heappop(ready)
         order.append(instance_id)
-        successor = successors.get(instance_id)
-        if successor is not None:
+        for successor in successors[instance_id]:
             indegree[successor] -= 1
             if indegree[successor] == 0:
-                ready.append(successor)
+                heapq.heappush(ready, successor)
 
     if len(order) != len(instance_ids):
-        raise CycleError("pipeline links contain a cycle")
+        message = "pipeline links contain a cycle"
+        _problem(
+            issues=issues,
+            error=CycleError(message),
+            code="cycle",
+            message=message,
+        )
     return order

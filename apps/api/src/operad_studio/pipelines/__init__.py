@@ -6,7 +6,6 @@ from operad_studio.pipelines.errors import (
     IncompatiblePortTypeError,
     MissingRequiredInputError,
     MultipleInputLinksError,
-    NonLinearPipelineError,
     PipelineDefinitionError,
     UnknownBlockError,
     UnknownPortError,
@@ -25,6 +24,7 @@ from operad_studio.pipelines.models import (
     WiredBlock,
     WiredPipeline,
 )
+from operad_studio.pipelines.validation import ValidationIssue, ValidationReport
 
 __all__ = [
     "BlockInstance",
@@ -36,7 +36,6 @@ __all__ = [
     "Link",
     "MissingRequiredInputError",
     "MultipleInputLinksError",
-    "NonLinearPipelineError",
     "PipelineDefinition",
     "PipelineDefinitionError",
     "PipelineExecutor",
@@ -46,6 +45,8 @@ __all__ = [
     "RunStatus",
     "UnknownBlockError",
     "UnknownPortError",
+    "ValidationIssue",
+    "ValidationReport",
     "WiredBlock",
     "WiredPipeline",
 ]

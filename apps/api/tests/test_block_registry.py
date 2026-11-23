@@ -115,3 +115,13 @@ def test_positional_only_log_parameter_is_rejected() -> None:
 
     with pytest.raises(ValueError, match="passable by keyword"):
         BlockRunnerRegistry().register("bad", runner)
+
+
+def test_positional_only_context_parameter_is_rejected() -> None:
+    def runner(
+        context: str = "unused", /, *, config: Mapping[str, Any], inputs: Mapping[str, Any]
+    ) -> Mapping[str, Any]:
+        return {}
+
+    with pytest.raises(ValueError, match="passable by keyword"):
+        BlockRunnerRegistry().register("bad", runner)
