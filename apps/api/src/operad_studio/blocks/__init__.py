@@ -37,7 +37,7 @@ from operad_studio.blocks.types import (
     list_of,
     map_of,
 )
-from operad_studio.blocks.values import Dataset, Model, as_artifact, as_dataset, as_model
+from operad_studio.blocks.values import Dataset, Model, as_artifact, as_dataset
 
 __all__ = [
     "ANY",
@@ -66,7 +66,6 @@ __all__ = [
     "UnknownRunnerError",
     "as_artifact",
     "as_dataset",
-    "as_model",
     "builtin_registry",
     "builtin_runner_registry",
     "is_compatible",

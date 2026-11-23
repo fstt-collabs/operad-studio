@@ -25,11 +25,11 @@ These are deliberately trivial: they make data flow visible in the run result wi
 | Block | Runner |
 | --- | --- |
 | `data.load_csv` | Reads a stored CSV into a `Dataset`. |
-| `features.scale` | Scales numeric columns into a new `Dataset`. |
-| `model.train` | Fits an estimator, emits a `Model` and a model artifact. |
+| `features.scale` | Standardizes numeric columns into a new `Dataset`. |
+| `model.train` | Fits a linear regression, emits a `Model` and a model artifact. |
 | `export.file` | Writes an artifact to the outputs directory. |
 
-Wiring `data.load_csv` → `features.scale` → `model.train` → `export.file` runs an end-to-end pipeline. Values crossing between blocks have one representation per kind, described in [values on ports](blocks.md#values-on-ports); the executor passes the live objects along unchanged.
+Wiring `data.load_csv` → `features.scale` → `model.train` → `export.file` runs an end-to-end pipeline. These blocks are small references for block authors, not a modeling library; a real trainer such as KMeans should be its own block. Values crossing between blocks have one representation per kind, described in [values on ports](blocks.md#values-on-ports); the executor passes the live objects along unchanged.
 
 ## Runner context
 

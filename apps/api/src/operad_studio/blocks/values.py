@@ -16,7 +16,7 @@ records. The live objects are what flow to downstream runners.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
@@ -46,11 +46,10 @@ class Dataset:
 
 @dataclass(frozen=True, slots=True)
 class Model:
-    """A fitted estimator, with the artifact and metrics produced alongside it."""
+    """A fitted estimator, with the artifact it was persisted as."""
 
     estimator: Any
     artifact: ArtifactRef | None = None
-    metrics: dict[str, float] = field(default_factory=dict)
 
     def as_record(self) -> dict[str, Any]:
         """Summarize the estimator without trying to serialize its parameters."""
@@ -58,7 +57,6 @@ class Model:
             "kind": "model",
             "estimator": type(self.estimator).__name__,
             "artifact": self.artifact.model_dump(mode="json") if self.artifact else None,
-            "metrics": dict(self.metrics),
         }
 
 
@@ -67,13 +65,6 @@ def as_dataset(value: Any) -> Dataset:
     if isinstance(value, Dataset):
         return value
     raise TypeError(f"expected a Dataset for a dataset port, got {type(value).__name__}")
-
-
-def as_model(value: Any) -> Model:
-    """Return a model value, rejecting anything else."""
-    if isinstance(value, Model):
-        return value
-    raise TypeError(f"expected a Model for a model port, got {type(value).__name__}")
 
 
 def as_artifact(value: Any) -> ArtifactRef:
