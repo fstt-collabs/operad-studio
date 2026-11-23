@@ -7,6 +7,7 @@ from inspect import Parameter
 
 from operad_studio.blocks.builtins import BUILTIN_BLOCKS, BUILTIN_RUNNERS
 from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike
+from operad_studio.blocks.real import REAL_BLOCKS, REAL_RUNNERS
 
 
 class UnknownBlockError(KeyError):
@@ -53,9 +54,9 @@ class BlockRegistry:
 
 
 def builtin_registry() -> BlockRegistry:
-    """Create a registry populated with the built-in mock blocks."""
+    """Create a registry with the mock and real built-in blocks."""
     registry = BlockRegistry()
-    for block in BUILTIN_BLOCKS:
+    for block in (*BUILTIN_BLOCKS, *REAL_BLOCKS):
         registry.register(block)
     return registry
 
@@ -119,9 +120,9 @@ class BlockRunnerRegistry:
 
 
 def builtin_runner_registry() -> BlockRunnerRegistry:
-    """Create a registry populated with the built-in mock runners."""
+    """Create a registry with runners for the mock and real built-in blocks."""
     registry = BlockRunnerRegistry()
-    for block_id, runner in BUILTIN_RUNNERS.items():
+    for block_id, runner in {**BUILTIN_RUNNERS, **REAL_RUNNERS}.items():
         registry.register(block_id, runner)
     return registry
 
