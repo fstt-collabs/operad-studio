@@ -67,6 +67,7 @@ class PipelineExecutor:
         results: list[BlockResult] = []
         failed: set[str] = set()
         skipped: set[str] = set()
+        failure_roots: dict[str, str] = {}
         cancelled = False
         status = RunStatus.SUCCEEDED
 
@@ -74,8 +75,10 @@ class PipelineExecutor:
             for step in pipeline.steps:
                 if not cancelled and should_cancel is not None and should_cancel():
                     cancelled = True
-                    status = RunStatus.CANCELLED
+                    if status is RunStatus.SUCCEEDED:
+                        status = RunStatus.CANCELLED
 
+                root: str | None = None
                 if cancelled:
                     reason = "cancelled"
                 else:
@@ -84,10 +87,16 @@ class PipelineExecutor:
                         for binding in step.inputs.values()
                         if binding.block in failed or binding.block in skipped
                     ]
-                    reason = f"skipped after failure in {blockers[0]!r}" if blockers else ""
+                    if blockers:
+                        root = failure_roots.get(blockers[0], blockers[0])
+                        reason = f"skipped after failure in {root!r}"
+                    else:
+                        reason = ""
 
                 if reason:
                     skipped.add(step.id)
+                    if root is not None:
+                        failure_roots[step.id] = root
                     recorder.finish_block(step.id, status=RunStatus.SKIPPED, error=reason)
                     results.append(
                         BlockResult(block=step.id, status=RunStatus.SKIPPED, error=reason)
@@ -112,6 +121,7 @@ class PipelineExecutor:
                     recorded = _json_safe(outputs)
                 except Exception as error:  # a runner failure is data, not a control-flow error
                     failed.add(step.id)
+                    failure_roots[step.id] = step.id
                     status = RunStatus.FAILED
                     message = _describe(error)
                     recorder.finish_block(step.id, status=RunStatus.FAILED, error=message)
@@ -169,7 +179,10 @@ def _json_safe(value: Any) -> Any:
         return value.model_dump(mode="json")
     record = getattr(value, "as_record", None)
     if callable(record):
-        return record()
+        try:
+            return record()
+        except Exception:
+            return str(value)
     if isinstance(value, Mapping):
         return {str(key): _json_safe(item) for key, item in value.items()}
     if isinstance(value, (list, tuple, set, frozenset)):
