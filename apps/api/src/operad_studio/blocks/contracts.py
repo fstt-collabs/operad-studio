@@ -127,5 +127,20 @@ class ContextualBlockRunner(Protocol):
     ) -> Mapping[str, Any]: ...
 
 
-BlockRunnerLike = BlockRunner | LoggingBlockRunner | ContextualBlockRunner
-"""A runner with or without the optional log callback and block context."""
+class ContextualLoggingBlockRunner(Protocol):
+    """A runner that wants both the block context and the log callback."""
+
+    def __call__(
+        self,
+        *,
+        config: Mapping[str, Any],
+        inputs: Mapping[str, Any],
+        context: BlockContext,
+        log: Callable[[str], None],
+    ) -> Mapping[str, Any]: ...
+
+
+BlockRunnerLike = (
+    BlockRunner | LoggingBlockRunner | ContextualBlockRunner | ContextualLoggingBlockRunner
+)
+"""A runner with any combination of the optional log callback and block context."""

@@ -56,7 +56,15 @@ def test_registries_are_isolated() -> None:
 def test_builtin_registry_is_populated() -> None:
     registry = builtin_registry()
 
-    assert [block.id for block in registry.list()] == ["sink", "source", "transform"]
+    assert [block.id for block in registry.list()] == [
+        "data.load_csv",
+        "export.file",
+        "features.scale",
+        "model.train",
+        "sink",
+        "source",
+        "transform",
+    ]
     assert registry.get("source").name == "Source"
 
 
@@ -80,8 +88,19 @@ def test_runner_registry_register_get_and_errors() -> None:
 def test_builtin_runner_registry_is_populated() -> None:
     registry = builtin_runner_registry()
 
-    assert all(block_id in registry for block_id in ("source", "transform", "sink"))
-    assert len(registry) == 3
+    assert all(
+        block_id in registry
+        for block_id in (
+            "source",
+            "transform",
+            "sink",
+            "data.load_csv",
+            "features.scale",
+            "model.train",
+            "export.file",
+        )
+    )
+    assert len(registry) == 7
     assert not any(registry.accepts_log(block_id) for block_id in ("source", "transform", "sink"))
 
 

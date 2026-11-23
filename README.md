@@ -49,6 +49,8 @@ Uninstalling only removes paths recorded in the install marker and the launcher.
 
 ## Development
 
+The built-in blocks live in `apps/api/src/operad_studio/blocks`; [how to add a block](docs/how-to-add-a-block.md) covers definitions, runners, registration, and tests.
+
 ### Requirements
 
 - Python 3.13+ (3.14 is used in CI and the container; uv can install it)
