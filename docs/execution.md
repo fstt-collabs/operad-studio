@@ -20,7 +20,16 @@ It receives the instance config and a mapping from input port name to the values
 | `transform` | Wraps the incoming `data` with `strategy` and `columns`. |
 | `sink` | Consumes `data` and produces no outputs. |
 
-These are deliberately trivial: they make data flow visible in the run result without pulling in file or dataset libraries.
+These are deliberately trivial: they make data flow visible in the run result without pulling in file or dataset libraries. The real built-ins use the same runner contract:
+
+| Block | Runner |
+| --- | --- |
+| `data.load_csv` | Reads a stored CSV into a `Dataset`. |
+| `features.scale` | Scales numeric columns into a new `Dataset`. |
+| `model.train` | Fits an estimator, emits a `Model` and a model artifact. |
+| `export.file` | Writes an artifact to the outputs directory. |
+
+Wiring `data.load_csv` → `features.scale` → `model.train` → `export.file` runs an end-to-end pipeline. Values crossing between blocks have one representation per kind, described in [values on ports](blocks.md#values-on-ports); the executor passes the live objects along unchanged.
 
 ## Runner context
 
@@ -30,7 +39,7 @@ A block that needs services outside the pipeline often needs more than its confi
 def run(*, config, inputs, context: BlockContext, log) -> Mapping[str, Any]: ...
 ```
 
-`context.read_data_file(file_id)` reads bytes from `DataFileStore`, checking that the file belongs to the run's project. `context.emit_artifact(data, kind=...)` writes through `ArtifactStore.emitter()`, stamping the artifact with the current block and run. Both helpers raise a clear error when the corresponding store was not supplied. `RunSupervisor` derives a fresh context per run from the services installed in `create_app()`, so pipelines started through `POST /api/runs` have both stores available; direct `PipelineExecutor` calls can pass their own context or omit it.
+`context.read_data_file(file_id)` reads bytes from `DataFileStore`, checking that the file belongs to the run's project. `context.emit_artifact(data, kind=...)` writes through `ArtifactStore.emitter()`, stamping the artifact with the current block and run, and `context.read_artifact(ref)` reads those bytes back with a checksum check. Each helper raises a clear error when the corresponding store was not supplied. `RunSupervisor` derives a fresh context per run from the services installed in `create_app()`, so pipelines started through `POST /api/runs` have both stores available; direct `PipelineExecutor` calls can pass their own context or omit it.
 
 `BlockRunnerRegistry.accepts_context(id)` reports the opt-in, just as `accepts_log(id)` does. A `context` or `log` parameter passed positionally is rejected at registration.
 
@@ -61,6 +70,8 @@ A `PipelineRunResult` has the pipeline `name`, an overall `status`, and one `Blo
 - `status` — `succeeded`, `failed`, or `skipped`.
 - `outputs` — the values the runner returned (empty on failure or skip).
 - `error` — a failure message or the reason a block was skipped.
+
+Live values such as DataFrames and fitted estimators stay in `outputs` for downstream runners. The copy written to the [run record](observability.md) is reduced through each payload's `as_record()` method, so a dataset appears as a row count and column names rather than its full contents.
 
 `RunStatus` is shared by block and pipeline results. The overall status is `succeeded` only when every block succeeded, `cancelled` when a caller stopped the run, and `failed` otherwise.
 

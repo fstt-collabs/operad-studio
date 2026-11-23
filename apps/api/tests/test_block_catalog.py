@@ -7,6 +7,16 @@ from operad_studio.api.main import app
 from operad_studio.blocks import ANY, BlockDefinition, BlockRegistry, Port, builtin_registry
 from operad_studio.migrations.runner import migrate
 
+_BUILTIN_IDS = [
+    "data.load_csv",
+    "export.file",
+    "features.scale",
+    "model.train",
+    "sink",
+    "source",
+    "transform",
+]
+
 
 @pytest.fixture(scope="module", autouse=True)
 def _migrated_schema() -> None:
@@ -27,7 +37,7 @@ def test_catalog_lists_registered_blocks_sorted_by_id(client: TestClient) -> Non
     response = client.get("/api/blocks")
 
     assert response.status_code == 200
-    assert [block["id"] for block in response.json()] == ["sink", "source", "transform"]
+    assert [block["id"] for block in response.json()] == _BUILTIN_IDS
 
 
 def test_catalog_entry_describes_ports_and_config(client: TestClient) -> None:
@@ -63,5 +73,5 @@ def test_catalog_reads_the_shared_registry(registry: BlockRegistry, client: Test
     )
 
     ids = [block["id"] for block in client.get("/api/blocks").json()]
-    assert ids == ["custom", "sink", "source", "transform"]
+    assert ids == ["custom", *_BUILTIN_IDS]
     assert client.get("/api/blocks/custom").json()["name"] == "Custom"
