@@ -4,7 +4,13 @@ Definitions describe *what* blocks are; runners describe *how* they execute.
 Loading and wiring pipelines belong to :mod:`operad_studio.pipelines`.
 """
 
-from operad_studio.blocks.contracts import BlockDefinition, BlockRunner, LoggingBlockRunner, Port
+from operad_studio.blocks.contracts import (
+    BlockDefinition,
+    BlockRunner,
+    ContextualBlockRunner,
+    LoggingBlockRunner,
+    Port,
+)
 from operad_studio.blocks.registry import (
     BlockRegistry,
     BlockRunnerLike,
@@ -44,6 +50,7 @@ __all__ = [
     "BlockRunner",
     "BlockRunnerLike",
     "BlockRunnerRegistry",
+    "ContextualBlockRunner",
     "DataType",
     "DataTypeKind",
     "DuplicateBlockError",

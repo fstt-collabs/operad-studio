@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any, cast
 
-from operad_studio.blocks.contracts import BlockRunner, LoggingBlockRunner
+from pydantic import BaseModel
+
+from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.registry import BlockRunnerRegistry
 from operad_studio.pipelines.models import (
     BlockResult,
@@ -35,6 +37,7 @@ class PipelineExecutor:
         *,
         recorder: RunRecorder | None = None,
         should_cancel: Callable[[], bool] | None = None,
+        context: BlockContext | None = None,
     ) -> PipelineRunResult:
         """Execute ``pipeline`` and report one result per wired block.
 
@@ -48,9 +51,15 @@ class PipelineExecutor:
         run ends as ``CANCELLED`` and the remaining blocks are skipped with a
         ``"cancelled"`` reason. A block that is already running is allowed to
         finish, since runners cannot be interrupted safely in-process.
+
+        Pass a :class:`~operad_studio.blocks.context.BlockContext` to give real
+        runners access to stored files and artifacts. Without one, an ephemeral
+        context is created from the recorder's run id; that is enough for
+        runners that only use config and inputs.
         """
         recorder = recorder if recorder is not None else RunRecorder()
         recorder.start_run(pipeline.name, (step.id for step in pipeline.steps))
+        base_context = context if context is not None else BlockContext(run_id=recorder.run_id)
 
         outputs_by_block: dict[str, dict[str, Any]] = {}
         results: list[BlockResult] = []
@@ -79,17 +88,15 @@ class PipelineExecutor:
                         for name, binding in step.inputs.items()
                     }
                     runner = self._runners.get(step.definition.id)
+                    arguments: dict[str, Any] = {"config": step.config, "inputs": inputs}
                     if self._runners.accepts_log(step.definition.id):
-                        logging_runner = cast(LoggingBlockRunner, runner)
-                        produced = logging_runner(
-                            config=step.config,
-                            inputs=inputs,
-                            log=recorder.logger(block=step.id),
-                        )
-                    else:
-                        plain_runner = cast(BlockRunner, runner)
-                        produced = plain_runner(config=step.config, inputs=inputs)
+                        arguments["log"] = recorder.logger(block=step.id)
+                    if self._runners.accepts_context(step.definition.id):
+                        arguments["context"] = base_context.for_block(step.id)
+                    call = cast(Callable[..., Mapping[str, Any]], runner)
+                    produced = call(**arguments)
                     outputs = _collect_outputs(step, produced)
+                    recorded = _json_safe(outputs)
                 except Exception as error:  # a runner failure is data, not a control-flow error
                     failed_at = step.id
                     status = RunStatus.FAILED
@@ -99,7 +106,7 @@ class PipelineExecutor:
                         BlockResult(block=step.id, status=RunStatus.FAILED, error=message)
                     )
                 else:
-                    recorder.finish_block(step.id, status=RunStatus.SUCCEEDED, outputs=outputs)
+                    recorder.finish_block(step.id, status=RunStatus.SUCCEEDED, outputs=recorded)
                     outputs_by_block[step.id] = outputs
                     results.append(
                         BlockResult(
@@ -132,6 +139,31 @@ def _collect_outputs(step: WiredBlock, produced: Mapping[str, Any]) -> dict[str,
             f"runner for {step.definition.id!r} did not produce output(s): {', '.join(missing)}"
         )
     return outputs
+
+
+def _json_safe(value: Any) -> Any:
+    """Return a JSON-serializable view of a produced value.
+
+    Live values (DataFrames, fitted estimators, artifact references) stay in
+    ``outputs_by_block`` and in the in-memory result for downstream runners.
+    Only the copy written to the run record is reduced: payloads describe
+    themselves through ``as_record``, Pydantic models become plain dicts, and
+    containers are walked recursively. Unknown objects fall back to their
+    string form so a runner can never fail merely because its output was hard
+    to record.
+    """
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    record = getattr(value, "as_record", None)
+    if callable(record):
+        return record()
+    if isinstance(value, Mapping):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [_json_safe(item) for item in value]
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)
 
 
 def _describe(error: Exception) -> str:
