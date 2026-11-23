@@ -2,9 +2,10 @@
 
 Mock runners only need config and inputs. Real blocks also read stored data
 files and both persist and read artifacts, so the executor gives them a
-:class:`BlockContext` when their runner declares a ``context`` parameter. A context is immutable and
-bound to one run and one block instance; :meth:`BlockContext.for_block` derives
-the next one as execution moves along the pipeline.
+:class:`BlockContext` when their runner declares a ``context`` parameter. A
+context is immutable and bound to one run and one block instance;
+:meth:`BlockContext.for_block` derives the next one as execution moves along the
+pipeline.
 """
 
 from __future__ import annotations
