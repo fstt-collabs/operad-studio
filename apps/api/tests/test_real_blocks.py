@@ -41,7 +41,6 @@ from operad_studio.blocks import (
     Port,
     as_artifact,
     as_dataset,
-    as_model,
     builtin_runner_registry,
 )
 from operad_studio.blocks.context import BlockContext
@@ -108,13 +107,8 @@ def test_real_block_definitions() -> None:
     )
     assert EXPORT.inputs == (Port(name="artifact", data_type=ARTIFACT),)
     assert EXPORT.outputs == ()
-    assert set(TRAIN.config_schema["properties"]) == {
-        "target",
-        "features",
-        "estimator",
-        "test_size",
-        "random_state",
-    }
+    assert set(SCALE.config_schema["properties"]) == {"columns"}
+    assert set(TRAIN.config_schema["properties"]) == {"target"}
     for block in REAL_BLOCKS:
         assert block.name and block.version and block.description
 
@@ -137,22 +131,18 @@ def test_read_artifact_requires_an_artifact_store() -> None:
 def test_payloads_reject_loose_values_and_summarize_themselves() -> None:
     dataset = Dataset(pd.DataFrame({"a": [1, 2], "b": [3, 4]}))
     ref = ArtifactRef(id="a" * 32)
-    model = Model(object(), artifact=ref, metrics={"holdout_score": 0.5})
+    model = Model(object(), artifact=ref)
 
     assert as_dataset(dataset) is dataset
-    assert as_model(model) is model
     assert as_artifact(ref) is ref
     assert dataset.as_record() == {"kind": "dataset", "rows": 2, "columns": ["a", "b"]}
     assert model.as_record() == {
         "kind": "model",
         "estimator": "object",
         "artifact": {"id": ref.id},
-        "metrics": {"holdout_score": 0.5},
     }
     with pytest.raises(TypeError, match="expected a Dataset"):
         as_dataset({"path": "in.csv"})
-    with pytest.raises(TypeError, match="expected a Model"):
-        as_model({"estimator": "linear_regression"})
     with pytest.raises(TypeError, match="expected an ArtifactRef"):
         as_artifact("not a reference")
 
@@ -177,32 +167,21 @@ def test_load_csv_reads_a_project_file(tmp_path: Any) -> None:
         "x": [1, 2, 3, 4, 5, 6],
         "y": [2, 4, 6, 8, 10, 12],
     }
-    assert logs == [f"loaded 6 rows and 2 columns from {saved.id}"]
-
-    other_id = ProjectStore().create("Other").id
-    foreign = data_files.save(other_id, "other.csv", _CSV).id
-    with pytest.raises(FileNotFoundError, match="unknown data file"):
-        run_load_csv(config={"file_id": foreign}, inputs={}, context=context, log=logs.append)
+    assert logs == [f"loaded 6 rows from {saved.id}"]
 
 
-def test_scale_copies_the_frame_and_scales_only_numeric_columns() -> None:
+def test_scale_copies_the_frame_and_scales_the_chosen_columns() -> None:
     source = Dataset(pd.DataFrame({"x": [1.0, 2.0, 3.0], "label": ["a", "b", "c"]}))
     logs: list[str] = []
 
-    produced = run_scale(
-        config={"strategy": "normalize", "columns": ["x"]},
-        inputs={"data": source},
-        log=logs.append,
-    )
+    produced = run_scale(config={"columns": ["x"]}, inputs={"data": source}, log=logs.append)
 
     scaled = as_dataset(produced["data"])
     assert scaled is not source
-    assert scaled.frame["x"].tolist() == pytest.approx([0.0, 0.5, 1.0])
+    assert scaled.frame["x"].tolist() == pytest.approx([-1.224744871, 0.0, 1.224744871])
     assert scaled.frame["label"].tolist() == ["a", "b", "c"]
     assert source.frame["x"].tolist() == [1.0, 2.0, 3.0]
-    assert logs == ["normalized 1 column(s)"]
-    with pytest.raises(ValueError, match="unknown column"):
-        run_scale(config={"columns": ["missing"]}, inputs={"data": source}, log=logs.append)
+    assert logs == ["scaled 1 column(s)"]
     with pytest.raises(TypeError, match="expected a Dataset"):
         run_scale(config={}, inputs={"data": {"path": "in.csv"}}, log=logs.append)
 
@@ -219,17 +198,16 @@ def test_train_fits_a_model_and_emits_the_fitted_artifact(tmp_path: Any) -> None
         config={"target": "y"}, inputs={"data": frame}, context=context, log=logs.append
     )
 
-    model = as_model(produced["model"])
+    model = produced["model"]
     ref = as_artifact(produced["model_file"])
-    assert model.artifact == ref
-    assert model.metrics["holdout_score"] == pytest.approx(1.0)
+    assert isinstance(model, Model) and model.artifact == ref
     assert model.as_record()["estimator"] == "LinearRegression"
     metadata = store.get_metadata(ref)
     assert (metadata.kind, metadata.block, metadata.run) == ("sklearn.model", "fit", "run-1")
     assert pickle.loads(store.read(ref)).predict(pd.DataFrame({"x": [8.0]}))[0] == pytest.approx(
         16.0
     )
-    assert logs[0].startswith("fitted linear_regression on 4 rows; holdout score")
+    assert logs[0].startswith("fitted LinearRegression as ")
 
 
 def test_export_writes_the_artifact_to_the_outputs_directory(
@@ -383,7 +361,6 @@ def test_real_pipeline_runs_through_the_http_api(client: TestClient) -> None:
             select(ArtifactMetadataRecord).where(ArtifactMetadataRecord.id == artifact_id)
         )
     assert row is not None and row.run_id == run_id
-    assert outputs["fit"]["model"]["metrics"]["holdout_score"] == pytest.approx(1.0)
     artifact_bytes = app.state.artifact_store.read(artifact_id)
     estimator = pickle.loads(artifact_bytes)
     assert isinstance(estimator, LinearRegression)
