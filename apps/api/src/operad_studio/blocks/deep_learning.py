@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field
 from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike, Port
 from operad_studio.blocks.types import ARTIFACT, DATASET, MODEL
-from operad_studio.blocks.values import Dataset, Model, as_dataset
+from operad_studio.blocks.values import Dataset, Model, as_artifact, as_dataset
 
 LogSink = Callable[[str], None]
 
@@ -119,6 +119,10 @@ class TransformerTrainConfig(BaseModel):
     batch_size: int = Field(default=32, ge=1, description="Mini-batch size.")
 
 
+class LoadCheckpointConfig(BaseModel):
+    """Configuration for restoring a model from a checkpoint."""
+
+
 # ---------------------------------------------------------------------------
 # Block definitions
 # ---------------------------------------------------------------------------
@@ -173,6 +177,16 @@ TRANSFORMER_TRAIN = BlockDefinition.from_config_model(
         Port(name="model", data_type=MODEL),
         Port(name="model_file", data_type=ARTIFACT),
     ),
+)
+
+LOAD_CHECKPOINT = BlockDefinition.from_config_model(
+    id="deep_learning.load_checkpoint",
+    name="Load model checkpoint",
+    version="0.1.0",
+    description="Restore a neural network model from a checkpoint artifact.",
+    config_model=LoadCheckpointConfig,
+    inputs=(Port(name="checkpoint", data_type=ARTIFACT),),
+    outputs=(Port(name="model", data_type=MODEL),),
 )
 
 DEEP_LEARNING_BLOCKS: tuple[BlockDefinition, ...] = (MLP_TRAIN, MLP_PREDICT)
@@ -550,6 +564,53 @@ def run_transformer_train(
     return {"model": Model(net, artifact=ref), "model_file": ref}
 
 
+def run_load_checkpoint(
+    *,
+    config: Mapping[str, Any],
+    inputs: Mapping[str, Any],
+    context: BlockContext,
+    log: LogSink,
+) -> Mapping[str, Any]:
+    """Restore a neural network Model from a checkpoint artifact."""
+    ref = as_artifact(inputs["checkpoint"])
+    raw_bytes = context.read_artifact(ref)
+    checkpoint = torch.load(io.BytesIO(raw_bytes), weights_only=False)
+    if not isinstance(checkpoint, dict) or "state_dict" not in checkpoint:
+        raise ValueError("artifact is not a valid deep learning checkpoint")
+
+    model_type = checkpoint.get("model_type", "mlp")
+    net: nn.Module
+    if model_type == "cnn":
+        net = Cnn1dNet(
+            n_features=checkpoint.get("n_inputs", len(checkpoint.get("feature_cols", []))),
+            channels=checkpoint.get("channels", [16, 32]),
+            kernel_size=checkpoint.get("kernel_size", 3),
+            n_outputs=checkpoint.get("n_outputs", 1),
+        )
+    elif model_type == "transformer":
+        net = TransformerNet(
+            n_features=checkpoint.get("n_inputs", len(checkpoint.get("feature_cols", []))),
+            d_model=checkpoint.get("d_model", 64),
+            nhead=checkpoint.get("nhead", 4),
+            num_layers=checkpoint.get("num_layers", 2),
+            dim_feedforward=checkpoint.get("dim_feedforward", 128),
+            n_outputs=checkpoint.get("n_outputs", 1),
+            activation=checkpoint.get("activation", "relu"),
+        )
+    else:
+        net = _build_net(
+            n_inputs=checkpoint.get("n_inputs", len(checkpoint.get("feature_cols", []))),
+            n_outputs=checkpoint.get("n_outputs", 1),
+            hidden_layers=checkpoint.get("hidden_layers", [64, 32]),
+            activation=checkpoint.get("activation", "relu"),
+        )
+
+    net.load_state_dict(checkpoint["state_dict"])
+    net.eval()
+    log(f"restored {model_type} model from checkpoint {ref.id}")
+    return {"model": Model(net, artifact=ref)}
+
+
 def run_mlp_predict(
     *,
     config: Mapping[str, Any],
@@ -564,8 +625,8 @@ def run_mlp_predict(
     if not isinstance(model_value, Model):
         raise TypeError(f"expected a Model for the model port, got {type(model_value).__name__}")
     net = model_value.estimator
-    if not isinstance(net, nn.Sequential):
-        raise TypeError(f"expected an nn.Sequential estimator, got {type(net).__name__}")
+    if not isinstance(net, nn.Module):
+        raise TypeError(f"expected an nn.Module estimator, got {type(net).__name__}")
 
     frame = dataset.frame.copy()
     # Infer feature columns from the first Linear layer's weight shape.
