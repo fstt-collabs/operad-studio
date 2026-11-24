@@ -97,6 +97,28 @@ class CnnTrainConfig(BaseModel):
     batch_size: int = Field(default=32, ge=1, description="Mini-batch size.")
 
 
+class TransformerTrainConfig(BaseModel):
+    """Configuration for the Transformer training block."""
+
+    target: str = Field(min_length=1, description="Column to predict.")
+    features: list[str] = Field(
+        default_factory=list,
+        description="Feature columns to use. Empty means all numeric columns except the target.",
+    )
+    task: Literal["regression", "classification"] = Field(
+        default="regression",
+        description="Learning task.",
+    )
+    d_model: int = Field(default=64, ge=8, description="Embedding dimension of transformer tokens.")
+    nhead: int = Field(default=4, ge=1, description="Number of attention heads.")
+    num_layers: int = Field(default=2, ge=1, description="Number of transformer encoder layers.")
+    dim_feedforward: int = Field(default=128, ge=8, description="Dimension of feedforward network.")
+    activation: Literal["relu", "gelu"] = Field(default="relu", description="Activation function.")
+    epochs: int = Field(default=30, ge=1, description="Number of full passes over the data.")
+    learning_rate: float = Field(default=1e-3, gt=0.0, description="Adam optimiser learning rate.")
+    batch_size: int = Field(default=32, ge=1, description="Mini-batch size.")
+
+
 # ---------------------------------------------------------------------------
 # Block definitions
 # ---------------------------------------------------------------------------
@@ -133,6 +155,19 @@ CNN_TRAIN = BlockDefinition.from_config_model(
     version="0.1.0",
     description="Fit a 1D CNN on tabular or sequence data and persist a checkpoint.",
     config_model=CnnTrainConfig,
+    inputs=(Port(name="data", data_type=DATASET),),
+    outputs=(
+        Port(name="model", data_type=MODEL),
+        Port(name="model_file", data_type=ARTIFACT),
+    ),
+)
+
+TRANSFORMER_TRAIN = BlockDefinition.from_config_model(
+    id="deep_learning.transformer_train",
+    name="Train Transformer",
+    version="0.1.0",
+    description="Fit a transformer encoder model on tabular or sequence data.",
+    config_model=TransformerTrainConfig,
     inputs=(Port(name="data", data_type=DATASET),),
     outputs=(
         Port(name="model", data_type=MODEL),
@@ -206,6 +241,41 @@ class Cnn1dNet(nn.Module):
             x = x.unsqueeze(1)
         feat = self.conv(x)
         pooled = self.pool(feat).squeeze(-1)
+        return self.fc(pooled)
+
+
+class TransformerNet(nn.Module):
+    """Transformer Encoder network for sequence or tabular data."""
+
+    def __init__(
+        self,
+        n_features: int,
+        d_model: int,
+        nhead: int,
+        num_layers: int,
+        dim_feedforward: int,
+        n_outputs: int,
+        activation: str = "relu",
+    ) -> None:
+        super().__init__()
+        self.embedding = nn.Linear(1, d_model)
+        self.pos_encoder = nn.Parameter(torch.randn(1, n_features, d_model) * 0.02)
+        encoder_layer = nn.TransformerEncoderLayer(
+            d_model=d_model,
+            nhead=nhead,
+            dim_feedforward=dim_feedforward,
+            activation=activation,
+            batch_first=True,
+        )
+        self.transformer_encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
+        self.fc = nn.Linear(d_model, n_outputs)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if x.dim() == 2:
+            x = x.unsqueeze(-1)
+        h = self.embedding(x) + self.pos_encoder[:, : x.size(1), :]
+        out = self.transformer_encoder(h)
+        pooled = out.mean(dim=1)
         return self.fc(pooled)
 
 
@@ -383,6 +453,99 @@ def run_cnn_train(
     torch.save(checkpoint, buf)
     ref = context.emit_artifact(buf.getvalue(), kind="torch.checkpoint")
     log(f"saved CNN checkpoint as {ref.id}")
+
+    return {"model": Model(net, artifact=ref), "model_file": ref}
+
+
+def run_transformer_train(
+    *,
+    config: Mapping[str, Any],
+    inputs: Mapping[str, Any],
+    context: BlockContext,
+    log: LogSink,
+) -> Mapping[str, Any]:
+    """Train a Transformer encoder model and emit the checkpoint as an artifact."""
+    settings = TransformerTrainConfig.model_validate(config)
+    dataset = as_dataset(inputs["data"])
+    frame = dataset.frame
+
+    _require_columns(frame, [settings.target])
+    if settings.features:
+        feature_cols = settings.features
+        _require_columns(frame, feature_cols)
+    else:
+        feature_cols = [
+            c for c in frame.select_dtypes(include="number").columns if c != settings.target
+        ]
+    if not feature_cols:
+        raise ValueError("no numeric feature columns found")
+
+    x_np = frame[feature_cols].to_numpy(dtype="float32").copy()
+    y_series = frame[settings.target]
+
+    if settings.task == "classification":
+        classes = sorted(y_series.unique().tolist())
+        label_to_idx = {label: i for i, label in enumerate(classes)}
+        y_tensor = torch.tensor([label_to_idx[val] for val in y_series], dtype=torch.int64)
+        n_outputs = len(classes)
+        criterion: nn.Module = nn.CrossEntropyLoss()
+    else:
+        classes = []
+        y_tensor = torch.from_numpy(y_series.to_numpy(dtype="float32")).unsqueeze(1)
+        n_outputs = 1
+        criterion = nn.MSELoss()
+
+    x_tensor = torch.from_numpy(x_np)
+    n_samples = len(x_tensor)
+
+    net = TransformerNet(
+        n_features=len(feature_cols),
+        d_model=settings.d_model,
+        nhead=settings.nhead,
+        num_layers=settings.num_layers,
+        dim_feedforward=settings.dim_feedforward,
+        n_outputs=n_outputs,
+        activation=settings.activation,
+    )
+    optimiser = torch.optim.Adam(net.parameters(), lr=settings.learning_rate)
+
+    net.train()
+    for epoch in range(settings.epochs):
+        perm = torch.randperm(n_samples)
+        epoch_loss = 0.0
+        n_batches = 0
+        for start in range(0, n_samples, settings.batch_size):
+            idx = perm[start : start + settings.batch_size]
+            xb = x_tensor[idx]
+            yb = y_tensor[idx]
+            optimiser.zero_grad()
+            out = net(xb)
+            loss = criterion(out, yb)
+            loss.backward()
+            optimiser.step()
+            epoch_loss += loss.item()
+            n_batches += 1
+        if (epoch + 1) % max(1, settings.epochs // 5) == 0 or epoch == settings.epochs - 1:
+            log(f"epoch {epoch + 1}/{settings.epochs} loss={epoch_loss / n_batches:.4f}")
+
+    checkpoint: dict[str, Any] = {
+        "model_type": "transformer",
+        "state_dict": net.state_dict(),
+        "feature_cols": feature_cols,
+        "d_model": settings.d_model,
+        "nhead": settings.nhead,
+        "num_layers": settings.num_layers,
+        "dim_feedforward": settings.dim_feedforward,
+        "activation": settings.activation,
+        "task": settings.task,
+        "n_inputs": len(feature_cols),
+        "n_outputs": n_outputs,
+        "classes": classes,
+    }
+    buf = io.BytesIO()
+    torch.save(checkpoint, buf)
+    ref = context.emit_artifact(buf.getvalue(), kind="torch.checkpoint")
+    log(f"saved Transformer checkpoint as {ref.id}")
 
     return {"model": Model(net, artifact=ref), "model_file": ref}
 
