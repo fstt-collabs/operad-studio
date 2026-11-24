@@ -139,6 +139,12 @@ def _cmd_uninstall(args: argparse.Namespace) -> int:
         return 1
 
     targets = [home / name for name in ("app", "tools", "cache")]
+    if os.name == "nt" and Path(sys.executable).resolve().is_relative_to(home):
+        print(
+            "operad: run the Windows operad.cmd launcher to uninstall the bundled runtime",
+            file=sys.stderr,
+        )
+        return 1
     if args.data:
         for path in (
             paths.data,
@@ -171,21 +177,18 @@ def _cmd_uninstall(args: argparse.Namespace) -> int:
             print("operad: aborted", file=sys.stderr)
             return 1
 
-    for target in targets:
-        try:
+    try:
+        for target in targets:
             if target.is_symlink() or target.is_dir():
                 shutil.rmtree(target)
             elif target.exists():
                 target.unlink()
-        except OSError as exc:
-            print(f"operad: could not remove {target}: {exc}", file=sys.stderr)
-
-    if launcher is not None:
-        with contextlib.suppress(OSError):
-            launcher.unlink()
-
-    with contextlib.suppress(OSError):
-        marker.unlink()
+        if launcher is not None:
+            launcher.unlink(missing_ok=True)
+        marker.unlink(missing_ok=True)
+    except OSError as exc:
+        print(f"operad: uninstall incomplete: {exc}", file=sys.stderr)
+        return 1
     with contextlib.suppress(OSError):
         home.rmdir()
 
