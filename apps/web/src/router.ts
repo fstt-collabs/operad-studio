@@ -14,7 +14,13 @@ export function parseHash(hash: string): Route {
     return { name: 'projects' }
   }
 
-  const parts = clean.split('/').map(decodeURIComponent)
+  let parts: string[]
+  try {
+    parts = clean.split('/').map((part) => decodeURIComponent(part))
+  } catch {
+    // A malformed percent-escape is not a valid route.
+    return { name: 'not-found' }
+  }
 
   // #/projects/:id
   if (parts.length === 2 && parts[0] === 'projects' && parts[1]) {
