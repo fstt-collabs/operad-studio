@@ -244,6 +244,7 @@ class Cnn1dNet(nn.Module):
         activation: str = "relu",
     ) -> None:
         super().__init__()
+        self.n_features = n_features
         act_cls = _ACTIVATIONS.get(activation, nn.ReLU)
         layers: list[nn.Module] = []
         in_c = 1
@@ -278,6 +279,7 @@ class TransformerNet(nn.Module):
         activation: str = "relu",
     ) -> None:
         super().__init__()
+        self.n_features = n_features
         self.embedding = nn.Linear(1, d_model)
         self.pos_encoder = nn.Parameter(torch.randn(1, n_features, d_model) * 0.02)
         encoder_layer = nn.TransformerEncoderLayer(
@@ -348,6 +350,7 @@ def run_mlp_train(
     n_samples = len(x_tensor)
 
     net = _build_net(len(feature_cols), n_outputs, settings.hidden_layers, settings.activation)
+    setattr(net, "n_features", len(feature_cols))
     optimiser = torch.optim.Adam(net.parameters(), lr=settings.learning_rate)
 
     net.train()
@@ -611,6 +614,7 @@ def run_load_checkpoint(
             activation=checkpoint.get("activation", "relu"),
         )
 
+    setattr(net, "n_features", checkpoint.get("n_inputs", len(checkpoint.get("feature_cols", []))))
     net.load_state_dict(checkpoint["state_dict"])
     net.eval()
     log(f"restored {model_type} model from checkpoint {ref.id}")
@@ -635,11 +639,12 @@ def run_mlp_predict(
         raise TypeError(f"expected an nn.Module estimator, got {type(net).__name__}")
 
     frame = dataset.frame.copy()
-    # Infer feature columns from the first Linear layer's weight shape.
-    first_linear = next((m for m in net.modules() if isinstance(m, nn.Linear)), None)
-    if first_linear is None:
-        raise ValueError("model contains no Linear layer")
-    n_inputs = first_linear.in_features
+    n_inputs = getattr(net, "n_features", None)
+    if n_inputs is None:
+        first_linear = next((m for m in net.modules() if isinstance(m, nn.Linear)), None)
+        if first_linear is None:
+            raise ValueError("model contains no Linear layer")
+        n_inputs = first_linear.in_features
 
     # Pick the first n_inputs numeric columns as features (same order as training).
     numeric_cols = list(frame.select_dtypes(include="number").columns)
