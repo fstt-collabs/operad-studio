@@ -1,4 +1,5 @@
 import threading
+import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -256,3 +257,36 @@ def test_recorder_keeps_every_event_from_concurrent_blocks() -> None:
     assert len(recorder.record.block("b").logs) == 50
     recorder.finish_run(RunStatus.SUCCEEDED)
     assert events[-1].kind == "run_finished"
+
+
+def test_finish_block_keeps_a_log_published_by_another_thread() -> None:
+    log_entered = threading.Event()
+    release_log = threading.Event()
+
+    def observer(event: RunEvent) -> None:
+        if isinstance(event, LogEmitted):
+            log_entered.set()
+            assert release_log.wait(timeout=5)
+
+    recorder = RunRecorder(observers=[observer])
+    recorder.start_run("race", ["a"])
+    recorder.start_block("a")
+
+    log_thread = threading.Thread(target=lambda: recorder.log("kept", block="a"))
+    log_thread.start()
+    assert log_entered.wait(timeout=5)
+
+    finish_thread = threading.Thread(
+        target=lambda: recorder.finish_block("a", status=RunStatus.SUCCEEDED, outputs={"value": 1})
+    )
+    finish_thread.start()
+    # Let the finish thread compute its update and wait on the recorder lock.
+    time.sleep(0.05)
+    release_log.set()
+    log_thread.join(timeout=5)
+    finish_thread.join(timeout=5)
+
+    block = recorder.record.block("a")
+    assert [entry.message for entry in block.logs] == ["kept"]
+    assert block.status is RunStatus.SUCCEEDED
+    assert block.outputs == {"value": 1}
