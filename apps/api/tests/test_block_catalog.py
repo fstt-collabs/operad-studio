@@ -18,6 +18,12 @@ _BUILTIN_IDS = [
     "sink",
     "source",
     "transform",
+    "viz.bar",
+    "viz.box",
+    "viz.correlation_heatmap",
+    "viz.histogram",
+    "viz.line",
+    "viz.scatter",
 ]
 
 
