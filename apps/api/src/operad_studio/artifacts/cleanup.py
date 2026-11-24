@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from operad_studio.api.models import ArtifactMetadataRecord
 
@@ -57,34 +57,38 @@ def clean_artifact_rows(root: Path, session_factory: Callable[[], Session]) -> i
     return removed
 
 
-def clean_run_artifacts(root: Path, session_factory: Callable[[], Session], run_id: str) -> int:
-    """Drop one cancelled run's metadata whose bytes never made it to disk.
+def discard_run_artifacts(root: Path, session_factory: Callable[[], Session], run_id: str) -> int:
+    """Remove every artifact produced by one aborted run.
 
-    Scope matters here: other runs may be writing while this runs, so only this
-    run's entries are touched. Orphan object files carry no run id and are
-    swept by :func:`clean_orphans` at the next startup instead.
+    Artifacts are run-scoped intermediates: they exist to feed the next block
+    in the same run, and an aborted run will never be resumed or cached, so
+    even a fully written artifact from it is dead weight. Exported copies in
+    ``outputs/`` or a project are user files and are deliberately left alone.
+
+    Only this run's ids are touched, so other runs can keep writing while this
+    runs. Object files without metadata carry no run id and are swept by
+    :func:`clean_orphans` at the next startup instead.
     """
     objects = root / "objects"
     metadata = root / "metadata"
-    removed: set[str] = set()
+    ids: set[str] = set()
+
     if metadata.is_dir():
         for path in metadata.glob("*.json"):
             try:
                 info = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if info.get("run") != run_id:
-                continue
-            if not (objects / path.stem).is_file():
-                path.unlink(missing_ok=True)
-                removed.add(path.stem)
+            if info.get("run") == run_id:
+                ids.add(path.stem)
+
     with session_factory() as session:
-        rows = session.scalars(
-            select(ArtifactMetadataRecord).where(ArtifactMetadataRecord.run_id == run_id)
-        ).all()
-        for row in rows:
-            if not (objects / row.id).is_file() or not (metadata / f"{row.id}.json").is_file():
-                session.delete(row)
-                removed.add(row.id)
+        where = ArtifactMetadataRecord.run_id == run_id
+        ids.update(session.scalars(select(ArtifactMetadataRecord.id).where(where)).all())
+        session.execute(delete(ArtifactMetadataRecord).where(where))
         session.commit()
-    return len(removed)
+
+    for artifact_id in ids:
+        (objects / artifact_id).unlink(missing_ok=True)
+        (metadata / f"{artifact_id}.json").unlink(missing_ok=True)
+    return len(ids)
