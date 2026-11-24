@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from operad_studio.artifacts.models import ArtifactRef
+from operad_studio.artifacts.models import ArtifactMetadata, ArtifactRef
 
 if TYPE_CHECKING:
     from operad_studio.api.data_file_store import DataFileStore
@@ -63,3 +63,9 @@ class BlockContext:
         if self.artifacts is None:
             raise RuntimeError("no artifact store is available to this run")
         return self.artifacts.read(artifact)
+
+    def get_artifact_metadata(self, artifact: ArtifactRef | str) -> ArtifactMetadata:
+        """Return the metadata for a stored artifact."""
+        if self.artifacts is None:
+            raise RuntimeError("no artifact store is available to this run")
+        return self.artifacts.get_metadata(artifact)
