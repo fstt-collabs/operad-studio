@@ -183,15 +183,184 @@ function Initialize-AppEnvironment {
 function Write-InstallMarker {
     param(
         [Parameter(Mandatory = $true)][string]$Mode,
-        [string]$VersionLabel
+        [string]$VersionLabel,
+        [switch]$AddedToUserPath
     )
 
+    $marker = Join-Path $AppHome '.operad-studio-install'
     $lines = @("mode=$Mode")
     if ($VersionLabel) { $lines += "version=$VersionLabel" }
+    if ($Mode -eq 'release') {
+        $lines += "bin=$BinDir"
+        $pathEntry = "user-path=$BinDir"
+        if ($AddedToUserPath -or ((Test-Path -LiteralPath $marker) -and
+                (Get-Content -LiteralPath $marker -Encoding utf8) -contains $pathEntry)) {
+            $lines += $pathEntry
+        }
+    }
     [IO.File]::WriteAllLines(
-        (Join-Path $AppHome '.operad-studio-install'),
+        $marker,
         $lines,
         [Text.UTF8Encoding]::new($false)
+    )
+}
+
+function Write-ReleaseUninstaller {
+    # Keep the worker with the launchers so it still runs after a partial uninstall.
+    $uninstaller = {
+        $ErrorActionPreference = 'Stop'
+        $stage = $env:OPERAD_UNINSTALL_STAGE
+
+        function Remove-InstallPath {
+            param([string]$Path)
+
+            try {
+                $attributes = [IO.File]::GetAttributes($Path)
+            } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {
+                return
+            }
+            $isLink = $attributes -band [IO.FileAttributes]::ReparsePoint
+            if ($attributes -band [IO.FileAttributes]::Directory) {
+                # Remove junctions directly instead of walking into their targets.
+                if (-not $isLink) {
+                    foreach ($child in [IO.Directory]::GetFileSystemEntries($Path)) {
+                        Remove-InstallPath -Path $child
+                    }
+                }
+                [IO.Directory]::Delete($Path)
+            } else {
+                if (-not $isLink -and ($attributes -band [IO.FileAttributes]::ReadOnly)) {
+                    [IO.File]::SetAttributes($Path, $attributes -band (-bnot [IO.FileAttributes]::ReadOnly))
+                }
+                [IO.File]::Delete($Path)
+            }
+        }
+
+        try {
+            if ($args[0] -eq '--stage') {
+                $batch = @(
+                    '@echo off'
+                    '"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%OPERAD_UNINSTALLER%" %*'
+                    'exit /b %ERRORLEVEL%'
+                )
+                $file = [IO.File]::Open($stage, [IO.FileMode]::CreateNew)
+                try {
+                    $bytes = [Text.Encoding]::ASCII.GetBytes(($batch -join "`r`n") + "`r`n")
+                    $file.Write($bytes, 0, $bytes.Length)
+                } finally {
+                    $file.Dispose()
+                }
+                exit 0
+            }
+
+            $purgeData = $false
+            $yes = $false
+            foreach ($argument in $args) {
+                switch ($argument) {
+                    'uninstall' {}
+                    '--data' { $purgeData = $true }
+                    '--yes' { $yes = $true }
+                    { $_ -in @('--help', '-h') } {
+                        Write-Output 'usage: operad uninstall [--data] [--yes]'
+                        exit 0
+                    }
+                    default { throw "unknown uninstall argument: $argument" }
+                }
+            }
+
+            if ($appHome -eq [IO.Path]::GetPathRoot($appHome) -or $appHome -eq $env:USERPROFILE) {
+                throw "refusing to uninstall from $appHome"
+            }
+            $binDir = $PSScriptRoot
+            $marker = Join-Path $appHome '.operad-studio-install'
+            if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) {
+                throw "no release install marker at $marker"
+            }
+            $install = Get-Content -LiteralPath $marker -Encoding utf8
+            if ($install -notcontains 'mode=release' -or $install -notcontains "bin=$binDir") {
+                throw "no release installed at $appHome with launchers in $binDir"
+            }
+
+            $directories = @('app', 'tools', 'cache')
+            if ($purgeData) { $directories += @('data', 'projects', 'models', 'outputs', 'logs', 'config') }
+            $launchers = @(
+                foreach ($name in @('operad', 'operad.cmd')) {
+                    $path = Join-Path $binDir $name
+                    if (Test-Path -LiteralPath $path -PathType Leaf) {
+                        $content = [IO.File]::ReadAllText($path)
+                        if ($content.Contains($appHome) -or $content.Contains($appHome.Replace('\', '/'))) {
+                            $path
+                        }
+                    }
+                }
+            )
+
+            Write-Host "Removing Operad Studio from $appHome"
+            foreach ($name in $directories) { Write-Host "  $(Join-Path $appHome $name)" }
+            foreach ($path in $launchers) { Write-Host "  $path" }
+            if (-not $purgeData) { Write-Host '(local data is kept; pass --data to remove it)' }
+            if (-not $yes) {
+                [Console]::Write('Remove these paths? [y/N] ')
+                $reply = [Console]::ReadLine()
+                if ($null -eq $reply) { throw 'no confirmation received; pass --yes to confirm' }
+                if ($reply.Trim() -notin @('y', 'yes')) { throw 'aborted' }
+            }
+
+            # Windows PowerShell 5.1 needs extended paths for deeply nested packages.
+            $extendedHome = if ($appHome.StartsWith('\\?\')) {
+                $appHome
+            } elseif ($appHome.StartsWith('\\')) {
+                '\\?\UNC\' + $appHome.Substring(2)
+            } else {
+                '\\?\' + $appHome
+            }
+            foreach ($name in $directories) { Remove-InstallPath -Path "$extendedHome\$name" }
+
+            if ($install -contains "user-path=$binDir") {
+                $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+                $remaining = ($userPath -split ';' | Where-Object { $_ -ne $binDir }) -join ';'
+                if ($remaining -ne $userPath -and $userPath) {
+                    [Environment]::SetEnvironmentVariable('Path', $remaining, 'User')
+                }
+            }
+            foreach ($path in $launchers + @($PSCommandPath)) {
+                if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) }
+            }
+            [IO.File]::Delete($marker)
+            if ([IO.Directory]::Exists($binDir) -and
+                    $binDir.StartsWith($appHome + '\', [StringComparison]::OrdinalIgnoreCase) -and
+                    -not (Get-ChildItem -LiteralPath $binDir -Force | Select-Object -First 1)) {
+                [IO.Directory]::Delete($binDir)
+            }
+            if (-not (Get-ChildItem -LiteralPath $appHome -Force | Select-Object -First 1)) {
+                [IO.Directory]::Delete($appHome)
+            }
+            Write-Host 'Operad Studio uninstalled.'
+            exit 0
+        } catch {
+            [Console]::Error.WriteLine("operad: $($_.Exception.Message)")
+            exit 1
+        } finally {
+            if ($stage -and $args[0] -ne '--stage') {
+                # cmd.exe still needs the temporary batch file to deliver our exit code.
+                $cleanup = @"
+Start-Sleep -Seconds 2
+Remove-Item -LiteralPath '$($stage.Replace("'", "''"))' -Force -ErrorAction SilentlyContinue
+"@
+                $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cleanup))
+                try {
+                    Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -ArgumentList @('-NoProfile', '-EncodedCommand', $encoded)
+                } catch {
+                    # The temporary batch file can be discarded independently.
+                }
+            }
+        }
+    }
+    $source = '$appHome = ''{0}''{1}{2}' -f $AppHome.Replace("'", "''"), [Environment]::NewLine, $uninstaller
+    [IO.File]::WriteAllText(
+        (Join-Path $BinDir 'operad-uninstall.ps1'),
+        $source,
+        [Text.UTF8Encoding]::new($true)
     )
 }
 
@@ -205,13 +374,28 @@ function Write-Launcher {
 
     $cmdLines = @(
         '@echo off'
-        'setlocal'
+        'setlocal DisableDelayedExpansion'
         "if not defined OPERAD_STUDIO_HOME set `"OPERAD_STUDIO_HOME=$AppHome`""
     )
     if ($RepoRoot) {
         $cmdLines += "if not defined OPERAD_STUDIO_ROOT set `"OPERAD_STUDIO_ROOT=$RepoRoot`""
     }
+    if (-not $RepoRoot) {
+        $cmdLines += 'if /i "%~1"=="uninstall" goto :uninstall'
+    }
     $cmdLines += "`"$Python`" -m operad_studio %*"
+    if (-not $RepoRoot) {
+        # A batch file invoked without CALL takes over from the original launcher.
+        $cmdLines += @(
+            'exit /b %ERRORLEVEL%'
+            ':uninstall'
+            'set "OPERAD_UNINSTALLER=%~dp0operad-uninstall.ps1"'
+            'set "OPERAD_UNINSTALL_STAGE=%TEMP%\operad-uninstall-%RANDOM%-%RANDOM%-%RANDOM%.cmd"'
+            '"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%OPERAD_UNINSTALLER%" --stage'
+            'if errorlevel 1 exit /b %ERRORLEVEL%'
+            '"%OPERAD_UNINSTALL_STAGE%" %*'
+        )
+    }
 
     $cmdPath = Join-Path $BinDir 'operad.cmd'
     # Batch files are most reliable with CRLF regardless of the host newline.
@@ -228,6 +412,9 @@ function Write-Launcher {
         $rootPosix = $RepoRoot -replace '\\', '/'
         $sh += "export OPERAD_STUDIO_ROOT=`"`${OPERAD_STUDIO_ROOT:-$rootPosix}`"`n"
     }
+    if (-not $RepoRoot) {
+        $sh += 'if [ "$1" = uninstall ]; then exec "$(dirname "$0")/operad.cmd" "$@"; fi' + [char]10
+    }
     $sh += "exec `"$pythonPosix`" -m operad_studio `"`$@`"`n"
     [IO.File]::WriteAllText($shPath, $sh, [Text.UTF8Encoding]::new($false))
 
@@ -237,13 +424,14 @@ function Write-Launcher {
 function Add-ToUserPath {
     param([string]$Directory)
 
-    if ($NoPath) { return }
+    if ($NoPath) { return $false }
 
     $current = [Environment]::GetEnvironmentVariable('Path', 'User')
     $parts = @()
     if ($current) { $parts = $current -split ';' }
 
-    if ($parts -notcontains $Directory) {
+    $added = $parts -notcontains $Directory
+    if ($added) {
         $updated = if ([string]::IsNullOrWhiteSpace($current)) {
             $Directory
         } else {
@@ -256,6 +444,7 @@ function Add-ToUserPath {
     if (($env:Path -split ';') -notcontains $Directory) {
         $env:Path = "$env:Path;$Directory"
     }
+    return $added
 }
 
 function Invoke-Migrate {
@@ -317,7 +506,7 @@ function Install-Source {
     Write-InstallMarker -Mode 'source'
     if (-not $SkipMigrate) { Invoke-Migrate -Python $python }
 
-    Add-ToUserPath -Directory $BinDir
+    $null = Add-ToUserPath -Directory $BinDir
     Show-Summary -Kind 'source checkout' -Launcher $launcher
 }
 
@@ -421,11 +610,14 @@ function Install-Release {
         )
 
         $python = Join-Path $venv 'Scripts\python.exe'
+        Write-ReleaseUninstaller
         $launcher = Write-Launcher -Python $python
         Write-InstallMarker -Mode 'release' -VersionLabel $resolvedVersion
         if (-not $SkipMigrate) { Invoke-Migrate -Python $python }
 
-        Add-ToUserPath -Directory $BinDir
+        if (Add-ToUserPath -Directory $BinDir) {
+            Write-InstallMarker -Mode 'release' -VersionLabel $resolvedVersion -AddedToUserPath
+        }
         Show-Summary -Kind "release $resolvedVersion" -Launcher $launcher
     } finally {
         Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
@@ -491,12 +683,14 @@ try {
     }
     $BinDir = [IO.Path]::GetFullPath((Resolve-AppPath $BinDir))
 
-    if ($AppHome -eq [IO.Path]::GetPathRoot($AppHome) -or $AppHome -eq $env:USERPROFILE) {
+    if ($AppHome.TrimEnd('\', '/') -in @([IO.Path]::GetPathRoot($AppHome).TrimEnd('\', '/'), $env:USERPROFILE)) {
         Fail "refusing to use $AppHome as the app home"
     }
-    if ($BinDir -eq [IO.Path]::GetPathRoot($BinDir) -or $BinDir -eq $env:USERPROFILE) {
+    if ($BinDir.TrimEnd('\', '/') -in @([IO.Path]::GetPathRoot($BinDir).TrimEnd('\', '/'), $env:USERPROFILE)) {
         Fail "refusing to use $BinDir as the bin directory"
     }
+    $AppHome = $AppHome.TrimEnd('\', '/')
+    $BinDir = $BinDir.TrimEnd('\', '/')
 
     foreach ($name in @('data', 'projects', 'models', 'outputs', 'cache', 'logs', 'config', 'tools')) {
         New-Item -ItemType Directory -Force -Path (Join-Path $AppHome $name) | Out-Null
