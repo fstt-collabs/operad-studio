@@ -150,8 +150,11 @@ class RunSupervisor:
         if active.call is not None:
             active.call.cancel()
             remove_pid(run_id)
-            self._store.finalize_cancelled(run_id)
-            discard_run_artifacts(get_paths().artifacts, SessionLocal, run_id)
+            # The worker may have finished while we were deciding. Only a
+            # cancellation that actually finalized the run discards its
+            # artifacts; a successful run must keep them.
+            if self._store.finalize_cancelled(run_id):
+                self._discard_artifacts(run_id)
         elif active.cancel is not None:
             active.cancel.set()
         return True

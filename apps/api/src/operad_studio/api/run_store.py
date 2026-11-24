@@ -148,11 +148,14 @@ class RunStore:
 
         Parallel blocks can emit through several recorders at once. Serializing
         the writes in this process keeps SQLite from seeing competing writers
-        and keeps each event paired with the snapshot it observed.
+        and keeps each event paired with the snapshot it observed. A run that
+        has already reached an outcome is left alone: a worker killed after a
+        parent finalized it must not resurrect the run to ``RUNNING`` with a
+        late event.
         """
         with self._write_lock, self._sessions() as session:
             run = session.get(PipelineRun, event.run_id)
-            if run is None:
+            if run is None or run.status not in (RunStatus.PENDING, RunStatus.RUNNING):
                 return
             session.add(_event_row(event))
             run.status = record.status
@@ -247,8 +250,13 @@ class RunStore:
         return self.finalize(run_id, RunStatus.FAILED, error)
 
     def finalize(self, run_id: str, status: RunStatus, error: str) -> bool:
-        """Set a terminal status for an unfinished run and its blocks."""
-        with self._sessions() as session:
+        """Set a terminal status for an unfinished run and its blocks.
+
+        Shares the write lock with :meth:`persist` so a cancellation and a
+        worker event cannot both claim the same run. Only the first finalizer
+        writes events; later callers get ``False``.
+        """
+        with self._write_lock, self._sessions() as session:
             run = session.get(PipelineRun, run_id)
             if run is None or run.status not in (RunStatus.PENDING, RunStatus.RUNNING):
                 return False
