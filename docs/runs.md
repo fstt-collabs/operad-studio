@@ -26,6 +26,8 @@ Routes read from the supervisor stored on `app.state`, so there is no global run
 
 Each supervisor owns a `ThreadPoolExecutor` sized by `max_run_workers`, which defaults to 4 and can be set with `OPERAD_STUDIO_MAX_RUN_WORKERS`. Runs are independent: several can execute at once, and each has its own recorder, cancellation event, and persisted rows. The SQLite engine already uses WAL mode, foreign keys, and a busy timeout, so worker threads can write while request threads read.
 
+Within a run, the [executor](execution.md#running-a-pipeline) rebuilds the DAG from each block's wired inputs and dispatches every ready block concurrently, up to `max_block_workers`. Blocks declaring `execution="process"` run in spawned worker processes instead, with native BLAS threads capped, so CPU-bound training does not compete with the API event loop for the GIL. `PipelineExecutor.close()` releases those pools during application shutdown.
+
 ## Cancellation
 
 `RunSupervisor.cancel(run_id)` sets a `threading.Event` for that run. The executor checks `event.is_set` before each block and once more after the last one, so a run with a single block can still be cancelled. Cancellation is cooperative: a runner that is already executing is allowed to finish, and its block is recorded as `succeeded`. Remaining blocks are `skipped` with the reason `cancelled`, and the run ends as `cancelled`.

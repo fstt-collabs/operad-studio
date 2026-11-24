@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from operad_studio.blocks.types import DataType
+
+ExecutionMode = Literal["thread", "process"]
+"""Where a block's runner executes: a worker thread or a worker process."""
 
 if TYPE_CHECKING:
     from operad_studio.blocks.context import BlockContext
@@ -45,6 +48,8 @@ class BlockDefinition(BaseModel):
     config_schema: dict[str, Any] = Field(
         default_factory=lambda: {"type": "object", "properties": {}}
     )
+    execution: ExecutionMode = "thread"
+    """Execution backend for this block; heavy, CPU-bound blocks use ``process``."""
 
     @model_validator(mode="after")
     def _unique_port_names(self) -> BlockDefinition:
@@ -65,6 +70,7 @@ class BlockDefinition(BaseModel):
         inputs: tuple[Port, ...] = (),
         outputs: tuple[Port, ...] = (),
         description: str = "",
+        execution: ExecutionMode = "thread",
     ) -> BlockDefinition:
         """Build a definition whose config schema is a Pydantic model's JSON Schema."""
         return cls(
@@ -75,6 +81,7 @@ class BlockDefinition(BaseModel):
             inputs=inputs,
             outputs=outputs,
             config_schema=config_model.model_json_schema(),
+            execution=execution,
         )
 
 

@@ -9,6 +9,7 @@ from operad_studio.blocks.contracts import (
     BlockRunner,
     ContextualBlockRunner,
     ContextualLoggingBlockRunner,
+    ExecutionMode,
     LoggingBlockRunner,
     Port,
 )
@@ -68,6 +69,7 @@ __all__ = [
     "Dataset",
     "DuplicateBlockError",
     "DuplicateRunnerError",
+    "ExecutionMode",
     "LoggingBlockRunner",
     "Metrics",
     "Model",
