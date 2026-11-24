@@ -4,17 +4,22 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
+import pandas as pd
 import pytest
 
+from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.blocks import (
     ANY,
     BlockDefinition,
     BlockRegistry,
     BlockRunnerRegistry,
+    Dataset,
     Port,
+    as_dataset,
     builtin_registry,
     builtin_runner_registry,
 )
+from operad_studio.blocks.context import BlockContext
 from operad_studio.pipelines import PipelineExecutor, PipelineManager, RunStatus, WiredPipeline
 from operad_studio.runs import RunRecorder
 
@@ -470,6 +475,15 @@ def _process_log(
     return {"value": 1}
 
 
+def _process_dataset(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any], log: Callable[[str], None]
+) -> Mapping[str, Any]:
+    """Module-level process runner that consumes an artifact-backed dataset."""
+    frame = as_dataset(inputs["data"]).frame
+    log(f"rows={len(frame)}")
+    return {"value": len(frame)}
+
+
 def _process_definition(block_id: str) -> BlockDefinition:
     return BlockDefinition(
         id=block_id,
@@ -567,3 +581,46 @@ def test_process_block_logs_are_replayed_with_block_attribution() -> None:
     assert run_result.status is RunStatus.SUCCEEDED
     assert [entry.message for entry in recorder.record.block("probe").logs] == ["from worker"]
     assert recorder.record.block("probe").logs[0].block == "probe"
+
+
+def test_process_block_receives_large_values_by_artifact_id(tmp_path: Any) -> None:
+    producer = BlockDefinition(
+        id="producer",
+        name="Producer",
+        version="1.0.0",
+        outputs=(Port(name="data", data_type=ANY),),
+    )
+    consumer = BlockDefinition(
+        id="consumer",
+        name="Consumer",
+        version="1.0.0",
+        inputs=(Port(name="data", data_type=ANY),),
+        outputs=(Port(name="value", data_type=ANY),),
+        execution="process",
+    )
+
+    def produce(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        return {"data": Dataset(pd.DataFrame({"value": [1, 2, 3]}))}
+
+    runners = BlockRunnerRegistry()
+    runners.register("producer", produce)
+    runners.register("consumer", _process_dataset)
+    pipeline = _wired(
+        _registry(producer, consumer),
+        [_instance("source", "producer"), _instance("sink", "consumer")],
+        [_link(("source", "data"), ("sink", "data"))],
+    )
+    artifacts = ArtifactStore(root=tmp_path)
+    context = BlockContext(run_id="handoff-run", artifacts=artifacts)
+    recorder = RunRecorder()
+    executor = PipelineExecutor(runners)
+    try:
+        run_result = executor.run(pipeline, context=context, recorder=recorder)
+    finally:
+        executor.close()
+
+    assert run_result.status is RunStatus.SUCCEEDED
+    assert run_result.results[1].outputs["value"] == 3
+    assert [entry.message for entry in recorder.record.block("sink").logs] == ["rows=3"]
+    metadata = list((tmp_path / "metadata").glob("*.json"))
+    assert any("handoff.dataset" in path.read_text() for path in metadata)

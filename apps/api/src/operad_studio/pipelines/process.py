@@ -18,6 +18,7 @@ from typing import Any, cast
 
 from operad_studio.blocks.context import BlockProcessSpec
 from operad_studio.blocks.contracts import BlockRunnerLike
+from operad_studio.pipelines.handoff import unpack
 
 _NATIVE_THREAD_VARS = (
     "OMP_NUM_THREADS",
@@ -50,10 +51,13 @@ def run_block_in_process(
 ) -> dict[str, Any]:
     """Call one runner in a worker and return its outputs and collected logs."""
     messages: list[str] = []
-    kwargs: dict[str, Any] = {"config": config, "inputs": inputs}
+    context = spec.restore() if spec is not None else None
+    artifacts = context.artifacts if context is not None else None
+    restored_inputs = {name: unpack(value, artifacts=artifacts) for name, value in inputs.items()}
+    kwargs: dict[str, Any] = {"config": config, "inputs": restored_inputs}
     if wants_log:
         kwargs["log"] = messages.append
     if wants_context:
-        kwargs["context"] = spec.restore() if spec is not None else None
+        kwargs["context"] = context
     produced = cast(Callable[..., Mapping[str, Any]], runner)(**kwargs)
     return {"outputs": dict(produced), "logs": messages}
