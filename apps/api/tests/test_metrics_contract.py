@@ -1,4 +1,4 @@
-"""Tests for the metric and chart value contracts."""
+"""Tests for the metrics value contract."""
 
 from __future__ import annotations
 
@@ -9,35 +9,35 @@ import pytest
 from operad_studio.artifacts.models import ArtifactRef
 from operad_studio.blocks import (
     ANY,
-    CHART,
+    ARTIFACT,
     DATASET,
     METRICS,
-    Chart,
     DataType,
     Metrics,
     as_artifact,
-    as_chart,
     as_metrics,
     is_compatible,
 )
 
 
-def test_metric_and_chart_kinds_are_zero_arity() -> None:
+def test_metrics_kind_is_zero_arity() -> None:
     assert str(METRICS) == "metrics"
-    assert str(CHART) == "chart"
     assert METRICS.parameters == ()
-    assert CHART.parameters == ()
     assert DataType(kind=METRICS.kind) == METRICS
-    assert DataType(kind=CHART.kind) == CHART
 
 
-def test_metric_and_chart_compatibility() -> None:
+def test_metrics_compatibility() -> None:
     assert is_compatible(METRICS, METRICS)
-    assert is_compatible(CHART, CHART)
     assert is_compatible(ANY, METRICS)
-    assert is_compatible(CHART, ANY)
-    assert not is_compatible(METRICS, CHART)
+    assert is_compatible(METRICS, ANY)
     assert not is_compatible(DATASET, METRICS)
+
+
+def test_plots_remain_artifacts() -> None:
+    artifact = ArtifactRef(id="0" * 32)
+    assert as_artifact(artifact) is artifact
+    assert is_compatible(ARTIFACT, ARTIFACT)
+    assert not is_compatible(METRICS, ARTIFACT)
 
 
 def test_metrics_validation() -> None:
@@ -63,38 +63,8 @@ def test_metrics_as_record() -> None:
     assert scores.values["accuracy"] == 0.5
 
 
-def test_chart_validation() -> None:
-    artifact = ArtifactRef(id="0" * 32)
-
-    with pytest.raises(ValueError, match="media_type must not be empty"):
-        Chart(artifact, "")
-    with pytest.raises(ValueError, match="media_type must not be empty"):
-        Chart(artifact, "   ")
-
-    assert Chart(artifact, "image/png").media_type == "image/png"
-
-
-def test_chart_as_record() -> None:
-    artifact = ArtifactRef(id="0" * 32)
-    chart = Chart(artifact, "image/png")
-
-    assert chart.as_record() == {
-        "kind": "chart",
-        "artifact": {"id": "0" * 32},
-        "media_type": "image/png",
-    }
-
-
-def test_value_helpers_accept_only_documented_types() -> None:
-    artifact = ArtifactRef(id="0" * 32)
+def test_as_metrics_accepts_only_metrics() -> None:
     scores = Metrics({"accuracy": 0.5})
-    chart = Chart(artifact, "image/png")
-
     assert as_metrics(scores) is scores
-    assert as_chart(chart) is chart
-    assert as_artifact(artifact) is artifact
-
     with pytest.raises(TypeError, match="expected Metrics"):
         as_metrics({"accuracy": 0.5})
-    with pytest.raises(TypeError, match="expected Chart"):
-        as_chart(artifact)
