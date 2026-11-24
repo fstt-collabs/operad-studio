@@ -51,9 +51,7 @@ def sample_dataset() -> Dataset:
     )
 
 
-def _assert_valid_plot_artifact(
-    result: object, store: ArtifactStore
-) -> ArtifactRef:
+def _assert_valid_plot_artifact(result: object, store: ArtifactStore) -> ArtifactRef:
     assert isinstance(result, dict)
     assert "plot" in result
     ref = result["plot"]
@@ -117,9 +115,7 @@ def test_scatter_basic_and_hue_with_nan(
     _assert_valid_plot_artifact(res_hue, store)
 
 
-def test_histogram(
-    sample_dataset: Dataset, context: BlockContext, store: ArtifactStore
-) -> None:
+def test_histogram(sample_dataset: Dataset, context: BlockContext, store: ArtifactStore) -> None:
     logs: list[str] = []
     res = run_histogram(
         config={"column": "x", "bins": 3, "title": "X dist"},
@@ -194,9 +190,7 @@ def test_correlation_heatmap(
     assert logs and method in logs[0]
 
 
-def test_missing_column_raises(
-    sample_dataset: Dataset, context: BlockContext
-) -> None:
+def test_missing_column_raises(sample_dataset: Dataset, context: BlockContext) -> None:
     with pytest.raises(ValueError, match="missing columns"):
         run_scatter(
             config={"x_col": "x", "y_col": "nonexistent"},
