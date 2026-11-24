@@ -15,7 +15,7 @@ A `Port` has a `name` (lowercase identifier), a `data_type`, and a `required` fl
 
 ## Data types
 
-`DataType` is a nominal `kind` with optional type parameters. Kinds: `any`, `string`, `number`, `boolean`, `dataset`, `model`, `artifact`, plus the containers `list[T]` and `map[K, V]` via `list_of(...)` and `map_of(...)`. Arity is validated, and the types are immutable and hashable.
+`DataType` is a nominal `kind` with optional type parameters. Kinds: `any`, `string`, `number`, `boolean`, `dataset`, `model`, `artifact`, `metrics`, `chart`, plus the containers `list[T]` and `map[K, V]` via `list_of(...)` and `map_of(...)`. Arity is validated, and the types are immutable and hashable.
 
 `is_compatible(source, target)` decides whether an output may feed an input: `any` matches anything on either side; otherwise kinds must match and generic parameters are checked pairwise. There is no implicit conversion or subtyping yet — a block that expects a `model` does not accept an `artifact`.
 
@@ -25,7 +25,7 @@ This is intentionally narrow. Adding a kind, a conversion rule, or a subtype edg
 
 `DataType` describes a kind; the concrete Python value for each kind is fixed in `operad_studio.blocks.values`. A `dataset` port carries a `Dataset` wrapping a pandas DataFrame, a `model` port carries a `Model` with a fitted estimator, and an `artifact` port carries an `ArtifactRef`. The `as_dataset` and `as_artifact` helpers return those values or raise a clear `TypeError`, so a real block never has to guess at the shape of an incoming value. Mock runners can still pass arbitrary values; a real block rejects anything else.
 
-A dataset is always copied before a block changes it, so upstream values are never mutated. Both payloads implement `as_record()`: the [executor](execution.md#results) stores that compact summary on the run while the live objects keep flowing to downstream runners. This is the cross-block representation chosen for #35.
+A dataset is always copied before a block changes it, so upstream values are never mutated. `Metrics` contains named finite numeric scores, with `None` for an undefined score. `Chart` contains an `ArtifactRef` and a media type, while the chart bytes remain in the artifact store. `Dataset`, `Model`, `Metrics`, and `Chart` implement `as_record()`: the [executor](execution.md#results) stores their compact summaries on the run while the live values keep flowing to downstream runners. These are the shared metric and chart contracts for #43.
 
 ## Registry
 
