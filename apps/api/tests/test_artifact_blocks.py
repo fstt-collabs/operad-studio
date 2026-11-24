@@ -133,9 +133,8 @@ def test_model_load_rehydrates_estimator_and_transformer(
         log=lambda _: None,
     )
     assert isinstance(out_scaler["model"], Model)
-    assert out_scaler["model"].estimator.transform(pd.DataFrame({"a": [5.0]}))[0, 0] == pytest.approx(
-        0.0
-    )
+    transformed = out_scaler["model"].estimator.transform(pd.DataFrame({"a": [5.0]}))
+    assert transformed[0, 0] == pytest.approx(0.0)
 
 
 def test_model_load_rejects_non_estimator_object(
