@@ -66,6 +66,8 @@ The columns mirror the in-memory `RunRecord` and `ArtifactMetadata` models. `000
 
 `operad_studio.artifacts.ArtifactStore` writes bytes and JSON files and, when given a session factory, the same metadata as an `artifact_metadata` row. The app creates that database-backed store on startup; a standalone store without a session factory stays file-only. A row links to its run only when the run already exists, so artifacts written before a run is persisted keep a null `run_id`. A failed row write removes the files written by that call.
 
+Artifacts are run-scoped intermediates, not a cache: `discard_run_artifacts()` removes every file and row belonging to a run that was cancelled or whose worker crashed, even artifacts a finished block had written completely. Exports to `outputs/` or a project are user files and are left alone. Surviving runs keep their artifacts, so `GET /api/projects/{project_id}/context` still lists them.
+
 ## Out of scope
 
 No UI reads these tables yet. `operad_studio.runs.supervisor.RunSupervisor` starts background runs and wires the store into the app lifecycle.

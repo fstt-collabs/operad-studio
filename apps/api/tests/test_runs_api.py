@@ -211,7 +211,7 @@ def test_cancel_route_stops_an_active_run(client: TestClient, tmp_path: Path) ->
         assert detail["blocks"][0]["status"] == "cancelled"
         assert detail["blocks"][0]["error"] == "Run cancelled by user"
     finally:
-        supervisor.shutdown()
+        supervisor.shutdown(wait=True)
         app.state.supervisor = original
 
 

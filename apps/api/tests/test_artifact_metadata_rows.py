@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from operad_studio.api.db import SessionLocal
 from operad_studio.api.models import ArtifactMetadataRecord, PipelineRun
-from operad_studio.artifacts.cleanup import clean_artifact_rows, clean_run_artifacts
+from operad_studio.artifacts.cleanup import clean_artifact_rows, discard_run_artifacts
 from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.migrations.runner import migrate
 from operad_studio.pipelines.models import RunStatus
@@ -55,20 +55,21 @@ def test_clean_artifact_rows_drops_rows_without_files(tmp_path: Path) -> None:
     assert _row(ref.id) is None
 
 
-def test_clean_run_artifacts_only_touches_the_named_run(tmp_path: Path) -> None:
+def test_discard_run_artifacts_removes_even_complete_ones_from_that_run(tmp_path: Path) -> None:
     with SessionLocal() as session:
         session.add(PipelineRun(id=_RUN_ID, pipeline="demo", status=RunStatus.PENDING))
         session.commit()
     store = ArtifactStore(tmp_path, session_factory=SessionLocal)
     cancelled = store.write(b"model bytes", kind="model", block="train", run=_RUN_ID)
     other = store.write(b"other bytes", kind="model", block="train", run="unrelated-run")
-    (tmp_path / "objects" / cancelled.id).unlink()
 
-    assert clean_run_artifacts(tmp_path, SessionLocal, _RUN_ID) == 1
+    assert discard_run_artifacts(tmp_path, SessionLocal, _RUN_ID) == 1
     assert _row(cancelled.id) is None
+    assert not (tmp_path / "objects" / cancelled.id).exists()
     assert not (tmp_path / "metadata" / f"{cancelled.id}.json").exists()
     assert _row(other.id) is not None
     assert (tmp_path / "objects" / other.id).is_file()
+    assert discard_run_artifacts(tmp_path, SessionLocal, _RUN_ID) == 0
 
 
 def test_write_records_metadata_in_sqlite(tmp_path: Path) -> None:

@@ -19,7 +19,7 @@ from dataclasses import dataclass, replace
 
 from operad_studio.api.db import SessionLocal
 from operad_studio.api.run_store import RunStore
-from operad_studio.artifacts.cleanup import clean_run_artifacts
+from operad_studio.artifacts.cleanup import discard_run_artifacts
 from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.registry import BlockRunnerRegistry, builtin_runner_registry
 from operad_studio.paths import get_paths
@@ -151,7 +151,7 @@ class RunSupervisor:
             active.call.cancel()
             remove_pid(run_id)
             self._store.finalize_cancelled(run_id)
-            clean_run_artifacts(get_paths().artifacts, SessionLocal, run_id)
+            discard_run_artifacts(get_paths().artifacts, SessionLocal, run_id)
         elif active.cancel is not None:
             active.cancel.set()
         return True
@@ -190,11 +190,16 @@ class RunSupervisor:
             call.result()
         except PipelineCancelled:
             self._store.finalize_cancelled(run_id)
+            self._discard_artifacts(run_id)
         except Exception as error:
+            # The worker died without reporting; nothing it wrote can be used.
             self._store.finalize_failed(run_id, str(error))
+            self._discard_artifacts(run_id)
         finally:
             remove_pid(run_id)
-            clean_run_artifacts(get_paths().artifacts, SessionLocal, run_id)
+
+    def _discard_artifacts(self, run_id: str) -> None:
+        discard_run_artifacts(get_paths().artifacts, SessionLocal, run_id)
 
     def _forget(self, run_id: str) -> None:
         with self._lock:

@@ -10,8 +10,11 @@ from sqlalchemy import delete
 from operad_studio.api.db import SessionLocal
 from operad_studio.api.models import ArtifactMetadataRecord, BlockRun, PipelineRun, RunEventRecord
 from operad_studio.api.run_store import RunStore
+from operad_studio.artifacts.errors import ArtifactNotFoundError
+from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.blocks import (
     ANY,
+    ARTIFACT,
     BlockDefinition,
     BlockRegistry,
     BlockRunnerRegistry,
@@ -19,7 +22,9 @@ from operad_studio.blocks import (
     builtin_registry,
     builtin_runner_registry,
 )
+from operad_studio.blocks.context import BlockContext
 from operad_studio.migrations.runner import migrate
+from operad_studio.paths import get_paths
 from operad_studio.pipelines import PipelineExecutor, PipelineManager, RunStatus, WiredPipeline
 from operad_studio.runs.models import RunRecord
 from operad_studio.runs.supervisor import RunSupervisor
@@ -80,6 +85,21 @@ def _pass_runner(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Map
     return dict(inputs)
 
 
+def _artifact_stuck_runner(
+    *,
+    config: Mapping[str, Any],
+    inputs: Mapping[str, Any],
+    context: BlockContext,
+) -> Mapping[str, Any]:
+    """Emit a complete artifact, then stay busy so the run must be killed."""
+    ref = context.emit_artifact(b"fitted model", kind="sklearn.model")
+    Path(config["marker"]).write_text(ref.id)
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        time.sleep(0.05)
+    return {"value": 1}
+
+
 def _rendezvous_runner(
     *, config: Mapping[str, Any], inputs: Mapping[str, Any]
 ) -> Mapping[str, Any]:
@@ -97,10 +117,12 @@ def _supervisor(
     max_workers: int = 2,
     isolate: bool = True,
     registry_factory: Callable[[], BlockRunnerRegistry] | None = None,
+    context: BlockContext | None = None,
 ) -> RunSupervisor:
     return RunSupervisor(
         executor=PipelineExecutor(runners if runners is not None else builtin_runner_registry()),
         store=RunStore(),
+        context=context,
         max_workers=max_workers,
         isolate=isolate,
         registry_factory=registry_factory or builtin_runner_registry,
@@ -193,7 +215,7 @@ def test_start_runs_in_the_background_and_persists_progress() -> None:
         assert kinds[0] == "run_started"
         assert kinds[-1] == "run_finished"
     finally:
-        supervisor.shutdown()
+        supervisor.shutdown(wait=True)
 
 
 def test_isolated_runs_use_a_separate_process() -> None:
@@ -211,7 +233,7 @@ def test_isolated_runs_use_a_separate_process() -> None:
         assert record.status is RunStatus.SUCCEEDED
         assert record.block("only").outputs["value"] != os.getpid()
     finally:
-        supervisor.shutdown()
+        supervisor.shutdown(wait=True)
 
 
 def test_concurrent_runs_can_execute_at_the_same_time(tmp_path: Path) -> None:
@@ -244,7 +266,7 @@ def test_concurrent_runs_can_execute_at_the_same_time(tmp_path: Path) -> None:
         assert _wait_for(supervisor, first, _finished).status is RunStatus.SUCCEEDED
         assert _wait_for(supervisor, second, _finished).status is RunStatus.SUCCEEDED
     finally:
-        supervisor.shutdown()
+        supervisor.shutdown(wait=True)
 
 
 def test_cancel_kills_a_run_that_is_still_working(tmp_path: Path) -> None:
@@ -286,7 +308,38 @@ def test_cancel_kills_a_run_that_is_still_working(tmp_path: Path) -> None:
         assert record.block("second").error == "Run cancelled by user"
         assert supervisor.cancel(run_id) is False
     finally:
-        supervisor.shutdown()
+        supervisor.shutdown(wait=True)
+
+
+def test_cancel_discards_artifacts_from_the_killed_run(tmp_path: Path) -> None:
+    marker = tmp_path / "artifact-id"
+    pipeline = _pipeline(
+        _registry(_definition("emit", outputs=(Port(name="model_file", data_type=ARTIFACT),))),
+        "artifact-run",
+        [{"id": "only", "block": "emit", "config": {"marker": str(marker)}}],
+        [],
+    )
+    artifacts = ArtifactStore(root=get_paths().artifacts, session_factory=SessionLocal)
+    supervisor = _supervisor(
+        registry_factory=_runner_factory(("emit", _artifact_stuck_runner)),
+        context=BlockContext(run_id="", artifacts=artifacts),
+    )
+    try:
+        run_id = supervisor.start(pipeline)
+        deadline = time.monotonic() + 10
+        while not marker.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert marker.exists()
+        artifact_id = marker.read_text()
+        artifacts.get_metadata(artifact_id)
+
+        assert supervisor.cancel(run_id) is True
+        assert _wait_for(supervisor, run_id, _finished).status is RunStatus.CANCELLED
+
+        with pytest.raises(ArtifactNotFoundError):
+            artifacts.get_metadata(artifact_id)
+    finally:
+        supervisor.shutdown(wait=True)
 
 
 def test_cancelling_one_run_leaves_another_running(tmp_path: Path) -> None:
@@ -326,7 +379,7 @@ def test_cancelling_one_run_leaves_another_running(tmp_path: Path) -> None:
         assert _wait_for(supervisor, stuck_id, _finished).status is RunStatus.CANCELLED
         assert _wait_for(supervisor, fine_id, _finished).status is RunStatus.SUCCEEDED
     finally:
-        supervisor.shutdown()
+        supervisor.shutdown(wait=True)
 
 
 def test_in_process_runs_accept_custom_runners() -> None:
@@ -347,7 +400,7 @@ def test_in_process_runs_accept_custom_runners() -> None:
         assert record.status is RunStatus.SUCCEEDED
         assert record.block("only").outputs == {"value": 7}
     finally:
-        supervisor.shutdown()
+        supervisor.shutdown(wait=True)
 
 
 def test_cancel_rejects_unknown_runs() -> None:
@@ -355,4 +408,4 @@ def test_cancel_rejects_unknown_runs() -> None:
     try:
         assert supervisor.cancel("never-started") is False
     finally:
-        supervisor.shutdown()
+        supervisor.shutdown(wait=True)
