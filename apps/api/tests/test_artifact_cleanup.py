@@ -1,16 +1,6 @@
 from pathlib import Path
 
-from operad_studio.artifacts.cleanup import clean_orphans, clean_staging
-
-
-def test_clean_staging_removes_stale_run_directories(tmp_path: Path) -> None:
-    staging = tmp_path / "handoff" / "old-run"
-    staging.mkdir(parents=True)
-    (staging / "objects" / "id").parent.mkdir(parents=True)
-    (staging / "objects" / "id").write_bytes(b"payload")
-
-    assert clean_staging(tmp_path) == 1
-    assert not (tmp_path / "handoff").exists()
+from operad_studio.artifacts.cleanup import clean_orphans
 
 
 def test_clean_orphans_removes_files_without_a_counterpart(tmp_path: Path) -> None:

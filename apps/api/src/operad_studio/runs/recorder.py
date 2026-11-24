@@ -8,7 +8,6 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from typing import Any
 
-from operad_studio.pipelines.models import RunStatus
 from operad_studio.runs.events import (
     BlockFailed,
     BlockSkipped,
@@ -20,6 +19,7 @@ from operad_studio.runs.events import (
     RunStarted,
 )
 from operad_studio.runs.models import BlockRunRecord, LogEntry, RunRecord
+from operad_studio.status import RunStatus
 
 LogSink = Callable[[str], None]
 """Callback a runner calls to emit one log line for its block."""

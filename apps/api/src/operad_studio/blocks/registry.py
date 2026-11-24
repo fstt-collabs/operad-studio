@@ -81,7 +81,6 @@ class BlockRunnerRegistry:
         self._runners: dict[str, BlockRunnerLike] = {}
         self._logging: set[str] = set()
         self._contextual: set[str] = set()
-        self._cancellable: set[str] = set()
 
     def register(self, block_id: str, runner: BlockRunnerLike) -> None:
         """Add a runner; reject a second one for the same block id.
@@ -97,8 +96,6 @@ class BlockRunnerRegistry:
             self._logging.add(block_id)
         if _accepts(runner, "context"):
             self._contextual.add(block_id)
-        if _accepts(runner, "should_cancel"):
-            self._cancellable.add(block_id)
 
     def get(self, block_id: str) -> BlockRunnerLike:
         """Return the runner for ``block_id``."""
@@ -114,10 +111,6 @@ class BlockRunnerRegistry:
     def accepts_context(self, block_id: str) -> bool:
         """Whether the runner for ``block_id`` declares a ``context`` parameter."""
         return block_id in self._contextual
-
-    def accepts_cancel(self, block_id: str) -> bool:
-        """Whether the runner for ``block_id`` can check for cancellation."""
-        return block_id in self._cancellable
 
     def __contains__(self, block_id: object) -> bool:
         return block_id in self._runners

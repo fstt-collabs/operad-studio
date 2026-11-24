@@ -1,33 +1,21 @@
-"""Parallel, in-process execution of a validated pipeline DAG."""
+"""Parallel execution of a validated pipeline DAG inside one process."""
 
 from __future__ import annotations
 
-import shutil
 from collections.abc import Callable, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from dataclasses import replace
-from pathlib import Path
 from typing import Any, cast
 
 from pydantic import BaseModel
 
-from operad_studio.artifacts.cleanup import STAGING_DIR
-from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.registry import BlockRunnerRegistry
-from operad_studio.pipelines.handoff import pack
 from operad_studio.pipelines.models import (
     BlockResult,
     PipelineRunResult,
     RunStatus,
     WiredBlock,
     WiredPipeline,
-)
-from operad_studio.pipelines.process import (
-    BlockCancelled,
-    ProcessBlockCall,
-    ProcessBlockLauncher,
-    limit_native_threads,
 )
 from operad_studio.runs.recorder import RunRecorder
 
@@ -38,41 +26,27 @@ class PipelineExecutor:
     The executor resolves each input from the upstream block's outputs and calls
     the block's runner, collecting outputs for downstream blocks. Dependencies
     come from the wired inputs, so every block with no unfinished predecessors
-    can run at once. Ordinary runners run in a bounded thread pool; blocks whose
-    definition declares ``execution="process"`` run in a worker process instead
-    so CPU-bound work cannot monopolise the API process.
+    can run at once in a bounded thread pool.
+
+    The executor never kills a runner: a whole run is isolated in its own
+    process by :class:`~operad_studio.runs.supervisor.RunSupervisor`, which
+    terminates that process on cancellation. ``should_cancel`` remains as a
+    cooperative stop hint for in-process use, checked at block boundaries.
 
     State stays local to one ``run`` call; registries and executors hold no
     global state. A runner failure is captured in that block's result and all
     of its transitive dependents are skipped. Independent branches keep going.
     """
 
-    def __init__(
-        self,
-        runners: BlockRunnerRegistry,
-        *,
-        max_block_workers: int = 4,
-        max_process_workers: int = 2,
-    ) -> None:
+    def __init__(self, runners: BlockRunnerRegistry, *, max_block_workers: int = 4) -> None:
         self._runners = runners
-        self._max_process_workers = max_process_workers
         self._threads = ThreadPoolExecutor(
             max_workers=max_block_workers, thread_name_prefix="block-worker"
         )
-        self._processes: ProcessBlockLauncher | None = None
 
     def close(self) -> None:
-        """Stop accepting new block work and terminate any worker processes."""
+        """Stop accepting new block work."""
         self._threads.shutdown(wait=False)
-        if self._processes is not None:
-            self._processes.close()
-
-    def _launcher(self) -> ProcessBlockLauncher:
-        """Create the process launcher on first use, with native thread caps set."""
-        if self._processes is None:
-            limit_native_threads()
-            self._processes = ProcessBlockLauncher(max_workers=self._max_process_workers)
-        return self._processes
 
     def run(
         self,
@@ -85,12 +59,9 @@ class PipelineExecutor:
         """Execute ``pipeline`` and report one result per wired block.
 
         Results follow ``pipeline.steps`` order even though blocks may finish in
-        any order. ``should_cancel`` is checked while blocks are in flight and
-        once after the last one finishes; when it returns true, no new blocks
-        start and the remaining ones are skipped with ``"cancelled"``. A
-        process-backed block that is already running is terminated so a stuck
-        trainer cannot hold the run hostage; a thread-backed block cannot be
-        interrupted and is allowed to finish.
+        any order. ``should_cancel`` is checked at dispatch boundaries; when it
+        returns true, no new blocks start and the remaining ones are skipped
+        with ``"cancelled"``. A block already running is allowed to finish.
 
         Pass a :class:`~operad_studio.runs.RunRecorder` to observe progress and
         keep the run record; otherwise an ephemeral recorder is used. Pass a
@@ -113,9 +84,6 @@ class PipelineExecutor:
 
         outputs_by_block: dict[str, dict[str, Any]] = {}
         results: dict[str, BlockResult] = {}
-        handoff_dirs: list[Path] = []
-        in_flight_processes: dict[str, ProcessBlockCall] = {}
-        terminated = False
         cancelled = False
         status = RunStatus.SUCCEEDED
 
@@ -123,8 +91,7 @@ class PipelineExecutor:
         in_flight: dict[Future[Any], str] = {}
         in_flight_ids: set[str] = set()
         # Blocks downstream of a failure are marked but only skipped when their
-        # own turn comes, so a cancellation arriving in between wins, as it did
-        # in the sequential executor.
+        # own turn comes, so a cancellation arriving in between wins.
         pending: dict[str, str] = {}
 
         def release_successors(block_id: str) -> None:
@@ -167,61 +134,17 @@ class PipelineExecutor:
                 runner = self._runners.get(step.definition.id)
                 wants_log = self._runners.accepts_log(step.definition.id)
                 wants_context = self._runners.accepts_context(step.definition.id)
-                wants_cancel = self._runners.accepts_cancel(step.definition.id)
                 block_context = base_context.for_block(block_id)
 
-                if step.definition.execution == "process":
-                    # Handoff copies are transport, not user outputs. Stage them
-                    # under the run id so the run can drop them in one step, and
-                    # keep them out of the artifact metadata table entirely.
-                    artifacts = block_context.artifacts
-                    handoff_root = (
-                        artifacts.root / STAGING_DIR / block_context.run_id
-                        if artifacts is not None
-                        else None
-                    )
-                    if handoff_root is not None:
-                        handoff_dirs.append(handoff_root)
-                    handoff = ArtifactStore(root=handoff_root) if handoff_root is not None else None
-                    spec = replace(block_context.for_process(), handoff_root=handoff_root)
-                    packed_inputs = {
-                        name: pack(
-                            value,
-                            artifacts=handoff,
-                            block=step.inputs[name].block,
-                            run=block_context.run_id,
-                        )
-                        for name, value in inputs.items()
-                    }
-                    call = self._launcher().start(
-                        block_id,
-                        runner,
-                        config=step.config,
-                        inputs=packed_inputs,
-                        spec=spec,
-                        wants_log=wants_log,
-                        wants_context=wants_context,
-                    )
-                    in_flight_processes[block_id] = call
+                arguments: dict[str, Any] = {"config": step.config, "inputs": inputs}
+                if wants_log:
+                    arguments["log"] = recorder.logger(block=block_id)
+                if wants_context:
+                    arguments["context"] = block_context
+                call = cast(Callable[..., Mapping[str, Any]], runner)
 
-                    def invoke() -> Mapping[str, Any]:
-                        result = call.result()
-                        for message in result["logs"]:
-                            recorder.log(message, block=block_id)
-                        return result["outputs"]
-
-                else:
-                    arguments: dict[str, Any] = {"config": step.config, "inputs": inputs}
-                    if wants_log:
-                        arguments["log"] = recorder.logger(block=block_id)
-                    if wants_context:
-                        arguments["context"] = block_context
-                    if wants_cancel:
-                        arguments["should_cancel"] = should_cancel or (lambda: False)
-                    call = cast(Callable[..., Mapping[str, Any]], runner)
-
-                    def invoke() -> Mapping[str, Any]:
-                        return call(**arguments)
+                def invoke() -> Mapping[str, Any]:
+                    return call(**arguments)
 
                 recorder.start_block(block_id)
                 task = self._threads.submit(invoke)
@@ -240,33 +163,20 @@ class PipelineExecutor:
             in_flight_ids.add(block_id)
 
         def cancel_requested() -> bool:
-            nonlocal cancelled, status, terminated
-            if should_cancel is not None and should_cancel():
+            nonlocal cancelled, status
+            if not cancelled and should_cancel is not None and should_cancel():
                 cancelled = True
                 if status is RunStatus.SUCCEEDED:
                     status = RunStatus.CANCELLED
-                if not terminated:
-                    terminated = True
-                    # Only this run's workers; other runs keep executing.
-                    for call in in_flight_processes.values():
-                        call.cancel()
             return cancelled
 
         def complete(block_id: str, task: Future[Any]) -> None:
             nonlocal status
-            in_flight_processes.pop(block_id, None)
             step = by_id[block_id]
             try:
                 produced = task.result()
                 outputs = _collect_outputs(step, produced)
                 recorded = _json_safe(outputs)
-            except BlockCancelled:
-                if status is RunStatus.SUCCEEDED:
-                    status = RunStatus.CANCELLED
-                results[block_id] = BlockResult(
-                    block=block_id, status=RunStatus.CANCELLED, error="cancelled"
-                )
-                recorder.finish_block(block_id, status=RunStatus.CANCELLED, error="cancelled")
             except Exception as error:  # a runner failure is data, not control flow
                 status = RunStatus.FAILED
                 message = _describe(error)
@@ -312,8 +222,7 @@ class PipelineExecutor:
                 if not in_flight:
                     break
 
-                # Poll so cancellation can reach a block that is still running.
-                done, _ = wait(in_flight, timeout=0.05, return_when=FIRST_COMPLETED)
+                done, _ = wait(in_flight, return_when=FIRST_COMPLETED)
                 for task in done:
                     block_id = in_flight.pop(task)
                     in_flight_ids.discard(block_id)
@@ -321,12 +230,10 @@ class PipelineExecutor:
 
             # A cancellation that arrived while the last block was running has
             # no next dispatch boundary, so check once more here.
-            if status is RunStatus.SUCCEEDED and should_cancel is not None and should_cancel():
+            if status is RunStatus.SUCCEEDED and cancel_requested():
                 status = RunStatus.CANCELLED
         finally:
             recorder.finish_run(status)
-            for directory in handoff_dirs:
-                shutil.rmtree(directory, ignore_errors=True)
 
         return PipelineRunResult(
             name=pipeline.name,

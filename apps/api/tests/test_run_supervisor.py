@@ -1,6 +1,7 @@
-import threading
+import os
 import time
 from collections.abc import Callable, Iterator, Mapping
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -42,13 +43,67 @@ def _clean_runs() -> Iterator[None]:
         session.commit()
 
 
+class _RunnerFactory:
+    """A picklable registry factory, so a spawned child can build runners."""
+
+    def __init__(self, runners: tuple[tuple[str, Callable[..., Mapping[str, Any]]], ...]) -> None:
+        self._runners = runners
+
+    def __call__(self) -> BlockRunnerRegistry:
+        registry = BlockRunnerRegistry()
+        for block_id, runner in self._runners:
+            registry.register(block_id, runner)
+        return registry
+
+
+def _runner_factory(
+    *runners: tuple[str, Callable[..., Mapping[str, Any]]],
+) -> _RunnerFactory:
+    return _RunnerFactory(runners)
+
+
+def _pid_runner(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Module-level runner so a spawned process can import it."""
+    return {"value": os.getpid()}
+
+
+def _stuck_runner(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Signal that the worker started, then keep it busy for a long time."""
+    Path(config["marker"]).write_text("started")
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        time.sleep(0.05)
+    return {"value": 1}
+
+
+def _pass_runner(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+    return dict(inputs)
+
+
+def _rendezvous_runner(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any]
+) -> Mapping[str, Any]:
+    """Wait for another isolated run to appear, proving processes overlap."""
+    Path(config["marker"]).write_text("ready")
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not Path(config["peer"]).exists():
+        time.sleep(0.01)
+    return {"value": 1}
+
+
 def _supervisor(
-    runners: BlockRunnerRegistry | None = None, *, max_workers: int = 2
+    runners: BlockRunnerRegistry | None = None,
+    *,
+    max_workers: int = 2,
+    isolate: bool = True,
+    registry_factory: Callable[[], BlockRunnerRegistry] | None = None,
 ) -> RunSupervisor:
     return RunSupervisor(
         executor=PipelineExecutor(runners if runners is not None else builtin_runner_registry()),
         store=RunStore(),
         max_workers=max_workers,
+        isolate=isolate,
+        registry_factory=registry_factory or builtin_runner_registry,
     )
 
 
@@ -57,7 +112,7 @@ def _wait_for(
     run_id: str,
     predicate: Callable[[RunRecord], bool],
     *,
-    timeout: float = 5.0,
+    timeout: float = 10.0,
 ) -> RunRecord:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -141,57 +196,77 @@ def test_start_runs_in_the_background_and_persists_progress() -> None:
         supervisor.shutdown()
 
 
-def test_concurrent_runs_can_execute_at_the_same_time() -> None:
-    barrier = threading.Barrier(2)
-    definition = _definition("joint")
-
-    def run(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
-        barrier.wait(timeout=3)
-        return {}
-
-    runners = BlockRunnerRegistry()
-    runners.register("joint", run)
+def test_isolated_runs_use_a_separate_process() -> None:
     pipeline = _pipeline(
-        _registry(definition), "concurrent", [{"id": "only", "block": "joint"}], []
+        _registry(_definition("probe", outputs=(Port(name="value", data_type=ANY),))),
+        "probe",
+        [{"id": "only", "block": "probe"}],
+        [],
     )
-    supervisor = _supervisor(runners, max_workers=2)
+    supervisor = _supervisor(registry_factory=_runner_factory(("probe", _pid_runner)))
     try:
-        first = supervisor.start(pipeline)
-        second = supervisor.start(pipeline)
+        run_id = supervisor.start(pipeline)
+        record = _wait_for(supervisor, run_id, _finished)
 
-        assert _wait_for(supervisor, first, _finished).status is RunStatus.SUCCEEDED
-        assert _wait_for(supervisor, second, _finished).status is RunStatus.SUCCEEDED
-        assert first != second
+        assert record.status is RunStatus.SUCCEEDED
+        assert record.block("only").outputs["value"] != os.getpid()
     finally:
         supervisor.shutdown()
 
 
-def test_cancel_stops_a_run_at_the_next_block_boundary() -> None:
-    release = threading.Event()
-    calls: list[str] = []
+def test_concurrent_runs_can_execute_at_the_same_time(tmp_path: Path) -> None:
+    first_marker = tmp_path / "first"
+    second_marker = tmp_path / "second"
+    definition = _definition("joint", outputs=(Port(name="value", data_type=ANY),))
+
+    def make_pipeline(marker: Path, peer: Path) -> WiredPipeline:
+        return _pipeline(
+            _registry(definition),
+            "concurrent",
+            [
+                {
+                    "id": "only",
+                    "block": "joint",
+                    "config": {"marker": str(marker), "peer": str(peer)},
+                }
+            ],
+            [],
+        )
+
+    supervisor = _supervisor(
+        max_workers=2,
+        registry_factory=_runner_factory(("joint", _rendezvous_runner)),
+    )
+    try:
+        first = supervisor.start(make_pipeline(first_marker, second_marker))
+        second = supervisor.start(make_pipeline(second_marker, first_marker))
+
+        assert _wait_for(supervisor, first, _finished).status is RunStatus.SUCCEEDED
+        assert _wait_for(supervisor, second, _finished).status is RunStatus.SUCCEEDED
+    finally:
+        supervisor.shutdown()
+
+
+def test_cancel_kills_a_run_that_is_still_working(tmp_path: Path) -> None:
+    marker = tmp_path / "started"
     value_port = Port(name="value", data_type=ANY)
     hold = _definition("hold", outputs=(value_port,))
     after = _definition("after", inputs=(value_port,))
-
-    def run_hold(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
-        calls.append("hold")
-        release.wait(timeout=5)
-        return {"value": 1}
-
-    def run_after(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
-        calls.append("after")
-        return dict(inputs)
-
-    runners = BlockRunnerRegistry()
-    runners.register("hold", run_hold)
-    runners.register("after", run_after)
     pipeline = _pipeline(
         _registry(hold, after),
         "cancellable",
-        [{"id": "first", "block": "hold"}, {"id": "second", "block": "after"}],
+        [
+            {"id": "first", "block": "hold", "config": {"marker": str(marker)}},
+            {"id": "second", "block": "after"},
+        ],
         [_link(("first", "value"), ("second", "value"))],
     )
-    supervisor = _supervisor(runners, max_workers=1)
+    supervisor = _supervisor(
+        registry_factory=_runner_factory(
+            ("hold", _stuck_runner),
+            ("after", _pass_runner),
+        )
+    )
     try:
         run_id = supervisor.start(pipeline)
         _wait_for(
@@ -199,20 +274,80 @@ def test_cancel_stops_a_run_at_the_next_block_boundary() -> None:
             run_id,
             lambda record: record.block("first").status is RunStatus.RUNNING,
         )
+        assert marker.exists()
 
         assert supervisor.cancel(run_id) is True
-        release.set()
         record = _wait_for(supervisor, run_id, _finished)
 
         assert record.status is RunStatus.CANCELLED
-        assert record.block("first").status is RunStatus.SUCCEEDED
+        assert record.block("first").status is RunStatus.CANCELLED
+        assert record.block("first").error == "Run cancelled by user"
         assert record.block("second").status is RunStatus.SKIPPED
-        assert record.block("second").error == "cancelled"
-        assert calls == ["hold"]
+        assert record.block("second").error == "Run cancelled by user"
         assert supervisor.cancel(run_id) is False
     finally:
-        release.set()
-        supervisor.shutdown(wait=True)
+        supervisor.shutdown()
+
+
+def test_cancelling_one_run_leaves_another_running(tmp_path: Path) -> None:
+    marker = tmp_path / "started"
+    hold = _definition("hold", outputs=(Port(name="value", data_type=ANY),))
+    quick = _definition("quick", outputs=(Port(name="value", data_type=ANY),))
+    stuck = _pipeline(
+        _registry(hold),
+        "stuck",
+        [{"id": "only", "block": "hold", "config": {"marker": str(marker)}}],
+        [],
+    )
+    fine = _pipeline(
+        _registry(quick),
+        "fine",
+        [{"id": "only", "block": "quick"}],
+        [],
+    )
+    supervisor = _supervisor(
+        max_workers=2,
+        registry_factory=_runner_factory(
+            ("hold", _stuck_runner),
+            ("quick", _pid_runner),
+        ),
+    )
+    try:
+        stuck_id = supervisor.start(stuck)
+        fine_id = supervisor.start(fine)
+        _wait_for(
+            supervisor,
+            stuck_id,
+            lambda record: record.block("only").status is RunStatus.RUNNING,
+        )
+
+        assert supervisor.cancel(stuck_id) is True
+
+        assert _wait_for(supervisor, stuck_id, _finished).status is RunStatus.CANCELLED
+        assert _wait_for(supervisor, fine_id, _finished).status is RunStatus.SUCCEEDED
+    finally:
+        supervisor.shutdown()
+
+
+def test_in_process_runs_accept_custom_runners() -> None:
+    pipeline = _pipeline(
+        _registry(_definition("local", outputs=(Port(name="value", data_type=ANY),))),
+        "local",
+        [{"id": "only", "block": "local"}],
+        [],
+    )
+    runners = BlockRunnerRegistry()
+    runners.register("local", lambda *, config, inputs: {"value": 7})
+    supervisor = _supervisor(runners, isolate=False)
+    try:
+        run_id = supervisor.start(pipeline)
+
+        record = _wait_for(supervisor, run_id, _finished)
+
+        assert record.status is RunStatus.SUCCEEDED
+        assert record.block("only").outputs == {"value": 7}
+    finally:
+        supervisor.shutdown()
 
 
 def test_cancel_rejects_unknown_runs() -> None:

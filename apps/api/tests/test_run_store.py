@@ -187,3 +187,49 @@ def test_recovery_finishes_interrupted_runs_and_leaves_finished_ones() -> None:
     done = store.get("done")
     assert done is not None and done.status is RunStatus.SUCCEEDED
     assert store.recover_interrupted() == []
+
+
+def test_finalize_cancelled_finishes_a_killed_run() -> None:
+    store = RunStore()
+    store.create_run("killed", "demo", ["first", "second"])
+    with SessionLocal() as session:
+        run = _record(session, "killed")
+        assert run is not None
+        run.status = RunStatus.RUNNING
+        blocks = {row.block: row for row in run.blocks}
+        blocks["first"].status = RunStatus.RUNNING
+        blocks["second"].status = RunStatus.PENDING
+        session.commit()
+
+    assert store.finalize_cancelled("killed") is True
+
+    record = store.get("killed")
+    assert record is not None
+    assert record.status is RunStatus.CANCELLED
+    assert record.finished_at is not None
+    assert record.block("first").status is RunStatus.CANCELLED
+    assert record.block("first").error == "Run cancelled by user"
+    assert record.block("second").status is RunStatus.SKIPPED
+    assert [event.kind for event in store.events("killed")][-1] == "run_finished"
+    assert [entry.message for entry in record.logs] == ["Run cancelled by user"]
+    assert store.finalize_cancelled("killed") is False
+
+
+def test_finalize_failed_reports_a_worker_crash() -> None:
+    store = RunStore()
+    store.create_run("crashed", "demo", ["first"])
+    with SessionLocal() as session:
+        run = _record(session, "crashed")
+        assert run is not None
+        run.status = RunStatus.RUNNING
+        run.blocks[0].status = RunStatus.RUNNING
+        session.commit()
+
+    assert store.finalize_failed("crashed", "worker exited") is True
+
+    record = store.get("crashed")
+    assert record is not None
+    assert record.status is RunStatus.FAILED
+    assert record.block("first").status is RunStatus.FAILED
+    assert record.block("first").error == "worker exited"
+    assert store.finalize("unknown", RunStatus.FAILED, "gone") is False

@@ -118,10 +118,6 @@ TRAIN = BlockDefinition.from_config_model(
         Port(name="model", data_type=MODEL),
         Port(name="model_file", data_type=ARTIFACT),
     ),
-    # Fitting is CPU-bound and sklearn already uses its own native threads.
-    # Running it in a worker process keeps it off the API's event loop and
-    # other runs' worker threads.
-    execution="process",
 )
 
 EXPORT = BlockDefinition.from_config_model(

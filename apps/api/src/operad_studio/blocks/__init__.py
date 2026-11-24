@@ -7,10 +7,8 @@ Loading and wiring pipelines belong to :mod:`operad_studio.pipelines`.
 from operad_studio.blocks.contracts import (
     BlockDefinition,
     BlockRunner,
-    CancellableBlockRunner,
     ContextualBlockRunner,
     ContextualLoggingBlockRunner,
-    ExecutionMode,
     LoggingBlockRunner,
     Port,
 )
@@ -63,7 +61,6 @@ __all__ = [
     "BlockRunner",
     "BlockRunnerLike",
     "BlockRunnerRegistry",
-    "CancellableBlockRunner",
     "ContextualBlockRunner",
     "ContextualLoggingBlockRunner",
     "DataType",
@@ -71,7 +68,6 @@ __all__ = [
     "Dataset",
     "DuplicateBlockError",
     "DuplicateRunnerError",
-    "ExecutionMode",
     "LoggingBlockRunner",
     "Metrics",
     "Model",

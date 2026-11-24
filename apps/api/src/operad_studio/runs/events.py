@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from operad_studio.pipelines.models import RunStatus
+from operad_studio.status import RunStatus
 
 
 class RunEventBase(BaseModel):

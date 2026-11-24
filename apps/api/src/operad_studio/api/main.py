@@ -16,12 +16,13 @@ from operad_studio.api.pipeline_store import PipelineStore
 from operad_studio.api.project_store import ProjectStore
 from operad_studio.api.routers import blocks, data_files, health, pipelines, projects, runs
 from operad_studio.api.run_store import RunStore
-from operad_studio.artifacts.cleanup import clean_artifact_rows, clean_orphans, clean_staging
+from operad_studio.artifacts.cleanup import clean_artifact_rows, clean_orphans
 from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.blocks import builtin_registry, builtin_runner_registry
 from operad_studio.blocks.context import BlockContext
 from operad_studio.paths import get_paths
 from operad_studio.pipelines import PipelineExecutor
+from operad_studio.runs.pids import reap_orphans
 from operad_studio.runs.supervisor import RunSupervisor
 
 
@@ -31,8 +32,9 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         get_paths().ensure()
-        # No run can still be reading staged files or writing artifacts here.
-        clean_staging(get_paths().artifacts)
+        # Stop workers orphaned by a dead parent before they write more events.
+        reap_orphans()
+        # No run can still be writing artifacts at startup.
         clean_orphans(get_paths().artifacts)
         clean_artifact_rows(get_paths().artifacts, SessionLocal)
         store = RunStore()

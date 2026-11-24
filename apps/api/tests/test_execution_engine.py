@@ -1,29 +1,20 @@
-import os
 import threading
 import time
-from collections.abc import Callable, Mapping
-from pathlib import Path
+from collections.abc import Mapping
 from typing import Any
 
-import pandas as pd
 import pytest
 
-from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.blocks import (
     ANY,
     BlockDefinition,
     BlockRegistry,
     BlockRunnerRegistry,
-    Dataset,
     Port,
-    as_dataset,
     builtin_registry,
     builtin_runner_registry,
 )
-from operad_studio.blocks.context import BlockContext
 from operad_studio.pipelines import PipelineExecutor, PipelineManager, RunStatus, WiredPipeline
-from operad_studio.pipelines.handoff import ArtifactValue, pack, unpack
-from operad_studio.runs import RunRecorder
 
 
 def _instance(block_id: str, block: str, config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -464,86 +455,6 @@ def test_broken_output_record_does_not_fail_a_successful_runner() -> None:
     assert isinstance(run.results[0].outputs["value"], Unrecordable)
 
 
-def _process_pid(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Module-level runner so a spawned process can import it."""
-    return {"value": os.getpid()}
-
-
-def _process_log(
-    *, config: Mapping[str, Any], inputs: Mapping[str, Any], log: Callable[[str], None]
-) -> Mapping[str, Any]:
-    """Module-level process runner that also emits a log line."""
-    log("from worker")
-    return {"value": 1}
-
-
-def _process_stuck(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Module-level runner that signals it started, then runs for a long time."""
-    Path(config["marker"]).write_text("started")
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        time.sleep(0.05)
-    return {"value": 1}
-
-
-def _process_dataset(
-    *, config: Mapping[str, Any], inputs: Mapping[str, Any], log: Callable[[str], None]
-) -> Mapping[str, Any]:
-    """Module-level process runner that consumes an artifact-backed dataset."""
-    frame = as_dataset(inputs["data"]).frame
-    log(f"rows={len(frame)}")
-    return {"value": len(frame)}
-
-
-def _process_definition(block_id: str) -> BlockDefinition:
-    return BlockDefinition(
-        id=block_id,
-        name=block_id.title(),
-        version="1.0.0",
-        outputs=(Port(name="value", data_type=ANY),),
-        execution="process",
-    )
-
-
-def test_thread_block_can_check_cancellation() -> None:
-    started = threading.Event()
-    cancel = threading.Event()
-    definition = BlockDefinition(
-        id="cooperative",
-        name="Cooperative",
-        version="1.0.0",
-        outputs=(Port(name="value", data_type=ANY),),
-    )
-
-    def run(
-        *,
-        config: Mapping[str, Any],
-        inputs: Mapping[str, Any],
-        should_cancel: Callable[[], bool],
-    ) -> Mapping[str, Any]:
-        started.set()
-        while not should_cancel():
-            time.sleep(0.01)
-        return {"value": 1}
-
-    def stopper() -> None:
-        assert started.wait(timeout=5)
-        cancel.set()
-
-    runners = BlockRunnerRegistry()
-    runners.register("cooperative", run)
-    pipeline = _wired(_registry(definition), [_instance("only", "cooperative")], [])
-    watcher = threading.Thread(target=stopper)
-    watcher.start()
-    try:
-        run_result = PipelineExecutor(runners).run(pipeline, should_cancel=cancel.is_set)
-    finally:
-        watcher.join(timeout=5)
-
-    assert run_result.status is RunStatus.CANCELLED
-    assert run_result.results[0].outputs == {"value": 1}
-
-
 def test_independent_branches_run_at_the_same_time() -> None:
     barrier = threading.Barrier(2)
     producer = BlockDefinition(
@@ -601,109 +512,3 @@ def test_results_follow_pipeline_order_when_blocks_finish_out_of_order() -> None
     assert finished == ["fast", "slow"]
     assert [result.block for result in run_result.results] == ["fast", "slow"]
     assert [result.outputs["value"] for result in run_result.results] == ["fast", "slow"]
-
-
-def test_process_block_runs_in_a_worker_process() -> None:
-    runners = BlockRunnerRegistry()
-    runners.register("probe", _process_pid)
-    pipeline = _wired(_registry(_process_definition("probe")), [_instance("probe", "probe")], [])
-    executor = PipelineExecutor(runners)
-    try:
-        run_result = executor.run(pipeline)
-    finally:
-        executor.close()
-
-    assert run_result.status is RunStatus.SUCCEEDED
-    assert run_result.results[0].outputs["value"] != os.getpid()
-
-
-def test_cancel_terminates_a_running_process_block(tmp_path: Path) -> None:
-    marker = tmp_path / "started"
-    runners = BlockRunnerRegistry()
-    runners.register("stuck", _process_stuck)
-    pipeline = _wired(
-        _registry(_process_definition("stuck")),
-        [_instance("stuck", "stuck", {"marker": str(marker)})],
-        [],
-    )
-    executor = PipelineExecutor(runners)
-    try:
-        run_result = executor.run(pipeline, should_cancel=lambda: marker.exists())
-    finally:
-        executor.close()
-
-    assert run_result.status is RunStatus.CANCELLED
-    assert run_result.results[0].status is RunStatus.CANCELLED
-    assert run_result.results[0].error == "cancelled"
-
-
-def test_process_block_logs_are_replayed_with_block_attribution() -> None:
-    runners = BlockRunnerRegistry()
-    runners.register("probe", _process_log)
-    pipeline = _wired(_registry(_process_definition("probe")), [_instance("probe", "probe")], [])
-    recorder = RunRecorder()
-    executor = PipelineExecutor(runners)
-    try:
-        run_result = executor.run(pipeline, recorder=recorder)
-    finally:
-        executor.close()
-
-    assert run_result.status is RunStatus.SUCCEEDED
-    assert [entry.message for entry in recorder.record.block("probe").logs] == ["from worker"]
-    assert recorder.record.block("probe").logs[0].block == "probe"
-
-
-def test_process_block_receives_large_values_by_artifact_id(tmp_path: Any) -> None:
-    producer = BlockDefinition(
-        id="producer",
-        name="Producer",
-        version="1.0.0",
-        outputs=(Port(name="data", data_type=ANY),),
-    )
-    consumer = BlockDefinition(
-        id="consumer",
-        name="Consumer",
-        version="1.0.0",
-        inputs=(Port(name="data", data_type=ANY),),
-        outputs=(Port(name="value", data_type=ANY),),
-        execution="process",
-    )
-
-    def produce(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
-        return {"data": Dataset(pd.DataFrame({"value": [1, 2, 3]}))}
-
-    runners = BlockRunnerRegistry()
-    runners.register("producer", produce)
-    runners.register("consumer", _process_dataset)
-    pipeline = _wired(
-        _registry(producer, consumer),
-        [_instance("source", "producer"), _instance("sink", "consumer")],
-        [_link(("source", "data"), ("sink", "data"))],
-    )
-    artifacts = ArtifactStore(root=tmp_path)
-    context = BlockContext(run_id="handoff-run", artifacts=artifacts)
-    recorder = RunRecorder()
-    executor = PipelineExecutor(runners)
-    try:
-        run_result = executor.run(pipeline, context=context, recorder=recorder)
-    finally:
-        executor.close()
-
-    assert run_result.status is RunStatus.SUCCEEDED
-    assert run_result.results[1].outputs["value"] == 3
-    assert [entry.message for entry in recorder.record.block("sink").logs] == ["rows=3"]
-    assert not (tmp_path / "handoff" / "handoff-run").exists()
-
-
-def test_pack_and_unpack_carry_live_values_by_artifact_id(tmp_path: Any) -> None:
-    artifacts = ArtifactStore(root=tmp_path)
-    dataset = Dataset(pd.DataFrame({"value": [1, 2]}))
-
-    carried = pack(dataset, artifacts=artifacts, block="producer", run="run-1")
-
-    assert isinstance(carried, ArtifactValue)
-    assert artifacts.get_metadata(carried.ref).kind == "handoff.dataset"
-    restored = unpack(carried, artifacts=artifacts)
-    assert isinstance(restored, Dataset)
-    pd.testing.assert_frame_equal(restored.frame, dataset.frame)
-    assert unpack(Dataset(pd.DataFrame({"value": [3]})), artifacts=None).frame.iloc[0, 0] == 3
