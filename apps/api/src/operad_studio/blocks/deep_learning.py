@@ -189,7 +189,13 @@ LOAD_CHECKPOINT = BlockDefinition.from_config_model(
     outputs=(Port(name="model", data_type=MODEL),),
 )
 
-DEEP_LEARNING_BLOCKS: tuple[BlockDefinition, ...] = (MLP_TRAIN, MLP_PREDICT)
+DEEP_LEARNING_BLOCKS: tuple[BlockDefinition, ...] = (
+    MLP_TRAIN,
+    MLP_PREDICT,
+    CNN_TRAIN,
+    TRANSFORMER_TRAIN,
+    LOAD_CHECKPOINT,
+)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -667,4 +673,7 @@ def run_mlp_predict(
 DEEP_LEARNING_RUNNERS: dict[str, BlockRunnerLike] = {
     "deep_learning.mlp_train": run_mlp_train,
     "deep_learning.mlp_predict": run_mlp_predict,
+    "deep_learning.cnn_train": run_cnn_train,
+    "deep_learning.transformer_train": run_transformer_train,
+    "deep_learning.load_checkpoint": run_load_checkpoint,
 }
