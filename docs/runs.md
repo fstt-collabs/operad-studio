@@ -1,0 +1,51 @@
+# Run supervisor
+
+`operad_studio.runs.supervisor.RunSupervisor` starts pipeline runs off the request thread. The [execution engine](execution.md) runs one wired pipeline to completion in-process; the supervisor executes each run in its own spawned process, wires its [observability events](observability.md) into the [database](database.md#run-and-artifact-schema), and owns cancellation. A user can start another run or switch projects while one is executing.
+
+## Starting a run
+
+```
+POST /api/runs
+{"pipeline_id": "<id of a stored pipeline>"}
+```
+
+The route loads the [stored definition](pipelines.md#persistence) from `app.db`, validates it with `PipelineManager` against the block registry kept on `app.state`, starts the run, and returns `202` with `{"run_id": "...", "status": "pending"}`. The run is linked to the project that owns the pipeline, so it appears in that project's [context](api.md#project-context). An unknown pipeline id returns `404`; a stored definition that fails validation returns `422`. The response does not wait for execution. Store a definition with `POST /api/projects/{project_id}/pipelines` first.
+
+## Endpoints
+
+| Route | Result |
+| --- | --- |
+| `POST /api/runs` | Start a run from a stored pipeline id; `202` with its id and initial status. |
+| `GET /api/runs` | Most recently started runs, newest first; `limit` defaults to 100 and is capped at 500. |
+| `GET /api/runs/{id}` | Full `RunRecord`: status, times, per-block records, logs, and typed events. `404` when unknown. |
+| `POST /api/runs/{id}/cancel` | Request cancellation; `202` with the current summary. `404` when unknown, `409` when the run is not active. |
+
+Routes read from the supervisor stored on `app.state`, so there is no global run registry.
+
+## Concurrency
+
+Each supervisor owns a `ThreadPoolExecutor` sized by `max_workers`, which defaults to 4 and can be set with `OPERAD_STUDIO_MAX_RUN_WORKERS`. Those threads only wait on workers and finalize rows; the heavy work and the executor's block threads live in the child process. Runs are independent: several can execute at once, and each has its own run id, recorder, PID file, and persisted rows. Within a run, the child dispatches ready blocks concurrently in a bounded thread pool (four workers by default). The SQLite engine already uses WAL mode, foreign keys, and a busy timeout, so workers can write while request threads read.
+
+## Worker process
+
+`operad_studio.runs.pipeline_process.start_pipeline(spec)` spawns a daemon process with the `spawn` start method. `PipelineProcessSpec` carries only picklable data — the run id, wired pipeline, project id, and store roots — and the child rebuilds its runner registry, `BlockContext`, and recorder from it, writing progress straight to SQLite. Runners loaded in that process must therefore be importable module-level callables; `RunSupervisor(isolate=False)` keeps the in-process path for custom runners that cannot be spawned, such as locally defined lambdas in tests.
+
+`limit_native_threads()` caps `OMP_NUM_THREADS`, `MKL_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `NUMEXPR_NUM_THREADS`, and `VECLIB_MAXIMUM_THREADS` at one before numerical libraries load, in both the parent and the child, so block parallelism does not multiply into large native thread pools.
+
+## Cancellation
+
+`RunSupervisor.cancel(run_id)` terminates the run's process, escalating to a kill if it will not stop, then removes its PID file and finalizes the run in the parent before returning. Cancellation is therefore not cooperative: it stops every block, including one stuck inside a native call. Blocks that already finished keep the events they wrote; their artifacts are discarded with the rest of the run. `RunStore.finalize_cancelled()` marks the run `cancelled`, gives running blocks that status, and skips pending blocks with the reason `cancelled`. A cancel request for a run that is unknown or already finished returns false, which the route turns into `404` or `409`. A run stopped before any block finishes still has its pending blocks skipped by the finalizer, and its id is never reused.
+
+The child cannot clean up after being killed, so the supervisor removes that run's artifacts with `operad_studio.artifacts.cleanup.discard_run_artifacts()`: its metadata rows and the matching object and metadata files are deleted. Artifacts are run-scoped intermediates and an aborted run is never resumed, so even a fully written artifact is discarded. Exported copies under `<home>/outputs` or in a project are user files and are deliberately left alone; object files without metadata have no run id and are swept at the next startup. Only the aborted run's ids are touched, so other runs can keep writing.
+
+On shutdown the supervisor cancels and finalizes all active runs. With `isolate=False`, cancellation falls back to a `threading.Event` that the executor checks at block boundaries: a runner already executing is allowed to finish, and remaining blocks are skipped with the reason `cancelled`.
+
+## Persistence and crash recovery
+
+`RunStore` writes each event in its own short transaction together with the latest run and block snapshots, so `GET /api/runs/{id}` shows progress while a run is in flight. On application startup the lifespan stops orphaned workers first: `operad_studio.runs.pids.reap_orphans()` reads the small PID files written under `<home>/data/run-pids`, checks the recorded process start tick on Linux to avoid recycled ids, sends `SIGTERM` to stale workers, and removes the files. It then sweeps artifact leftovers with `clean_orphans()` and `clean_artifact_rows()` and calls `store.recover_interrupted()`: runs left `pending` or `running` by an earlier process are marked `failed` with an "interrupted" log event, their running blocks are failed, and their pending blocks are skipped.
+
+The worker pool is in-memory only. There is no queue, scheduling, worker identity, or heartbeat: after a crash the unfinished runs are reconciled from the database, not resumed.
+
+## Out of scope
+
+No frontend surfaces runs yet. Artifacts appear in a block's recorded outputs through their reference, and their metadata rows are linked to the run by the [artifact store](artifacts.md#emitting-an-artifact). Authentication, per-project isolation, durable result values across restarts, and resuming interrupted runs are not supported.
