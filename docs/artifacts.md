@@ -43,7 +43,9 @@ Pickled estimators are trusted local data: the checksum below detects corruption
 
 `ArtifactStore.write(data, *, kind, block, run)` returns an `ArtifactRef` with just an `id`. `get_metadata(ref)` returns an `ArtifactMetadata` with that `id`, the `kind`, the byte `size`, a SHA-256 `checksum`, and the producing `block` and `run`.
 
-`read(ref)` returns the original bytes and checks their checksum first, so a modified file is detected. Both methods accept an `ArtifactRef` or a raw id string. A runner can call the same method through `context.read_artifact(ref)`, which is how `export.file` gets the bytes it writes. A missing artifact raises `ArtifactNotFoundError`; tampered bytes or invalid metadata raise `ArtifactIntegrityError`.
+`read(ref)` returns the original bytes and checks their checksum first, so a modified file is detected. Both methods accept an `ArtifactRef` or a raw id string. A runner can call the same method through `context.read_artifact(ref)` (and inspect metadata via `context.get_artifact_metadata(ref)`), which is how `export.file` gets the bytes it writes. A missing artifact raises `ArtifactNotFoundError`; tampered bytes or invalid metadata raise `ArtifactIntegrityError`.
+
+To reuse a persisted model or fitted transformer from an earlier run without retraining, `artifact.load` resolves an `artifact_id` (with optional `expected_kind` verification) into an `ArtifactRef` output, and `model.load` takes an `artifact` input port and deserializes it back into a `Model` value. Persisted models are pickled estimators and thus treated as trusted local data: only load artifacts produced by your own studio.
 
 ```python
 ref = emit(b"trained model", kind="model")
