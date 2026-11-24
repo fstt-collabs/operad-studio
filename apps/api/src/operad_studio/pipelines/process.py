@@ -16,6 +16,7 @@ import os
 from collections.abc import Callable, Mapping
 from typing import Any, cast
 
+from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.blocks.context import BlockProcessSpec
 from operad_studio.blocks.contracts import BlockRunnerLike
 from operad_studio.pipelines.handoff import unpack
@@ -52,8 +53,12 @@ def run_block_in_process(
     """Call one runner in a worker and return its outputs and collected logs."""
     messages: list[str] = []
     context = spec.restore() if spec is not None else None
-    artifacts = context.artifacts if context is not None else None
-    restored_inputs = {name: unpack(value, artifacts=artifacts) for name, value in inputs.items()}
+    handoff = (
+        ArtifactStore(root=spec.handoff_root)
+        if spec is not None and spec.handoff_root is not None
+        else None
+    )
+    restored_inputs = {name: unpack(value, artifacts=handoff) for name, value in inputs.items()}
     kwargs: dict[str, Any] = {"config": config, "inputs": restored_inputs}
     if wants_log:
         kwargs["log"] = messages.append

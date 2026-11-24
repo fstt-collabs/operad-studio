@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from collections.abc import Callable, Mapping
 from concurrent.futures import (
     FIRST_COMPLETED,
@@ -10,11 +11,14 @@ from concurrent.futures import (
     ThreadPoolExecutor,
     wait,
 )
+from dataclasses import replace
 from multiprocessing import get_context
+from pathlib import Path
 from typing import Any, cast
 
 from pydantic import BaseModel
 
+from operad_studio.artifacts.cleanup import STAGING_DIR
 from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.registry import BlockRunnerRegistry
@@ -114,6 +118,7 @@ class PipelineExecutor:
 
         outputs_by_block: dict[str, dict[str, Any]] = {}
         results: dict[str, BlockResult] = {}
+        handoff_dirs: list[Path] = []
         cancelled = False
         status = RunStatus.SUCCEEDED
 
@@ -168,11 +173,19 @@ class PipelineExecutor:
                 block_context = base_context.for_block(block_id)
 
                 if step.definition.execution == "process":
-                    spec = block_context.for_process()
-                    # Handoff copies are transport, not user outputs. Keep their
-                    # bytes on disk but out of the artifact metadata table.
+                    # Handoff copies are transport, not user outputs. Stage them
+                    # under the run id so the run can drop them in one step, and
+                    # keep them out of the artifact metadata table entirely.
                     artifacts = block_context.artifacts
-                    handoff = ArtifactStore(root=artifacts.root) if artifacts is not None else None
+                    handoff_root = (
+                        artifacts.root / STAGING_DIR / block_context.run_id
+                        if artifacts is not None
+                        else None
+                    )
+                    if handoff_root is not None:
+                        handoff_dirs.append(handoff_root)
+                    handoff = ArtifactStore(root=handoff_root) if handoff_root is not None else None
+                    spec = replace(block_context.for_process(), handoff_root=handoff_root)
                     packed_inputs = {
                         name: pack(
                             value,
@@ -297,6 +310,8 @@ class PipelineExecutor:
                 status = RunStatus.CANCELLED
         finally:
             recorder.finish_run(status)
+            for directory in handoff_dirs:
+                shutil.rmtree(directory, ignore_errors=True)
 
         return PipelineRunResult(
             name=pipeline.name,

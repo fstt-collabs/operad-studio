@@ -21,6 +21,7 @@ from operad_studio.blocks import (
 )
 from operad_studio.blocks.context import BlockContext
 from operad_studio.pipelines import PipelineExecutor, PipelineManager, RunStatus, WiredPipeline
+from operad_studio.pipelines.handoff import ArtifactValue, pack, unpack
 from operad_studio.runs import RunRecorder
 
 
@@ -622,5 +623,18 @@ def test_process_block_receives_large_values_by_artifact_id(tmp_path: Any) -> No
     assert run_result.status is RunStatus.SUCCEEDED
     assert run_result.results[1].outputs["value"] == 3
     assert [entry.message for entry in recorder.record.block("sink").logs] == ["rows=3"]
-    metadata = list((tmp_path / "metadata").glob("*.json"))
-    assert any("handoff.dataset" in path.read_text() for path in metadata)
+    assert not (tmp_path / "handoff" / "handoff-run").exists()
+
+
+def test_pack_and_unpack_carry_live_values_by_artifact_id(tmp_path: Any) -> None:
+    artifacts = ArtifactStore(root=tmp_path)
+    dataset = Dataset(pd.DataFrame({"value": [1, 2]}))
+
+    carried = pack(dataset, artifacts=artifacts, block="producer", run="run-1")
+
+    assert isinstance(carried, ArtifactValue)
+    assert artifacts.get_metadata(carried.ref).kind == "handoff.dataset"
+    restored = unpack(carried, artifacts=artifacts)
+    assert isinstance(restored, Dataset)
+    pd.testing.assert_frame_equal(restored.frame, dataset.frame)
+    assert unpack(Dataset(pd.DataFrame({"value": [3]})), artifacts=None).frame.iloc[0, 0] == 3
