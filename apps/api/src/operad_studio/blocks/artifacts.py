@@ -97,9 +97,8 @@ def run_model_load(
     estimator = pickle.loads(data)
     # Validate that deserialized estimator has expected predictive or transformation interface
     if not (hasattr(estimator, "predict") or hasattr(estimator, "transform")):
-        raise TypeError(
-            f"deserialized object of type {type(estimator).__name__!r} is not an estimator or transformer"
-        )
+        kind_name = type(estimator).__name__
+        raise TypeError(f"deserialized object {kind_name!r} is not an estimator or transformer")
     log(f"loaded {type(estimator).__name__} from artifact {ref.id}")
     return {"model": Model(estimator, artifact=ref)}
 
