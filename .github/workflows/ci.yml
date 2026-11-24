@@ -108,6 +108,61 @@ jobs:
           }
           $LASTEXITCODE = 0
 
+  windows-uninstall:
+    name: Windows release uninstall
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+
+      - name: Verify release uninstall in Windows PowerShell
+        shell: powershell
+        run: |
+          $wheelDir = Join-Path $env:RUNNER_TEMP 'operad-wheel'
+          uv build --project apps/api --wheel --out-dir $wheelDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $wheel = (Get-ChildItem -LiteralPath $wheelDir -Filter 'operad_studio-*.whl').FullName
+          $appHome = Join-Path $env:RUNNER_TEMP 'Operad Studio uninstall'
+          $launcher = Join-Path $appHome 'bin\operad.cmd'
+          $marker = Join-Path $appHome '.operad-studio-install'
+          $database = Join-Path $appHome 'data\app.db'
+
+          foreach ($purgeData in @($false, $true)) {
+            & .\scripts\install.ps1 -Release -Wheel $wheel -AppHome $appHome -NoPath
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (-not (Test-Path -LiteralPath $database)) { throw 'installation did not create the database' }
+            $parts = @($appHome, 'cache', ('a' * 120), ('b' * 120))
+            $longCache = '\\?\' + ($parts -join '\')
+            $null = [IO.Directory]::CreateDirectory($longCache)
+            [IO.File]::WriteAllText("$longCache\entry.txt", 'cached')
+            $flags = @('--yes')
+            if ($purgeData) {
+              $flags += '--data'
+            } else {
+              $python = Join-Path $appHome 'app\venv\Scripts\python.exe'
+              $lock = [IO.File]::Open($python, 'Open', 'Read', 'None')
+              try {
+                & $launcher uninstall @flags
+                if ($LASTEXITCODE -eq 0) { throw 'uninstall reported success while Python was locked' }
+                if (-not (Test-Path -LiteralPath $launcher) -or -not (Test-Path -LiteralPath $marker)) {
+                  throw 'incomplete uninstall lost the launcher or install marker'
+                }
+              } finally {
+                $lock.Dispose()
+              }
+            }
+            & $launcher uninstall @flags
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            foreach ($name in @('app', 'tools', 'cache', 'bin', '.operad-studio-install')) {
+              if (Test-Path -LiteralPath (Join-Path $appHome $name)) { throw "uninstall left $name" }
+            }
+            if ($purgeData -and (Test-Path -LiteralPath $appHome)) { throw 'full uninstall left the app home' }
+            if (-not $purgeData -and -not (Test-Path -LiteralPath $database)) { throw 'uninstall removed data' }
+          }
+
   docker:
     name: Docker dev image
     runs-on: ubuntu-24.04

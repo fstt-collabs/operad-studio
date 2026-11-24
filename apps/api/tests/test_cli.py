@@ -85,3 +85,17 @@ def test_uninstall_can_remove_data(tmp_path) -> None:
 
     assert _uninstall(tmp_path, home, data=True) == 0
     assert not (home / "data").exists()
+
+
+def test_incomplete_uninstall_keeps_launcher_and_marker(tmp_path, capsys) -> None:
+    home, launcher = _fake_install(tmp_path)
+
+    with mock.patch.object(cli_main.shutil, "rmtree", side_effect=PermissionError("locked file")):
+        assert _uninstall(tmp_path, home) == 1
+
+    output = capsys.readouterr()
+    assert "locked file" in output.err
+    assert "Operad Studio uninstalled." not in output.out
+    assert launcher.is_file()
+    assert (home / ".operad-studio-install").is_file()
+    assert _uninstall(tmp_path, home) == 0
