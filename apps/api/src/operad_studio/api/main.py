@@ -35,8 +35,9 @@ def create_app() -> FastAPI:
         registry = builtin_registry()
         data_files = DataFileStore()
         artifacts = ArtifactStore(session_factory=SessionLocal)
+        executor = PipelineExecutor(builtin_runner_registry())
         supervisor = RunSupervisor(
-            executor=PipelineExecutor(builtin_runner_registry()),
+            executor=executor,
             store=store,
             context=BlockContext(
                 run_id="", block_id="", data_files=data_files, artifacts=artifacts
@@ -53,6 +54,7 @@ def create_app() -> FastAPI:
             yield
         finally:
             supervisor.shutdown()
+            executor.close()
 
     app = FastAPI(
         title="Operad Studio API",

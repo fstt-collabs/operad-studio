@@ -1,4 +1,7 @@
-from collections.abc import Mapping
+import os
+import threading
+import time
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import pytest
@@ -13,6 +16,7 @@ from operad_studio.blocks import (
     builtin_runner_registry,
 )
 from operad_studio.pipelines import PipelineExecutor, PipelineManager, RunStatus, WiredPipeline
+from operad_studio.runs import RunRecorder
 
 
 def _instance(block_id: str, block: str, config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -451,3 +455,115 @@ def test_broken_output_record_does_not_fail_a_successful_runner() -> None:
 
     assert run.status is RunStatus.SUCCEEDED
     assert isinstance(run.results[0].outputs["value"], Unrecordable)
+
+
+def _process_pid(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Module-level runner so a spawned process can import it."""
+    return {"value": os.getpid()}
+
+
+def _process_log(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any], log: Callable[[str], None]
+) -> Mapping[str, Any]:
+    """Module-level process runner that also emits a log line."""
+    log("from worker")
+    return {"value": 1}
+
+
+def _process_definition(block_id: str) -> BlockDefinition:
+    return BlockDefinition(
+        id=block_id,
+        name=block_id.title(),
+        version="1.0.0",
+        outputs=(Port(name="value", data_type=ANY),),
+        execution="process",
+    )
+
+
+def test_independent_branches_run_at_the_same_time() -> None:
+    barrier = threading.Barrier(2)
+    producer = BlockDefinition(
+        id="producer",
+        name="Producer",
+        version="1.0.0",
+        outputs=(Port(name="value", data_type=ANY),),
+    )
+
+    def run(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        barrier.wait(timeout=3)
+        return {"value": config["value"]}
+
+    runners = BlockRunnerRegistry()
+    runners.register("producer", run)
+    pipeline = _wired(
+        _registry(producer),
+        [_instance("a", "producer", {"value": 1}), _instance("b", "producer", {"value": 2})],
+        [],
+    )
+
+    run_result = PipelineExecutor(runners).run(pipeline)
+
+    assert run_result.status is RunStatus.SUCCEEDED
+    assert [result.outputs["value"] for result in run_result.results] == [1, 2]
+
+
+def test_results_follow_pipeline_order_when_blocks_finish_out_of_order() -> None:
+    finished: list[str] = []
+    fast = BlockDefinition(
+        id="fast", name="Fast", version="1.0.0", outputs=(Port(name="value", data_type=ANY),)
+    )
+    slow = BlockDefinition(
+        id="slow", name="Slow", version="1.0.0", outputs=(Port(name="value", data_type=ANY),)
+    )
+
+    def run_fast(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        finished.append("fast")
+        return {"value": "fast"}
+
+    def run_slow(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        time.sleep(0.1)
+        finished.append("slow")
+        return {"value": "slow"}
+
+    runners = BlockRunnerRegistry()
+    runners.register("fast", run_fast)
+    runners.register("slow", run_slow)
+    pipeline = _wired(
+        _registry(fast, slow), [_instance("fast", "fast"), _instance("slow", "slow")], []
+    )
+
+    run_result = PipelineExecutor(runners).run(pipeline)
+
+    assert finished == ["fast", "slow"]
+    assert [result.block for result in run_result.results] == ["fast", "slow"]
+    assert [result.outputs["value"] for result in run_result.results] == ["fast", "slow"]
+
+
+def test_process_block_runs_in_a_worker_process() -> None:
+    runners = BlockRunnerRegistry()
+    runners.register("probe", _process_pid)
+    pipeline = _wired(_registry(_process_definition("probe")), [_instance("probe", "probe")], [])
+    executor = PipelineExecutor(runners)
+    try:
+        run_result = executor.run(pipeline)
+    finally:
+        executor.close()
+
+    assert run_result.status is RunStatus.SUCCEEDED
+    assert run_result.results[0].outputs["value"] != os.getpid()
+
+
+def test_process_block_logs_are_replayed_with_block_attribution() -> None:
+    runners = BlockRunnerRegistry()
+    runners.register("probe", _process_log)
+    pipeline = _wired(_registry(_process_definition("probe")), [_instance("probe", "probe")], [])
+    recorder = RunRecorder()
+    executor = PipelineExecutor(runners)
+    try:
+        run_result = executor.run(pipeline, recorder=recorder)
+    finally:
+        executor.close()
+
+    assert run_result.status is RunStatus.SUCCEEDED
+    assert [entry.message for entry in recorder.record.block("probe").logs] == ["from worker"]
+    assert recorder.record.block("probe").logs[0].block == "probe"

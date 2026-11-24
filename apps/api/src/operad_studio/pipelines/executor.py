@@ -1,8 +1,16 @@
-"""Synchronous, in-process execution of a wired pipeline."""
+"""Parallel, in-process execution of a validated pipeline DAG."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from concurrent.futures import (
+    FIRST_COMPLETED,
+    Future,
+    ProcessPoolExecutor,
+    ThreadPoolExecutor,
+    wait,
+)
+from multiprocessing import get_context
 from typing import Any, cast
 
 from pydantic import BaseModel
@@ -16,20 +24,55 @@ from operad_studio.pipelines.models import (
     WiredBlock,
     WiredPipeline,
 )
+from operad_studio.pipelines.process import limit_native_threads, run_block_in_process
 from operad_studio.runs.recorder import RunRecorder
 
 
 class PipelineExecutor:
-    """Run validated pipelines with the runners registered for their blocks.
+    """Run a wired pipeline, executing independent blocks concurrently.
 
-    The executor resolves each input from the upstream block's outputs, calls
-    the block's runner, and collects the outputs for downstream blocks. It is
-    deliberately synchronous and keeps all state local to one ``run`` call;
-    there are no queues, workers, or scheduling here.
+    The executor resolves each input from the upstream block's outputs and calls
+    the block's runner, collecting outputs for downstream blocks. Dependencies
+    come from the wired inputs, so every block with no unfinished predecessors
+    can run at once. Ordinary runners run in a bounded thread pool; blocks whose
+    definition declares ``execution="process"`` run in a worker process instead
+    so CPU-bound work cannot monopolise the API process.
+
+    State stays local to one ``run`` call; registries and executors hold no
+    global state. A runner failure is captured in that block's result and all
+    of its transitive dependents are skipped. Independent branches keep going.
     """
 
-    def __init__(self, runners: BlockRunnerRegistry) -> None:
+    def __init__(
+        self,
+        runners: BlockRunnerRegistry,
+        *,
+        max_block_workers: int = 4,
+        max_process_workers: int = 2,
+    ) -> None:
         self._runners = runners
+        self._max_process_workers = max_process_workers
+        self._threads = ThreadPoolExecutor(
+            max_workers=max_block_workers, thread_name_prefix="block-worker"
+        )
+        self._processes: ProcessPoolExecutor | None = None
+
+    def close(self) -> None:
+        """Stop accepting new block work and release the worker pools."""
+        self._threads.shutdown(wait=False)
+        if self._processes is not None:
+            self._processes.shutdown(wait=False, cancel_futures=True)
+
+    def _process_pool(self) -> ProcessPoolExecutor:
+        """Create the process pool on first use, with native thread caps set."""
+        if self._processes is None:
+            limit_native_threads()
+            self._processes = ProcessPoolExecutor(
+                max_workers=self._max_process_workers,
+                mp_context=get_context("spawn"),
+                initializer=limit_native_threads,
+            )
+        return self._processes
 
     def run(
         self,
@@ -41,111 +84,210 @@ class PipelineExecutor:
     ) -> PipelineRunResult:
         """Execute ``pipeline`` and report one result per wired block.
 
-        A runner failure is captured in that block's result instead of
-        aborting the whole call. Blocks that depend on a failed or skipped
-        block are skipped too, with the reason naming the first bad upstream
-        block; independent branches keep running. The run is ``FAILED`` if any
-        block failed, or ``CANCELLED`` if cancellation was requested.
+        Results follow ``pipeline.steps`` order even though blocks may finish in
+        any order. ``should_cancel`` is checked before dispatching each block
+        and once after the last one finishes; when it returns true, no new
+        blocks start and the remaining ones are skipped with ``"cancelled"``.
+        A block already running is allowed to finish, since runners cannot be
+        interrupted safely in-process.
 
         Pass a :class:`~operad_studio.runs.RunRecorder` to observe progress and
-        keep the run record; otherwise an ephemeral recorder is used.
-        ``should_cancel`` is checked between blocks: when it returns true, the
-        run ends as ``CANCELLED`` and the remaining blocks are skipped with a
-        ``"cancelled"`` reason. A block that is already running is allowed to
-        finish, since runners cannot be interrupted safely in-process.
-
-        Pass a :class:`~operad_studio.blocks.context.BlockContext` to give real
-        runners access to stored files and artifacts. Without one, an ephemeral
-        context is created from the recorder's run id; that is enough for
-        runners that only use config and inputs.
+        keep the run record; otherwise an ephemeral recorder is used. Pass a
+        :class:`~operad_studio.blocks.context.BlockContext` to give real runners
+        access to stored files and artifacts.
         """
         recorder = recorder if recorder is not None else RunRecorder()
         recorder.start_run(pipeline.name, (step.id for step in pipeline.steps))
         base_context = context if context is not None else BlockContext(run_id=recorder.run_id)
 
+        steps = pipeline.steps
+        by_id = {step.id: step for step in steps}
+        successors: dict[str, list[str]] = {step.id: [] for step in steps}
+        indegree: dict[str, int] = {step.id: 0 for step in steps}
+        for step in steps:
+            for binding in step.inputs.values():
+                if binding.block in by_id:
+                    successors[binding.block].append(step.id)
+                    indegree[step.id] += 1
+
         outputs_by_block: dict[str, dict[str, Any]] = {}
-        results: list[BlockResult] = []
-        failed: set[str] = set()
-        skipped: set[str] = set()
-        failure_roots: dict[str, str] = {}
+        results: dict[str, BlockResult] = {}
         cancelled = False
         status = RunStatus.SUCCEEDED
 
-        try:
-            for step in pipeline.steps:
-                if not cancelled and should_cancel is not None and should_cancel():
-                    cancelled = True
-                    if status is RunStatus.SUCCEEDED:
-                        status = RunStatus.CANCELLED
+        ready = [step.id for step in steps if indegree[step.id] == 0]
+        in_flight: dict[Future[Any], str] = {}
+        in_flight_ids: set[str] = set()
+        # Blocks downstream of a failure are marked but only skipped when their
+        # own turn comes, so a cancellation arriving in between wins, as it did
+        # in the sequential executor.
+        pending: dict[str, str] = {}
 
-                root: str | None = None
-                if cancelled:
-                    reason = "cancelled"
-                else:
-                    blockers = [
-                        binding.block
-                        for binding in step.inputs.values()
-                        if binding.block in failed or binding.block in skipped
-                    ]
-                    if blockers:
-                        root = failure_roots.get(blockers[0], blockers[0])
-                        reason = f"skipped after failure in {root!r}"
-                    else:
-                        reason = ""
+        def release_successors(block_id: str) -> None:
+            """Treat a finished block as done for its dependents' readiness."""
+            for successor in successors[block_id]:
+                indegree[successor] -= 1
+                if (
+                    indegree[successor] == 0
+                    and successor not in results
+                    and successor not in in_flight_ids
+                ):
+                    ready.append(successor)
 
-                if reason:
-                    skipped.add(step.id)
-                    if root is not None:
-                        failure_roots[step.id] = root
-                    recorder.finish_block(step.id, status=RunStatus.SKIPPED, error=reason)
-                    results.append(
-                        BlockResult(block=step.id, status=RunStatus.SKIPPED, error=reason)
+        def mark_pending(block_id: str, reason: str) -> None:
+            """Remember that a block and its dependents cannot run."""
+            if block_id in results or block_id in pending or block_id in in_flight_ids:
+                return
+            pending[block_id] = reason
+            for successor in successors[block_id]:
+                mark_pending(successor, reason)
+
+        def skip(block_id: str, reason: str) -> None:
+            """Skip one block when its turn comes."""
+            if block_id in results or block_id in in_flight_ids:
+                return
+            pending.pop(block_id, None)
+            results[block_id] = BlockResult(block=block_id, status=RunStatus.SKIPPED, error=reason)
+            recorder.finish_block(block_id, status=RunStatus.SKIPPED, error=reason)
+            release_successors(block_id)
+
+        def submit(block_id: str) -> None:
+            """Start one block and track its future."""
+            nonlocal status
+            try:
+                step = by_id[block_id]
+                inputs = {
+                    name: outputs_by_block[binding.block][binding.port]
+                    for name, binding in step.inputs.items()
+                }
+                runner = self._runners.get(step.definition.id)
+                wants_log = self._runners.accepts_log(step.definition.id)
+                wants_context = self._runners.accepts_context(step.definition.id)
+                block_context = base_context.for_block(block_id)
+
+                if step.definition.execution == "process":
+                    spec = block_context.for_process() if wants_context else None
+                    produced = self._process_pool().submit(
+                        run_block_in_process,
+                        runner,
+                        config=step.config,
+                        inputs=inputs,
+                        spec=spec,
+                        wants_log=wants_log,
+                        wants_context=wants_context,
                     )
-                    continue
 
-                recorder.start_block(step.id)
-                try:
-                    inputs = {
-                        name: outputs_by_block[binding.block][binding.port]
-                        for name, binding in step.inputs.items()
-                    }
-                    runner = self._runners.get(step.definition.id)
+                    def invoke() -> Mapping[str, Any]:
+                        result = produced.result()
+                        for message in result["logs"]:
+                            recorder.log(message, block=block_id)
+                        return result["outputs"]
+
+                else:
                     arguments: dict[str, Any] = {"config": step.config, "inputs": inputs}
-                    if self._runners.accepts_log(step.definition.id):
-                        arguments["log"] = recorder.logger(block=step.id)
-                    if self._runners.accepts_context(step.definition.id):
-                        arguments["context"] = base_context.for_block(step.id)
+                    if wants_log:
+                        arguments["log"] = recorder.logger(block=block_id)
+                    if wants_context:
+                        arguments["context"] = block_context
                     call = cast(Callable[..., Mapping[str, Any]], runner)
-                    produced = call(**arguments)
-                    outputs = _collect_outputs(step, produced)
-                    recorded = _json_safe(outputs)
-                except Exception as error:  # a runner failure is data, not a control-flow error
-                    failed.add(step.id)
-                    failure_roots[step.id] = step.id
-                    status = RunStatus.FAILED
-                    message = _describe(error)
-                    recorder.finish_block(step.id, status=RunStatus.FAILED, error=message)
-                    results.append(
-                        BlockResult(block=step.id, status=RunStatus.FAILED, error=message)
-                    )
+
+                    def invoke() -> Mapping[str, Any]:
+                        return call(**arguments)
+
+                recorder.start_block(block_id)
+                task = self._threads.submit(invoke)
+            except Exception as error:  # setup or submission is a block failure
+                message = _describe(error)
+                status = RunStatus.FAILED
+                results[block_id] = BlockResult(
+                    block=block_id, status=RunStatus.FAILED, error=message
+                )
+                recorder.finish_block(block_id, status=RunStatus.FAILED, error=message)
+                for successor in successors[block_id]:
+                    mark_pending(successor, f"skipped after failure in {block_id!r}")
+                release_successors(block_id)
+                return
+            in_flight[task] = block_id
+            in_flight_ids.add(block_id)
+
+        def cancel_requested() -> bool:
+            nonlocal cancelled, status
+            if should_cancel is not None and should_cancel():
+                cancelled = True
+                if status is RunStatus.SUCCEEDED:
+                    status = RunStatus.CANCELLED
+            return cancelled
+
+        def complete(block_id: str, task: Future[Any]) -> None:
+            nonlocal status
+            step = by_id[block_id]
+            try:
+                produced = task.result()
+                outputs = _collect_outputs(step, produced)
+                recorded = _json_safe(outputs)
+            except Exception as error:  # a runner failure is data, not control flow
+                status = RunStatus.FAILED
+                message = _describe(error)
+                results[block_id] = BlockResult(
+                    block=block_id, status=RunStatus.FAILED, error=message
+                )
+                recorder.finish_block(block_id, status=RunStatus.FAILED, error=message)
+                for successor in successors[block_id]:
+                    mark_pending(successor, f"skipped after failure in {block_id!r}")
+                release_successors(block_id)
+            else:
+                recorder.finish_block(block_id, status=RunStatus.SUCCEEDED, outputs=recorded)
+                outputs_by_block[block_id] = outputs
+                results[block_id] = BlockResult(
+                    block=block_id, status=RunStatus.SUCCEEDED, outputs=outputs
+                )
+                release_successors(block_id)
+
+        try:
+            while ready or in_flight:
+                if cancel_requested():
+                    for step in steps:
+                        skip(step.id, "cancelled")
+                    pending.clear()
+                    ready.clear()
                 else:
-                    recorder.finish_block(step.id, status=RunStatus.SUCCEEDED, outputs=recorded)
-                    outputs_by_block[step.id] = outputs
-                    results.append(
-                        BlockResult(
-                            block=step.id,
-                            status=RunStatus.SUCCEEDED,
-                            outputs=outputs,
-                        )
-                    )
+                    while ready:
+                        if cancel_requested():
+                            break
+                        block_id = ready.pop(0)
+                        if block_id in pending:
+                            skip(block_id, pending.pop(block_id))
+                            continue
+                        if block_id in results or block_id in in_flight_ids:
+                            continue
+                        submit(block_id)
+                    if cancelled:
+                        for step in steps:
+                            skip(step.id, "cancelled")
+                        pending.clear()
+                        ready.clear()
+
+                if not in_flight:
+                    break
+
+                done, _ = wait(in_flight, return_when=FIRST_COMPLETED)
+                for task in done:
+                    block_id = in_flight.pop(task)
+                    in_flight_ids.discard(block_id)
+                    complete(block_id, task)
+
             # A cancellation that arrived while the last block was running has
-            # no next block boundary to be seen at, so check once more here.
+            # no next dispatch boundary, so check once more here.
             if status is RunStatus.SUCCEEDED and should_cancel is not None and should_cancel():
                 status = RunStatus.CANCELLED
         finally:
             recorder.finish_run(status)
 
-        return PipelineRunResult(name=pipeline.name, status=status, results=tuple(results))
+        return PipelineRunResult(
+            name=pipeline.name,
+            status=status,
+            results=tuple(results[step.id] for step in steps),
+        )
 
 
 def _collect_outputs(step: WiredBlock, produced: Mapping[str, Any]) -> dict[str, Any]:

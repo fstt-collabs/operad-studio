@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import uuid
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
@@ -49,6 +50,7 @@ class RunRecorder:
         self._run_id = run_id if run_id is not None else new_run_id()
         self._observers = list(observers)
         self._record = RunRecord(id=self._run_id)
+        self._lock = threading.Lock()
 
     @property
     def run_id(self) -> str:
@@ -147,7 +149,13 @@ class RunRecorder:
         return tuple(changed if record.block == block else record for record in self._record.blocks)
 
     def _publish(self, event: RunEvent, **updates: Any) -> None:
-        """Apply a snapshot update, then notify observers in subscription order."""
-        self._record = self._record.model_copy(update=updates)
-        for observer in self._observers:
-            observer(event)
+        """Apply a snapshot update, then notify observers in subscription order.
+
+        Parallel blocks emit events from several threads. The lock keeps each
+        snapshot update and its observer notifications atomic, so observers
+        always see a record consistent with the event they were given.
+        """
+        with self._lock:
+            self._record = self._record.model_copy(update=updates)
+            for observer in self._observers:
+                observer(event)

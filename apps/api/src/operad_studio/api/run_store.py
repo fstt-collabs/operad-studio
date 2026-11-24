@@ -10,6 +10,7 @@ session from the shared engine.
 
 from __future__ import annotations
 
+import threading
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
@@ -96,6 +97,7 @@ class RunStore:
 
     def __init__(self, session_factory: Callable[[], Session] = SessionLocal) -> None:
         self._sessions = session_factory
+        self._write_lock = threading.Lock()
 
     def create_run(
         self,
@@ -135,8 +137,13 @@ class RunStore:
         return persist
 
     def persist(self, event: RunEvent, record: RunRecord) -> None:
-        """Write one event and update the run and blocks from ``record``."""
-        with self._sessions() as session:
+        """Write one event and update the run and blocks from ``record``.
+
+        Parallel blocks can emit through several recorders at once. Serializing
+        the writes in this process keeps SQLite from seeing competing writers
+        and keeps each event paired with the snapshot it observed.
+        """
+        with self._write_lock, self._sessions() as session:
             run = session.get(PipelineRun, event.run_id)
             if run is None:
                 return
