@@ -118,6 +118,10 @@ class PipelineProcessCall:
                 self._result = self.queue.get(timeout=0.1)
                 break
             except Empty:
+                # cancel() may have stopped the process just now. Treat that
+                # as a cancellation, not a crash the watcher must finalize.
+                if self._cancelled:
+                    break
                 if not self.process.is_alive():
                     raise RuntimeError(
                         f"pipeline process for {self.run_id!r} exited with {self.process.exitcode}"

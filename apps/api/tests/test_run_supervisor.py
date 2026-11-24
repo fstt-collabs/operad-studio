@@ -1,8 +1,9 @@
 import os
 import time
 from collections.abc import Callable, Iterator, Mapping
+from concurrent.futures import Future
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from sqlalchemy import delete
@@ -27,7 +28,8 @@ from operad_studio.migrations.runner import migrate
 from operad_studio.paths import get_paths
 from operad_studio.pipelines import PipelineExecutor, PipelineManager, RunStatus, WiredPipeline
 from operad_studio.runs.models import RunRecord
-from operad_studio.runs.supervisor import RunSupervisor
+from operad_studio.runs.pipeline_process import PipelineProcessCall
+from operad_studio.runs.supervisor import RunSupervisor, _ActiveRun
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -409,3 +411,28 @@ def test_cancel_rejects_unknown_runs() -> None:
         assert supervisor.cancel("never-started") is False
     finally:
         supervisor.shutdown(wait=True)
+
+
+def test_cancel_only_discards_artifacts_when_it_finalizes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _WorkerAlreadyFinished:
+        def get(self, run_id: str) -> RunRecord:
+            return RunRecord(id=run_id, status=RunStatus.RUNNING)
+
+        def finalize_cancelled(self, run_id: str) -> bool:
+            return False
+
+    class _Call:
+        def cancel(self) -> None:
+            return None
+
+    supervisor = _supervisor()
+    monkeypatch.setattr(supervisor, "_store", _WorkerAlreadyFinished())
+    discarded: list[str] = []
+    monkeypatch.setattr(supervisor, "_discard_artifacts", discarded.append)
+    active = _ActiveRun(future=Future[None](), call=cast(PipelineProcessCall, _Call()))
+    supervisor._active["won-by-worker"] = active
+
+    assert supervisor.cancel("won-by-worker") is True
+    assert discarded == []
