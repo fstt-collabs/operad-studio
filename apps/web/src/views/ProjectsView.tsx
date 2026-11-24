@@ -63,8 +63,8 @@ export function ProjectsView() {
           </div>
           <h2>No projects yet</h2>
           <p className="muted">
-            Get started by creating your first project. Project creation and management will be
-            available in issue #57.
+            Get started by creating your first project. Project creation will be available in an
+            upcoming update.
           </p>
         </div>
       )}
