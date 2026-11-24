@@ -89,6 +89,7 @@ export type DataTypeKind =
   | 'dataset'
   | 'model'
   | 'artifact'
+  | 'metrics'
 
 export type DataType = {
   kind: DataTypeKind
