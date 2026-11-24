@@ -89,6 +89,8 @@ class BlockProcessSpec:
     project_id: str | None = None
     data_root: Path | None = None
     artifact_root: Path | None = None
+    handoff_root: Path | None = None
+    """Run-scoped staging root for values passed into a process block."""
 
     def restore(self) -> BlockContext:
         """Rebuild a usable context in the worker process."""
