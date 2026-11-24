@@ -1,8 +1,9 @@
 """Data visualization blocks backed by matplotlib.
 
 Each block accepts a :class:`~operad_studio.blocks.values.Dataset`, renders a
-chart, and emits the PNG bytes as a plot artifact (:class:`~operad_studio.artifacts.models.ArtifactRef`
-with ``kind="plot"``) via the block context. All six blocks follow the same pattern:
+chart, and emits the PNG bytes as a plot artifact
+(:class:`~operad_studio.artifacts.models.ArtifactRef` with ``kind="plot"``) via
+the block context. All six blocks follow the same pattern:
 
 1. Validate config with a Pydantic model.
 2. Extract the pandas DataFrame from the ``data`` input.
@@ -18,9 +19,9 @@ from collections.abc import Callable, Mapping
 from typing import Any, Literal
 
 import matplotlib
+import matplotlib.pyplot as plt
 import pandas as pd
 from matplotlib.figure import Figure
-import matplotlib.pyplot as plt
 from pydantic import BaseModel, Field
 
 from operad_studio.artifacts.models import ArtifactRef
@@ -264,8 +265,7 @@ def run_box(
         group_strings = valid_rows[settings.group_by].astype(str)
         groups = sorted(group_strings.unique())
         data_per_group = [
-            valid_rows.loc[group_strings == g, settings.column].tolist()
-            for g in groups
+            valid_rows.loc[group_strings == g, settings.column].tolist() for g in groups
         ]
         ax.boxplot(data_per_group, tick_labels=groups)
         ax.set_xlabel(settings.group_by)
