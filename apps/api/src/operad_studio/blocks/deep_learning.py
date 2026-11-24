@@ -71,6 +71,32 @@ class MlpPredictConfig(BaseModel):
     )
 
 
+class CnnTrainConfig(BaseModel):
+    """Configuration for the 1D CNN training block."""
+
+    target: str = Field(min_length=1, description="Column to predict.")
+    features: list[str] = Field(
+        default_factory=list,
+        description="Feature columns to use. Empty means all numeric columns except the target.",
+    )
+    task: Literal["regression", "classification"] = Field(
+        default="classification",
+        description="Learning task.",
+    )
+    channels: list[int] = Field(
+        default_factory=lambda: [16, 32],
+        description="Filter channels for Conv1d layers.",
+    )
+    kernel_size: int = Field(
+        default=3,
+        ge=1,
+        description="Kernel size for Conv1d filters.",
+    )
+    epochs: int = Field(default=30, ge=1, description="Number of full passes over the data.")
+    learning_rate: float = Field(default=1e-3, gt=0.0, description="Adam optimiser learning rate.")
+    batch_size: int = Field(default=32, ge=1, description="Mini-batch size.")
+
+
 # ---------------------------------------------------------------------------
 # Block definitions
 # ---------------------------------------------------------------------------
@@ -99,6 +125,19 @@ MLP_PREDICT = BlockDefinition.from_config_model(
         Port(name="data", data_type=DATASET),
     ),
     outputs=(Port(name="data", data_type=DATASET),),
+)
+
+CNN_TRAIN = BlockDefinition.from_config_model(
+    id="deep_learning.cnn_train",
+    name="Train 1D CNN",
+    version="0.1.0",
+    description="Fit a 1D CNN on tabular or sequence data and persist a checkpoint.",
+    config_model=CnnTrainConfig,
+    inputs=(Port(name="data", data_type=DATASET),),
+    outputs=(
+        Port(name="model", data_type=MODEL),
+        Port(name="model_file", data_type=ARTIFACT),
+    ),
 )
 
 DEEP_LEARNING_BLOCKS: tuple[BlockDefinition, ...] = (MLP_TRAIN, MLP_PREDICT)
@@ -136,6 +175,38 @@ def _require_columns(frame: pd.DataFrame, columns: list[str]) -> None:
     missing = [c for c in columns if c not in frame.columns]
     if missing:
         raise ValueError(f"missing columns: {', '.join(missing)}")
+
+
+class Cnn1dNet(nn.Module):
+    """1D Convolutional Neural Network for tabular features or sequences."""
+
+    def __init__(
+        self,
+        n_features: int,
+        channels: list[int],
+        kernel_size: int,
+        n_outputs: int,
+        activation: str = "relu",
+    ) -> None:
+        super().__init__()
+        act_cls = _ACTIVATIONS.get(activation, nn.ReLU)
+        layers: list[nn.Module] = []
+        in_c = 1
+        for out_c in channels:
+            layers.append(nn.Conv1d(in_c, out_c, kernel_size=kernel_size, padding=kernel_size // 2))
+            layers.append(nn.BatchNorm1d(out_c))
+            layers.append(act_cls())
+            in_c = out_c
+        self.conv = nn.Sequential(*layers)
+        self.pool = nn.AdaptiveAvgPool1d(1)
+        self.fc = nn.Linear(in_c, n_outputs)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if x.dim() == 2:
+            x = x.unsqueeze(1)
+        feat = self.conv(x)
+        pooled = self.pool(feat).squeeze(-1)
+        return self.fc(pooled)
 
 
 # ---------------------------------------------------------------------------
@@ -211,6 +282,7 @@ def run_mlp_train(
 
     # Serialise checkpoint.
     checkpoint: dict[str, Any] = {
+        "model_type": "mlp",
         "state_dict": net.state_dict(),
         "feature_cols": feature_cols,
         "hidden_layers": settings.hidden_layers,
@@ -224,6 +296,93 @@ def run_mlp_train(
     torch.save(checkpoint, buf)
     ref = context.emit_artifact(buf.getvalue(), kind="torch.checkpoint")
     log(f"saved MLP checkpoint as {ref.id}")
+
+    return {"model": Model(net, artifact=ref), "model_file": ref}
+
+
+def run_cnn_train(
+    *,
+    config: Mapping[str, Any],
+    inputs: Mapping[str, Any],
+    context: BlockContext,
+    log: LogSink,
+) -> Mapping[str, Any]:
+    """Train a 1D CNN and emit the checkpoint as an artifact."""
+    settings = CnnTrainConfig.model_validate(config)
+    dataset = as_dataset(inputs["data"])
+    frame = dataset.frame
+
+    _require_columns(frame, [settings.target])
+    if settings.features:
+        feature_cols = settings.features
+        _require_columns(frame, feature_cols)
+    else:
+        feature_cols = [
+            c for c in frame.select_dtypes(include="number").columns if c != settings.target
+        ]
+    if not feature_cols:
+        raise ValueError("no numeric feature columns found")
+
+    x_np = frame[feature_cols].to_numpy(dtype="float32").copy()
+    y_series = frame[settings.target]
+
+    if settings.task == "classification":
+        classes = sorted(y_series.unique().tolist())
+        label_to_idx = {label: i for i, label in enumerate(classes)}
+        y_tensor = torch.tensor([label_to_idx[val] for val in y_series], dtype=torch.int64)
+        n_outputs = len(classes)
+        criterion: nn.Module = nn.CrossEntropyLoss()
+    else:
+        classes = []
+        y_tensor = torch.from_numpy(y_series.to_numpy(dtype="float32")).unsqueeze(1)
+        n_outputs = 1
+        criterion = nn.MSELoss()
+
+    x_tensor = torch.from_numpy(x_np)
+    n_samples = len(x_tensor)
+
+    net = Cnn1dNet(
+        n_features=len(feature_cols),
+        channels=settings.channels,
+        kernel_size=settings.kernel_size,
+        n_outputs=n_outputs,
+    )
+    optimiser = torch.optim.Adam(net.parameters(), lr=settings.learning_rate)
+
+    net.train()
+    for epoch in range(settings.epochs):
+        perm = torch.randperm(n_samples)
+        epoch_loss = 0.0
+        n_batches = 0
+        for start in range(0, n_samples, settings.batch_size):
+            idx = perm[start : start + settings.batch_size]
+            xb = x_tensor[idx]
+            yb = y_tensor[idx]
+            optimiser.zero_grad()
+            out = net(xb)
+            loss = criterion(out, yb)
+            loss.backward()
+            optimiser.step()
+            epoch_loss += loss.item()
+            n_batches += 1
+        if (epoch + 1) % max(1, settings.epochs // 5) == 0 or epoch == settings.epochs - 1:
+            log(f"epoch {epoch + 1}/{settings.epochs} loss={epoch_loss / n_batches:.4f}")
+
+    checkpoint: dict[str, Any] = {
+        "model_type": "cnn",
+        "state_dict": net.state_dict(),
+        "feature_cols": feature_cols,
+        "channels": settings.channels,
+        "kernel_size": settings.kernel_size,
+        "task": settings.task,
+        "n_inputs": len(feature_cols),
+        "n_outputs": n_outputs,
+        "classes": classes,
+    }
+    buf = io.BytesIO()
+    torch.save(checkpoint, buf)
+    ref = context.emit_artifact(buf.getvalue(), kind="torch.checkpoint")
+    log(f"saved CNN checkpoint as {ref.id}")
 
     return {"model": Model(net, artifact=ref), "model_file": ref}
 
