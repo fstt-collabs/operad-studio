@@ -58,6 +58,9 @@ def test_builtin_registry_is_populated() -> None:
 
     assert [block.id for block in registry.list()] == [
         "data.load_csv",
+        "data.load_excel",
+        "data.load_json",
+        "export.dataset",
         "export.file",
         "features.scale",
         "model.train",
@@ -95,12 +98,15 @@ def test_builtin_runner_registry_is_populated() -> None:
             "transform",
             "sink",
             "data.load_csv",
+            "data.load_json",
+            "data.load_excel",
+            "export.dataset",
             "features.scale",
             "model.train",
             "export.file",
         )
     )
-    assert len(registry) == 7
+    assert len(registry) == 10
     assert not any(registry.accepts_log(block_id) for block_id in ("source", "transform", "sink"))
 
 
