@@ -16,9 +16,11 @@ from pydantic import BaseModel, ConfigDict, ValidationInfo, field_validator
 class DataTypeKind(StrEnum):
     """Kinds a port can carry.
 
-    ``dataset`` is tabular data, ``model`` is a fitted estimator, and
-    ``artifact`` is a reference to persisted output. The remaining scalar and
-    container kinds cover ordinary values passed between blocks.
+    ``dataset`` is tabular data, ``model`` is a fitted estimator, ``artifact``
+    is a reference to persisted output (including plots, emitted with
+    ``kind="plot"``), and ``metrics`` is a named set of evaluation scores. The
+    remaining scalar and container kinds cover ordinary values passed between
+    blocks.
     """
 
     ANY = "any"
@@ -30,6 +32,7 @@ class DataTypeKind(StrEnum):
     DATASET = "dataset"
     MODEL = "model"
     ARTIFACT = "artifact"
+    METRICS = "metrics"
 
     @property
     def arity(self) -> int:
@@ -85,6 +88,7 @@ BOOLEAN = DataType(kind=DataTypeKind.BOOLEAN)
 DATASET = DataType(kind=DataTypeKind.DATASET)
 MODEL = DataType(kind=DataTypeKind.MODEL)
 ARTIFACT = DataType(kind=DataTypeKind.ARTIFACT)
+METRICS = DataType(kind=DataTypeKind.METRICS)
 
 
 def list_of(item: DataType) -> DataType:
