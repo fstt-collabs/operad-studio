@@ -10,15 +10,15 @@ plot bytes. One representation per kind means producers and consumers compose
 without an adapter in between. Mock runners may still pass arbitrary values,
 but real blocks reject anything that is not the documented type.
 
-Both payloads describe themselves through ``as_record()``, the hook the
+Each payload describes itself through ``as_record()``, the hook the
 [executor](../execution.md) already uses to write compact summaries to run
 records. The live objects are what flow to downstream runners.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
@@ -71,10 +71,7 @@ class Metrics:
     def __post_init__(self) -> None:
         if not self.values or any(not name for name in self.values):
             raise ValueError("metrics require at least one non-empty score name")
-        if any(
-            value is not None and not math.isfinite(value)
-            for value in self.values.values()
-        ):
+        if any(value is not None and not math.isfinite(value) for value in self.values.values()):
             raise ValueError("metric scores must be finite numbers or None")
 
     def as_record(self) -> dict[str, Any]:
