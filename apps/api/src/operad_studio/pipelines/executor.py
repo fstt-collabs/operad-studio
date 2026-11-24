@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.registry import BlockRunnerRegistry
+from operad_studio.pipelines.handoff import pack
 from operad_studio.pipelines.models import (
     BlockResult,
     PipelineRunResult,
@@ -166,12 +167,21 @@ class PipelineExecutor:
                 block_context = base_context.for_block(block_id)
 
                 if step.definition.execution == "process":
-                    spec = block_context.for_process() if wants_context else None
+                    spec = block_context.for_process()
+                    packed_inputs = {
+                        name: pack(
+                            value,
+                            artifacts=block_context.artifacts,
+                            block=step.inputs[name].block,
+                            run=block_context.run_id,
+                        )
+                        for name, value in inputs.items()
+                    }
                     produced = self._process_pool().submit(
                         run_block_in_process,
                         runner,
                         config=step.config,
-                        inputs=inputs,
+                        inputs=packed_inputs,
                         spec=spec,
                         wants_log=wants_log,
                         wants_context=wants_context,
