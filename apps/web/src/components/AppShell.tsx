@@ -103,7 +103,9 @@ export function AppShell({ currentRoute, children }: AppShellProps) {
 
         <div className="sidebar-footer">
           <HealthBadge health={health} offline={offline} />
-          <span>{health?.version ? `v${health.version}` : 'v0.1.0'}</span>
+          <a href="/api/docs" target="_blank" rel="noreferrer">
+            API docs
+          </a>
         </div>
       </aside>
 
