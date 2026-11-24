@@ -28,6 +28,7 @@ from operad_studio.blocks.types import (
     ARTIFACT,
     BOOLEAN,
     DATASET,
+    METRICS,
     MODEL,
     NUMBER,
     STRING,
@@ -37,13 +38,21 @@ from operad_studio.blocks.types import (
     list_of,
     map_of,
 )
-from operad_studio.blocks.values import Dataset, Model, as_artifact, as_dataset
+from operad_studio.blocks.values import (
+    Dataset,
+    Metrics,
+    Model,
+    as_artifact,
+    as_dataset,
+    as_metrics,
+)
 
 __all__ = [
     "ANY",
     "ARTIFACT",
     "BOOLEAN",
     "DATASET",
+    "METRICS",
     "MODEL",
     "NUMBER",
     "STRING",
@@ -60,12 +69,14 @@ __all__ = [
     "DuplicateBlockError",
     "DuplicateRunnerError",
     "LoggingBlockRunner",
+    "Metrics",
     "Model",
     "Port",
     "UnknownBlockError",
     "UnknownRunnerError",
     "as_artifact",
     "as_dataset",
+    "as_metrics",
     "builtin_registry",
     "builtin_runner_registry",
     "is_compatible",

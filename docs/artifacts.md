@@ -35,6 +35,8 @@ TRAIN = BlockDefinition(
 
 The executor now supplies the run and block through a [runner context](execution.md#runner-context): a runner declares `context` and calls `context.emit_artifact(data, kind=...)`, which uses the emitter bound to the current block and run. The reference is an ordinary value that flows along links like any other output. `model.train` emits a pickled estimator this way and returns both a `Model` payload and the artifact reference; `export.file` consumes that reference and writes the stored bytes to a file under `<home>/outputs`.
 
+Plots and charts use the same mechanism: emit the encoded image bytes with `kind="plot"` and pass the resulting `ArtifactRef` through an `artifact` port. Consumers read the bytes with `context.read_artifact(ref)`.
+
 Pickled estimators are trusted local data: the checksum below detects corruption, not forgery, so only unpickle artifacts your own studio produced.
 
 ## Metadata and reading
