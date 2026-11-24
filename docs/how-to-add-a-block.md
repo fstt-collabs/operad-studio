@@ -32,7 +32,7 @@ Ids are lowercase dotted identifiers, unique in the registry. Port names are low
 
 ## 2. Write a runner
 
-A runner is a callable with keyword-only `config` and `inputs`; it returns a mapping from output port name to value. Declare `log` and/or `context` only if you need them — the executor inspects the signature and passes just the services you asked for.
+A runner is a callable with keyword-only `config` and `inputs`; it returns a mapping from output port name to value. Declare `log`, `context`, and/or `should_cancel` only if you need them — the executor inspects the signature and passes just the services you asked for. `should_cancel()` lets a long thread-backed runner stop promptly; declare `execution="process"` for CPU-bound work so the executor can terminate it outright on cancellation.
 
 ```python
 from collections.abc import Mapping

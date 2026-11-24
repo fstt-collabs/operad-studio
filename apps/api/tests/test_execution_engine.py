@@ -2,6 +2,7 @@ import os
 import threading
 import time
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -476,6 +477,15 @@ def _process_log(
     return {"value": 1}
 
 
+def _process_stuck(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Module-level runner that signals it started, then runs for a long time."""
+    Path(config["marker"]).write_text("started")
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        time.sleep(0.05)
+    return {"value": 1}
+
+
 def _process_dataset(
     *, config: Mapping[str, Any], inputs: Mapping[str, Any], log: Callable[[str], None]
 ) -> Mapping[str, Any]:
@@ -493,6 +503,45 @@ def _process_definition(block_id: str) -> BlockDefinition:
         outputs=(Port(name="value", data_type=ANY),),
         execution="process",
     )
+
+
+def test_thread_block_can_check_cancellation() -> None:
+    started = threading.Event()
+    cancel = threading.Event()
+    definition = BlockDefinition(
+        id="cooperative",
+        name="Cooperative",
+        version="1.0.0",
+        outputs=(Port(name="value", data_type=ANY),),
+    )
+
+    def run(
+        *,
+        config: Mapping[str, Any],
+        inputs: Mapping[str, Any],
+        should_cancel: Callable[[], bool],
+    ) -> Mapping[str, Any]:
+        started.set()
+        while not should_cancel():
+            time.sleep(0.01)
+        return {"value": 1}
+
+    def stopper() -> None:
+        assert started.wait(timeout=5)
+        cancel.set()
+
+    runners = BlockRunnerRegistry()
+    runners.register("cooperative", run)
+    pipeline = _wired(_registry(definition), [_instance("only", "cooperative")], [])
+    watcher = threading.Thread(target=stopper)
+    watcher.start()
+    try:
+        run_result = PipelineExecutor(runners).run(pipeline, should_cancel=cancel.is_set)
+    finally:
+        watcher.join(timeout=5)
+
+    assert run_result.status is RunStatus.CANCELLED
+    assert run_result.results[0].outputs == {"value": 1}
 
 
 def test_independent_branches_run_at_the_same_time() -> None:
@@ -566,6 +615,26 @@ def test_process_block_runs_in_a_worker_process() -> None:
 
     assert run_result.status is RunStatus.SUCCEEDED
     assert run_result.results[0].outputs["value"] != os.getpid()
+
+
+def test_cancel_terminates_a_running_process_block(tmp_path: Path) -> None:
+    marker = tmp_path / "started"
+    runners = BlockRunnerRegistry()
+    runners.register("stuck", _process_stuck)
+    pipeline = _wired(
+        _registry(_process_definition("stuck")),
+        [_instance("stuck", "stuck", {"marker": str(marker)})],
+        [],
+    )
+    executor = PipelineExecutor(runners)
+    try:
+        run_result = executor.run(pipeline, should_cancel=lambda: marker.exists())
+    finally:
+        executor.close()
+
+    assert run_result.status is RunStatus.CANCELLED
+    assert run_result.results[0].status is RunStatus.CANCELLED
+    assert run_result.results[0].error == "cancelled"
 
 
 def test_process_block_logs_are_replayed_with_block_attribution() -> None:

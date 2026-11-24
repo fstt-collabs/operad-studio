@@ -4,15 +4,8 @@ from __future__ import annotations
 
 import shutil
 from collections.abc import Callable, Mapping
-from concurrent.futures import (
-    FIRST_COMPLETED,
-    Future,
-    ProcessPoolExecutor,
-    ThreadPoolExecutor,
-    wait,
-)
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import replace
-from multiprocessing import get_context
 from pathlib import Path
 from typing import Any, cast
 
@@ -30,7 +23,12 @@ from operad_studio.pipelines.models import (
     WiredBlock,
     WiredPipeline,
 )
-from operad_studio.pipelines.process import limit_native_threads, run_block_in_process
+from operad_studio.pipelines.process import (
+    BlockCancelled,
+    ProcessBlockCall,
+    ProcessBlockLauncher,
+    limit_native_threads,
+)
 from operad_studio.runs.recorder import RunRecorder
 
 
@@ -61,23 +59,19 @@ class PipelineExecutor:
         self._threads = ThreadPoolExecutor(
             max_workers=max_block_workers, thread_name_prefix="block-worker"
         )
-        self._processes: ProcessPoolExecutor | None = None
+        self._processes: ProcessBlockLauncher | None = None
 
     def close(self) -> None:
-        """Stop accepting new block work and release the worker pools."""
+        """Stop accepting new block work and terminate any worker processes."""
         self._threads.shutdown(wait=False)
         if self._processes is not None:
-            self._processes.shutdown(wait=False, cancel_futures=True)
+            self._processes.close()
 
-    def _process_pool(self) -> ProcessPoolExecutor:
-        """Create the process pool on first use, with native thread caps set."""
+    def _launcher(self) -> ProcessBlockLauncher:
+        """Create the process launcher on first use, with native thread caps set."""
         if self._processes is None:
             limit_native_threads()
-            self._processes = ProcessPoolExecutor(
-                max_workers=self._max_process_workers,
-                mp_context=get_context("spawn"),
-                initializer=limit_native_threads,
-            )
+            self._processes = ProcessBlockLauncher(max_workers=self._max_process_workers)
         return self._processes
 
     def run(
@@ -91,11 +85,12 @@ class PipelineExecutor:
         """Execute ``pipeline`` and report one result per wired block.
 
         Results follow ``pipeline.steps`` order even though blocks may finish in
-        any order. ``should_cancel`` is checked before dispatching each block
-        and once after the last one finishes; when it returns true, no new
-        blocks start and the remaining ones are skipped with ``"cancelled"``.
-        A block already running is allowed to finish, since runners cannot be
-        interrupted safely in-process.
+        any order. ``should_cancel`` is checked while blocks are in flight and
+        once after the last one finishes; when it returns true, no new blocks
+        start and the remaining ones are skipped with ``"cancelled"``. A
+        process-backed block that is already running is terminated so a stuck
+        trainer cannot hold the run hostage; a thread-backed block cannot be
+        interrupted and is allowed to finish.
 
         Pass a :class:`~operad_studio.runs.RunRecorder` to observe progress and
         keep the run record; otherwise an ephemeral recorder is used. Pass a
@@ -119,6 +114,8 @@ class PipelineExecutor:
         outputs_by_block: dict[str, dict[str, Any]] = {}
         results: dict[str, BlockResult] = {}
         handoff_dirs: list[Path] = []
+        in_flight_processes: dict[str, ProcessBlockCall] = {}
+        terminated = False
         cancelled = False
         status = RunStatus.SUCCEEDED
 
@@ -170,6 +167,7 @@ class PipelineExecutor:
                 runner = self._runners.get(step.definition.id)
                 wants_log = self._runners.accepts_log(step.definition.id)
                 wants_context = self._runners.accepts_context(step.definition.id)
+                wants_cancel = self._runners.accepts_cancel(step.definition.id)
                 block_context = base_context.for_block(block_id)
 
                 if step.definition.execution == "process":
@@ -195,8 +193,8 @@ class PipelineExecutor:
                         )
                         for name, value in inputs.items()
                     }
-                    produced = self._process_pool().submit(
-                        run_block_in_process,
+                    call = self._launcher().start(
+                        block_id,
                         runner,
                         config=step.config,
                         inputs=packed_inputs,
@@ -204,9 +202,10 @@ class PipelineExecutor:
                         wants_log=wants_log,
                         wants_context=wants_context,
                     )
+                    in_flight_processes[block_id] = call
 
                     def invoke() -> Mapping[str, Any]:
-                        result = produced.result()
+                        result = call.result()
                         for message in result["logs"]:
                             recorder.log(message, block=block_id)
                         return result["outputs"]
@@ -217,6 +216,8 @@ class PipelineExecutor:
                         arguments["log"] = recorder.logger(block=block_id)
                     if wants_context:
                         arguments["context"] = block_context
+                    if wants_cancel:
+                        arguments["should_cancel"] = should_cancel or (lambda: False)
                     call = cast(Callable[..., Mapping[str, Any]], runner)
 
                     def invoke() -> Mapping[str, Any]:
@@ -239,20 +240,33 @@ class PipelineExecutor:
             in_flight_ids.add(block_id)
 
         def cancel_requested() -> bool:
-            nonlocal cancelled, status
+            nonlocal cancelled, status, terminated
             if should_cancel is not None and should_cancel():
                 cancelled = True
                 if status is RunStatus.SUCCEEDED:
                     status = RunStatus.CANCELLED
+                if not terminated:
+                    terminated = True
+                    # Only this run's workers; other runs keep executing.
+                    for call in in_flight_processes.values():
+                        call.cancel()
             return cancelled
 
         def complete(block_id: str, task: Future[Any]) -> None:
             nonlocal status
+            in_flight_processes.pop(block_id, None)
             step = by_id[block_id]
             try:
                 produced = task.result()
                 outputs = _collect_outputs(step, produced)
                 recorded = _json_safe(outputs)
+            except BlockCancelled:
+                if status is RunStatus.SUCCEEDED:
+                    status = RunStatus.CANCELLED
+                results[block_id] = BlockResult(
+                    block=block_id, status=RunStatus.CANCELLED, error="cancelled"
+                )
+                recorder.finish_block(block_id, status=RunStatus.CANCELLED, error="cancelled")
             except Exception as error:  # a runner failure is data, not control flow
                 status = RunStatus.FAILED
                 message = _describe(error)
@@ -298,7 +312,8 @@ class PipelineExecutor:
                 if not in_flight:
                     break
 
-                done, _ = wait(in_flight, return_when=FIRST_COMPLETED)
+                # Poll so cancellation can reach a block that is still running.
+                done, _ = wait(in_flight, timeout=0.05, return_when=FIRST_COMPLETED)
                 for task in done:
                     block_id = in_flight.pop(task)
                     in_flight_ids.discard(block_id)

@@ -147,7 +147,28 @@ class ContextualLoggingBlockRunner(Protocol):
     ) -> Mapping[str, Any]: ...
 
 
+class CancellableBlockRunner(Protocol):
+    """A runner that can check whether its run was cancelled.
+
+    Thread-backed runners cannot be terminated, so a long-running one can opt
+    into a ``should_cancel`` callback and return promptly. Process-backed
+    blocks are terminated by the executor and do not need this.
+    """
+
+    def __call__(
+        self,
+        *,
+        config: Mapping[str, Any],
+        inputs: Mapping[str, Any],
+        should_cancel: Callable[[], bool],
+    ) -> Mapping[str, Any]: ...
+
+
 BlockRunnerLike = (
-    BlockRunner | LoggingBlockRunner | ContextualBlockRunner | ContextualLoggingBlockRunner
+    BlockRunner
+    | LoggingBlockRunner
+    | ContextualBlockRunner
+    | ContextualLoggingBlockRunner
+    | CancellableBlockRunner
 )
-"""A runner with any combination of the optional log callback and block context."""
+"""A runner with any of the optional log, context, and cancellation callbacks."""
