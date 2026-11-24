@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 import shutil
+from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 STAGING_DIR = "handoff"
 """Directory under the artifact root holding in-flight process handoffs."""
@@ -52,4 +57,27 @@ def clean_orphans(root: Path) -> int:
             if not (objects / path.stem).is_file():
                 path.unlink(missing_ok=True)
                 removed += 1
+    return removed
+
+
+def clean_artifact_rows(root: Path, session_factory: Callable[[], Session]) -> int:
+    """Drop metadata rows whose artifact files no longer exist.
+
+    A killed process can leave a row committed after only some of its files
+    were written. Files are cleaned by :func:`clean_orphans`; this removes the
+    rows that would otherwise point at nothing.
+    """
+    from sqlalchemy import select
+
+    from operad_studio.api.models import ArtifactMetadataRecord
+
+    objects = root / "objects"
+    metadata = root / "metadata"
+    removed = 0
+    with session_factory() as session:
+        for row in session.scalars(select(ArtifactMetadataRecord)).all():
+            if not (objects / row.id).is_file() or not (metadata / f"{row.id}.json").is_file():
+                session.delete(row)
+                removed += 1
+        session.commit()
     return removed

@@ -16,7 +16,7 @@ from operad_studio.api.pipeline_store import PipelineStore
 from operad_studio.api.project_store import ProjectStore
 from operad_studio.api.routers import blocks, data_files, health, pipelines, projects, runs
 from operad_studio.api.run_store import RunStore
-from operad_studio.artifacts.cleanup import clean_orphans, clean_staging
+from operad_studio.artifacts.cleanup import clean_artifact_rows, clean_orphans, clean_staging
 from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.blocks import builtin_registry, builtin_runner_registry
 from operad_studio.blocks.context import BlockContext
@@ -34,6 +34,7 @@ def create_app() -> FastAPI:
         # No run can still be reading staged files or writing artifacts here.
         clean_staging(get_paths().artifacts)
         clean_orphans(get_paths().artifacts)
+        clean_artifact_rows(get_paths().artifacts, SessionLocal)
         store = RunStore()
         store.recover_interrupted()
         registry = builtin_registry()

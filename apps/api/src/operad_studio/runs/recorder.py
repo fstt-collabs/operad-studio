@@ -128,7 +128,9 @@ class RunRecorder:
             )
         elif status is RunStatus.FAILED:
             event = BlockFailed(run_id=self._run_id, at=at, block=block, error=error or "")
-        elif status is RunStatus.SKIPPED:
+        elif status in (RunStatus.SKIPPED, RunStatus.CANCELLED):
+            # A cancelled block is recorded with the same event as a skipped
+            # one; its status and error distinguish it in the run record.
             event = BlockSkipped(run_id=self._run_id, at=at, block=block, reason=error or "")
         else:
             raise ValueError(f"cannot finish block {block!r} with status {status}")

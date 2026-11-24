@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from operad_studio.api.db import SessionLocal
 from operad_studio.api.models import ArtifactMetadataRecord, PipelineRun
+from operad_studio.artifacts.cleanup import clean_artifact_rows
 from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.migrations.runner import migrate
 from operad_studio.pipelines.models import RunStatus
@@ -41,6 +42,17 @@ def _row(artifact_id: str) -> ArtifactMetadataRecord | None:
         return session.scalar(
             select(ArtifactMetadataRecord).where(ArtifactMetadataRecord.id == artifact_id)
         )
+
+
+def test_clean_artifact_rows_drops_rows_without_files(tmp_path: Path) -> None:
+    store = ArtifactStore(tmp_path, session_factory=SessionLocal)
+    ref = store.write(b"model bytes", kind="model", block="train", run="run")
+    assert _row(ref.id) is not None
+
+    (tmp_path / "objects" / ref.id).unlink()
+
+    assert clean_artifact_rows(tmp_path, SessionLocal) == 1
+    assert _row(ref.id) is None
 
 
 def test_write_records_metadata_in_sqlite(tmp_path: Path) -> None:
