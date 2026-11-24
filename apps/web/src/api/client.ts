@@ -115,18 +115,21 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(data),
       }),
-    list: (params?: { pipelineId?: string }) => {
-      const query = params?.pipelineId
-        ? `?pipeline_id=${encodeURIComponent(params.pipelineId)}`
-        : ''
+    list: (params?: { limit?: number }) => {
+      const query =
+        typeof params?.limit === 'number'
+          ? `?limit=${encodeURIComponent(params.limit)}`
+          : ''
       return request<RunSummary[]>(`/runs${query}`)
     },
     get: (runId: string) => request<RunDetail>(`/runs/${encodeURIComponent(runId)}`),
     cancel: (runId: string) =>
-      request<StartedRun>(`/runs/${encodeURIComponent(runId)}/cancel`, {
+      request<RunSummary>(`/runs/${encodeURIComponent(runId)}/cancel`, {
         method: 'POST',
       }),
-    getEvents: (runId: string) =>
-      request<RunEvent[]>(`/runs/${encodeURIComponent(runId)}/events`),
+    getEvents: async (runId: string): Promise<RunEvent[]> => {
+      const detail = await request<RunDetail>(`/runs/${encodeURIComponent(runId)}`)
+      return detail.events
+    },
   },
 }

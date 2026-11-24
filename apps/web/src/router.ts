@@ -9,7 +9,7 @@ export type Route =
   | { name: 'not-found' }
 
 export function parseHash(hash: string): Route {
-  const clean = hash.replace(/^#\/?/, '').trim()
+  const clean = hash.replace(/^#\/?/, '').split('?')[0].replace(/\/+$/, '').trim()
   if (!clean || clean === 'projects') {
     return { name: 'projects' }
   }

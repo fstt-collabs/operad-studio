@@ -79,13 +79,21 @@ export type ValidationReport = {
   issues: ValidationIssue[]
 }
 
-export type DataType =
+export type DataTypeKind =
+  | 'any'
+  | 'string'
+  | 'number'
+  | 'boolean'
+  | 'list'
+  | 'map'
   | 'dataset'
   | 'model'
-  | 'fitted_transformer'
-  | 'metrics'
-  | 'chart'
-  | 'file'
+  | 'artifact'
+
+export type DataType = {
+  kind: DataTypeKind
+  parameters?: DataType[]
+}
 
 export type PortDefinition = {
   name: string
