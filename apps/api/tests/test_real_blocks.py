@@ -1,11 +1,13 @@
-"""Tests for the real CSV, transform, training, and export blocks."""
+"""Tests for the real data-file, transform, training, and export blocks."""
 
 from __future__ import annotations
 
 import base64
+import json
 import pickle
 import time
 from collections.abc import Iterator, Mapping
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -51,7 +53,10 @@ from operad_studio.blocks.real import (
     SCALE,
     TRAIN,
     run_export,
+    run_export_dataset,
     run_load_csv,
+    run_load_excel,
+    run_load_json,
     run_scale,
     run_train,
 )
@@ -93,9 +98,12 @@ def _clean_rows() -> Iterator[None]:
 def test_real_block_definitions() -> None:
     assert [block.id for block in REAL_BLOCKS] == [
         "data.load_csv",
+        "data.load_json",
+        "data.load_excel",
         "features.scale",
         "model.train",
         "export.file",
+        "export.dataset",
     ]
     assert LOAD_CSV.outputs == (Port(name="data", data_type=DATASET),)
     assert SCALE.inputs == (Port(name="data", data_type=DATASET),)
@@ -180,6 +188,63 @@ def test_load_csv_rejects_another_projects_file(tmp_path: Any) -> None:
 
     with pytest.raises(FileNotFoundError, match="unknown data file"):
         run_load_csv(config={"file_id": foreign.id}, inputs={}, context=context, log=logs.append)
+
+
+@pytest.mark.parametrize("lines", [False, True], ids=["records", "jsonl"])
+def test_json_round_trip_preserves_strings(tmp_path: Path, lines: bool) -> None:
+    project_id = ProjectStore().create("Source").id
+    data_files = DataFileStore(root=tmp_path)
+    context = BlockContext(run_id="run-1", project_id=project_id, data_files=data_files)
+    records = [
+        {"00123": "0000123", "date": "2026-11-24", "count": 2},
+        {"00123": "0000042", "date": "2026-11-25", "count": 3},
+    ]
+    if lines:
+        name = "source.jsonl"
+        content = "\n".join(json.dumps(record) for record in records)
+    else:
+        name = "source.json"
+        content = json.dumps(records)
+    saved = data_files.save(project_id, name, content.encode())
+    logs: list[str] = []
+
+    loaded = run_load_json(
+        config={"file_id": saved.id, "lines": lines}, inputs={}, context=context, log=logs.append
+    )
+    assert as_dataset(loaded["data"]).frame.to_dict("records") == records
+
+    run_export_dataset(
+        config={"name": "exported.json", "location": "project"},
+        inputs=loaded,
+        context=context,
+        log=logs.append,
+    )
+    (exported,) = [file for file in data_files.list(project_id) if file.name == "exported.json"]
+    assert json.loads(data_files.read(exported.id)) == records
+
+
+def test_excel_round_trip_preserves_formula_like_text(tmp_path: Path) -> None:
+    project_id = ProjectStore().create("Source").id
+    data_files = DataFileStore(root=tmp_path)
+    context = BlockContext(run_id="run-1", project_id=project_id, data_files=data_files)
+    frame = pd.DataFrame({"=label": ["=1+1", "literal"], "value": [2, 4]})
+    logs: list[str] = []
+
+    run_export_dataset(
+        config={"name": "exported.xlsx", "location": "project"},
+        inputs={"data": Dataset(frame)},
+        context=context,
+        log=logs.append,
+    )
+    (exported,) = data_files.list(project_id)
+    loaded = run_load_excel(
+        config={"file_id": exported.id, "sheet_name": "Sheet1"},
+        inputs={},
+        context=context,
+        log=logs.append,
+    )
+
+    assert as_dataset(loaded["data"]).frame.to_dict("records") == frame.to_dict("records")
 
 
 def test_scale_defaults_to_numeric_columns() -> None:
@@ -332,6 +397,23 @@ def test_executor_passes_the_live_dataset_and_records_a_summary() -> None:
     }
 
 
+def _run_stored_pipeline(client: TestClient, pipeline_id: str) -> dict[str, Any]:
+    started = client.post("/api/runs", json={"pipeline_id": pipeline_id})
+    assert started.status_code == 202
+    run_id = started.json()["run_id"]
+
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        response = client.get(f"/api/runs/{run_id}")
+        assert response.status_code == 200
+        detail = response.json()
+        if detail["status"] in {"succeeded", "failed", "cancelled"}:
+            assert detail["status"] == "succeeded", detail["blocks"]
+            return detail
+        time.sleep(0.01)
+    pytest.fail(f"run {run_id} did not finish before the deadline")
+
+
 def test_real_pipeline_runs_through_the_http_api(client: TestClient) -> None:
     project = client.post("/api/projects", json={"name": "demo"}).json()
     uploaded = client.post(
@@ -368,18 +450,8 @@ def test_real_pipeline_runs_through_the_http_api(client: TestClient) -> None:
         json={"name": "stored", "definition": definition},
     )
     assert stored.status_code == 201
-    started = client.post("/api/runs", json={"pipeline_id": stored.json()["id"]})
-    assert started.status_code == 202
-    run_id = started.json()["run_id"]
-
-    deadline = time.monotonic() + 10.0
-    detail: dict[str, Any] = {}
-    while time.monotonic() < deadline:
-        detail = client.get(f"/api/runs/{run_id}").json()
-        if detail["status"] in {"succeeded", "failed", "cancelled"}:
-            break
-        time.sleep(0.01)
-    assert detail["status"] == "succeeded", detail["blocks"]
+    detail = _run_stored_pipeline(client, stored.json()["id"])
+    run_id = detail["id"]
     outputs = {block["block"]: block["outputs"] for block in detail["blocks"]}
     assert outputs["load"]["data"] == {"kind": "dataset", "rows": 6, "columns": ["x", "y"]}
     assert outputs["fit"]["model"]["kind"] == "model"
@@ -397,3 +469,75 @@ def test_real_pipeline_runs_through_the_http_api(client: TestClient) -> None:
     # original mean: at standardized x = 0 the model predicts y = 2 * 3.5 = 7.
     assert estimator.predict(pd.DataFrame({"x": [0.0]}))[0] == pytest.approx(7.0)
     assert (get_paths().outputs / "exported-model.pkl").read_bytes() == artifact_bytes
+
+
+def test_project_exports_keep_distinct_files_on_rerun(client: TestClient) -> None:
+    project = client.post("/api/projects", json={"name": "demo"})
+    assert project.status_code == 201
+    project_path = f"/api/projects/{project.json()['id']}"
+    records = [{"x": 1, "y": 2}, {"x": 2, "y": 4}]
+    original = json.dumps(records).encode()
+    uploaded = client.post(
+        f"{project_path}/data-files",
+        json={"name": "data.json", "content": base64.b64encode(original).decode()},
+    )
+    assert uploaded.status_code == 201
+    definition = {
+        "name": "train and save to project",
+        "blocks": [
+            {"id": "load", "block": "data.load_json", "config": {"file_id": uploaded.json()["id"]}},
+            {"id": "fit", "block": "model.train", "config": {"target": "y"}},
+            {
+                "id": "save_model",
+                "block": "export.file",
+                "config": {"name": "model.pkl", "location": "project"},
+            },
+            {
+                "id": "save_data",
+                "block": "export.dataset",
+                "config": {"name": "data.json", "location": "project"},
+            },
+        ],
+        "links": [
+            {
+                "source": {"block": "load", "port": "data"},
+                "target": {"block": "fit", "port": "data"},
+            },
+            {
+                "source": {"block": "load", "port": "data"},
+                "target": {"block": "save_data", "port": "data"},
+            },
+            {
+                "source": {"block": "fit", "port": "model_file"},
+                "target": {"block": "save_model", "port": "artifact"},
+            },
+        ],
+    }
+    stored = client.post(
+        f"{project_path}/pipelines", json={"name": "stored", "definition": definition}
+    )
+    assert stored.status_code == 201
+    pipeline_id = stored.json()["id"]
+
+    model_exports = {}
+    for name in ("model.pkl", "model (2).pkl"):
+        detail = _run_stored_pipeline(client, pipeline_id)
+        fit = next(block for block in detail["blocks"] if block["block"] == "fit")
+        model_exports[name] = app.state.artifact_store.read(fit["outputs"]["model_file"]["id"])
+
+    listing = client.get(f"{project_path}/data-files")
+    assert listing.status_code == 200
+    ids_by_name = {file["name"]: file["id"] for file in listing.json()}
+    assert ids_by_name["data.json"] == uploaded.json()["id"]
+    assert set(ids_by_name) == {"data.json", "data (2).json", "data (3).json", *model_exports}
+
+    contents_by_name = {}
+    for name, file_id in ids_by_name.items():
+        response = client.get(f"/api/data-files/{file_id}/content")
+        assert response.status_code == 200
+        contents_by_name[name] = response.content
+    assert contents_by_name["data.json"] == original
+    for name in ("data (2).json", "data (3).json"):
+        assert json.loads(contents_by_name[name]) == records
+    for name, expected in model_exports.items():
+        assert contents_by_name[name] == expected

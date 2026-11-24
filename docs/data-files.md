@@ -18,8 +18,10 @@ The response is `201` with `id`, `project_id`, `name`, `size`, `checksum`, and `
 
 ## Use from blocks
 
-A runner can read a stored file through `BlockContext.read_data_file(...)`, which verifies the checksum and rejects files from another project. A run started from a stored pipeline gets the app's `DataFileStore` automatically; see [runner context](execution.md#runner-context). The `data.load_csv` block uses this helper: its `file_id` config names a file in the run's project, and it parses the bytes as CSV into a `Dataset`.
+A runner can read a stored file through `BlockContext.read_data_file(...)`, which verifies the checksum and rejects files from another project. A run started from a stored pipeline gets the app's `DataFileStore` automatically. The `data.load_csv`, `data.load_json`, and `data.load_excel` blocks take a `file_id` from the current project. See [runner context](execution.md#runner-context).
+
+`export.file` and `export.dataset` default to writing under `<home>/outputs`. Set `location` to `project` to save a project file. When its name is taken, the export uses the first available numbered name, such as `report (2).xlsx`. The block log records the saved file's name and ID.
 
 ## Out of scope
 
-There is no delete endpoint, upload form, or frontend yet. A block that writes a new project data file is not implemented yet; `export.file` writes to the outputs directory instead.
+There is no delete endpoint, upload form, or frontend yet.

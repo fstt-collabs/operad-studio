@@ -92,6 +92,22 @@ class DataFileStore:
             raise
         return self._info(row)
 
+    def save_unique(self, project_id: str, name: str, data: bytes) -> DataFileInfo:
+        """Save under the requested name or the first available numbered variant."""
+        existing = {file.name for file in self.list(project_id)}
+        candidate = name.strip()
+        filename = Path(candidate)
+        number = 2
+        while True:
+            if candidate not in existing:
+                try:
+                    return self.save(project_id, candidate, data)
+                except DuplicateDataFileNameError:
+                    # Another writer may claim the name after the list was read.
+                    pass
+            candidate = f"{filename.stem} ({number}){filename.suffix}"
+            number += 1
+
     def list(self, project_id: str) -> list[DataFileInfo]:
         """Return a project's files oldest first."""
         with self._sessions() as session:
