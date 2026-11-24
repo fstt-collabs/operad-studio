@@ -31,14 +31,16 @@ A dataset is always copied before a block changes it, so upstream values are nev
 
 `BlockRegistry` maps ids to definitions with `register`, `get`, `list` (sorted for stable discovery), and membership/length. Duplicate ids are rejected. It holds no global state: callers create one and pass it along, which keeps tests isolated and leaves room for plugin loading later.
 
-`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`) and the real blocks from `operad_studio.blocks.real`.
+`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`), the real blocks from `operad_studio.blocks.real`, and artifact loading blocks from `operad_studio.blocks.artifacts`.
 
 | Block id | What it does |
 | --- | --- |
+| `artifact.load` | References a persisted artifact from an earlier run as an `ArtifactRef`. |
 | `data.load_csv` | Reads a project data file as CSV into a `Dataset`. |
 | `data.load_json` | Reads JSON or newline-delimited JSON from a project file into a `Dataset`. |
 | `data.load_excel` | Reads one sheet of a project `.xlsx` workbook into a `Dataset`. |
 | `features.scale` | Standardizes numeric columns into a new `Dataset`. |
+| `model.load` | Deserializes a persisted model or fitted transformer artifact into a `Model`. |
 | `model.train` | Fits a linear regression and emits a `Model` plus a fitted model artifact. |
 | `export.file` | Writes an artifact's bytes to app outputs or to the project. |
 | `export.dataset` | Writes a dataset as CSV, JSON, or XLSX to app outputs or to the project. |
