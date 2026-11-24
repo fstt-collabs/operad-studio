@@ -289,7 +289,7 @@ def test_run_load_checkpoint_rejects_invalid_artifact(tmp_path: Any) -> None:
     bad_ref = store.write(b"not a checkpoint", kind="torch.checkpoint", block="b", run="r")
     context = BlockContext(run_id="run-err", block_id="load", artifacts=store)
 
-    with pytest.raises(Exception):
+    with pytest.raises((ValueError, RuntimeError, KeyError)):
         run_load_checkpoint(
             config={},
             inputs={"checkpoint": bad_ref},

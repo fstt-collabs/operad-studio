@@ -350,7 +350,7 @@ def run_mlp_train(
     n_samples = len(x_tensor)
 
     net = _build_net(len(feature_cols), n_outputs, settings.hidden_layers, settings.activation)
-    setattr(net, "n_features", len(feature_cols))
+    net.__dict__["n_features"] = len(feature_cols)
     optimiser = torch.optim.Adam(net.parameters(), lr=settings.learning_rate)
 
     net.train()
@@ -614,7 +614,7 @@ def run_load_checkpoint(
             activation=checkpoint.get("activation", "relu"),
         )
 
-    setattr(net, "n_features", checkpoint.get("n_inputs", len(checkpoint.get("feature_cols", []))))
+    net.__dict__["n_features"] = checkpoint.get("n_inputs", len(checkpoint.get("feature_cols", [])))
     net.load_state_dict(checkpoint["state_dict"])
     net.eval()
     log(f"restored {model_type} model from checkpoint {ref.id}")
