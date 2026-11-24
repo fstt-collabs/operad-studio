@@ -1,6 +1,231 @@
+// API Types mapped from backend schemas and domain models
+
 export type Health = {
   status: string
   env: string
   version: string
   database: string
+}
+
+export type ProjectInfo = {
+  id: string
+  name: string
+  created_at: string
+}
+
+export type CreateProjectRequest = {
+  name: string
+}
+
+export type PortRef = {
+  block: string
+  port: string
+}
+
+export type Link = {
+  source: PortRef
+  target: PortRef
+}
+
+export type BlockInstance = {
+  id: string
+  block: string
+  config: Record<string, unknown>
+}
+
+export type PipelineDefinition = {
+  name: string
+  blocks: BlockInstance[]
+  links: Link[]
+}
+
+export type PipelineInfo = {
+  id: string
+  project_id: string
+  name: string
+  created_at: string
+  updated_at: string
+}
+
+export type PipelineDetail = PipelineInfo & {
+  definition: PipelineDefinition
+}
+
+export type CreatePipelineRequest = {
+  name: string
+  definition: PipelineDefinition
+}
+
+export type ValidatePipelineRequest = {
+  name?: string
+  blocks?: BlockInstance[]
+  links?: Link[]
+}
+
+export type IssueSeverity = 'error' | 'warning'
+export type IssueSide = 'input' | 'output'
+
+export type ValidationIssue = {
+  code: string
+  message: string
+  severity: IssueSeverity
+  block: string | null
+  port: string | null
+  side: IssueSide | null
+}
+
+export type ValidationReport = {
+  valid: boolean
+  issues: ValidationIssue[]
+}
+
+export type DataType =
+  | 'dataset'
+  | 'model'
+  | 'fitted_transformer'
+  | 'metrics'
+  | 'chart'
+  | 'file'
+
+export type PortDefinition = {
+  name: string
+  data_type: DataType
+  required: boolean
+}
+
+export type BlockDefinition = {
+  id: string
+  name: string
+  version: string
+  description: string
+  inputs: PortDefinition[]
+  outputs: PortDefinition[]
+  config_schema: Record<string, unknown>
+}
+
+export type DataFileInfo = {
+  id: string
+  project_id: string
+  name: string
+  size: number
+  checksum: string
+  created_at: string
+}
+
+export type CreateDataFileRequest = {
+  name: string
+  content: string // Base64 encoded bytes
+}
+
+export type RunStatus =
+  | 'pending'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled'
+  | 'skipped'
+
+export type StartRunRequest = {
+  pipeline_id: string
+}
+
+export type StartedRun = {
+  run_id: string
+  status: RunStatus
+}
+
+export type RunSummary = {
+  id: string
+  pipeline: string
+  status: RunStatus
+  started_at: string | null
+  finished_at: string | null
+}
+
+export type LogEntry = {
+  at: string
+  message: string
+  block: string | null
+}
+
+export type BlockRunRecord = {
+  block: string
+  status: RunStatus
+  started_at: string | null
+  finished_at: string | null
+  outputs: Record<string, unknown>
+  error: string | null
+  logs: LogEntry[]
+}
+
+export type RunEvent =
+  | {
+      kind: 'run_started'
+      run_id: string
+      at: string
+      pipeline: string
+      blocks: string[]
+    }
+  | {
+      kind: 'block_started'
+      run_id: string
+      at: string
+      block: string
+    }
+  | {
+      kind: 'log'
+      run_id: string
+      at: string
+      message: string
+      block: string | null
+    }
+  | {
+      kind: 'block_succeeded'
+      run_id: string
+      at: string
+      block: string
+      outputs: Record<string, unknown>
+    }
+  | {
+      kind: 'block_failed'
+      run_id: string
+      at: string
+      block: string
+      error: string
+    }
+  | {
+      kind: 'block_skipped'
+      run_id: string
+      at: string
+      block: string
+      reason: string
+    }
+  | {
+      kind: 'run_finished'
+      run_id: string
+      at: string
+      status: RunStatus
+    }
+
+export type RunDetail = RunSummary & {
+  blocks: BlockRunRecord[]
+  logs: LogEntry[]
+  events: RunEvent[]
+}
+
+export type ArtifactInfo = {
+  id: string
+  kind: string
+  size: number
+  checksum: string
+  block: string
+  run_id: string | null
+}
+
+export type ProjectContext = {
+  project: ProjectInfo
+  pipelines: PipelineInfo[]
+  data_files: DataFileInfo[]
+  runs: RunSummary[]
+  artifacts: ArtifactInfo[]
 }

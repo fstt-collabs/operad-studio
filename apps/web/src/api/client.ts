@@ -1,4 +1,34 @@
-import type { Health } from './types'
+import type {
+  BlockDefinition,
+  CreateDataFileRequest,
+  CreatePipelineRequest,
+  CreateProjectRequest,
+  DataFileInfo,
+  Health,
+  PipelineDetail,
+  PipelineInfo,
+  ProjectContext,
+  ProjectInfo,
+  RunDetail,
+  RunEvent,
+  RunSummary,
+  StartedRun,
+  StartRunRequest,
+  ValidatePipelineRequest,
+  ValidationReport,
+} from './types'
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly detail?: string
+
+  constructor(status: number, message: string, detail?: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.detail = detail
+  }
+}
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
@@ -9,16 +39,23 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`/api${path}`, { ...init, headers })
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`
+    let detail: string | undefined
     try {
       const body: unknown = await response.json()
       if (body && typeof body === 'object' && 'detail' in body) {
-        const detail = (body as { detail: unknown }).detail
-        if (typeof detail === 'string') message = detail
+        const rawDetail = (body as { detail: unknown }).detail
+        if (typeof rawDetail === 'string') {
+          message = rawDetail
+          detail = rawDetail
+        } else if (Array.isArray(rawDetail)) {
+          message = rawDetail.map((d: { msg?: string }) => d.msg ?? JSON.stringify(d)).join(', ')
+          detail = message
+        }
       }
     } catch {
-      // Keep the status text when the response is not JSON.
+      // Keep response.statusText when body is not JSON
     }
-    throw new Error(message)
+    throw new ApiError(response.status, message, detail)
   }
 
   return (await response.json()) as T
@@ -26,4 +63,70 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   health: () => request<Health>('/health'),
+
+  projects: {
+    list: () => request<ProjectInfo[]>('/projects'),
+    create: (data: CreateProjectRequest) =>
+      request<ProjectInfo>('/projects', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    getContext: (projectId: string) =>
+      request<ProjectContext>(`/projects/${encodeURIComponent(projectId)}/context`),
+  },
+
+  pipelines: {
+    validate: (data: ValidatePipelineRequest) =>
+      request<ValidationReport>('/pipelines/validate', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    create: (projectId: string, data: CreatePipelineRequest) =>
+      request<PipelineDetail>(`/projects/${encodeURIComponent(projectId)}/pipelines`, {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    list: (projectId: string) =>
+      request<PipelineInfo[]>(`/projects/${encodeURIComponent(projectId)}/pipelines`),
+    get: (pipelineId: string) =>
+      request<PipelineDetail>(`/pipelines/${encodeURIComponent(pipelineId)}`),
+  },
+
+  blocks: {
+    list: () => request<BlockDefinition[]>('/blocks'),
+    get: (blockId: string) => request<BlockDefinition>(`/blocks/${encodeURIComponent(blockId)}`),
+  },
+
+  dataFiles: {
+    create: (projectId: string, data: CreateDataFileRequest) =>
+      request<DataFileInfo>(`/projects/${encodeURIComponent(projectId)}/data-files`, {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    list: (projectId: string) =>
+      request<DataFileInfo[]>(`/projects/${encodeURIComponent(projectId)}/data-files`),
+    get: (fileId: string) => request<DataFileInfo>(`/data-files/${encodeURIComponent(fileId)}`),
+    getContentUrl: (fileId: string) => `/api/data-files/${encodeURIComponent(fileId)}/content`,
+  },
+
+  runs: {
+    start: (data: StartRunRequest) =>
+      request<StartedRun>('/runs', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    list: (params?: { pipelineId?: string }) => {
+      const query = params?.pipelineId
+        ? `?pipeline_id=${encodeURIComponent(params.pipelineId)}`
+        : ''
+      return request<RunSummary[]>(`/runs${query}`)
+    },
+    get: (runId: string) => request<RunDetail>(`/runs/${encodeURIComponent(runId)}`),
+    cancel: (runId: string) =>
+      request<StartedRun>(`/runs/${encodeURIComponent(runId)}/cancel`, {
+        method: 'POST',
+      }),
+    getEvents: (runId: string) =>
+      request<RunEvent[]>(`/runs/${encodeURIComponent(runId)}/events`),
+  },
 }
