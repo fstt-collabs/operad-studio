@@ -15,6 +15,7 @@ from typing import Any, cast
 
 from pydantic import BaseModel
 
+from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.registry import BlockRunnerRegistry
 from operad_studio.pipelines.handoff import pack
@@ -168,10 +169,14 @@ class PipelineExecutor:
 
                 if step.definition.execution == "process":
                     spec = block_context.for_process()
+                    # Handoff copies are transport, not user outputs. Keep their
+                    # bytes on disk but out of the artifact metadata table.
+                    artifacts = block_context.artifacts
+                    handoff = ArtifactStore(root=artifacts.root) if artifacts is not None else None
                     packed_inputs = {
                         name: pack(
                             value,
-                            artifacts=block_context.artifacts,
+                            artifacts=handoff,
                             block=step.inputs[name].block,
                             run=block_context.run_id,
                         )

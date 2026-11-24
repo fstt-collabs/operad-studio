@@ -4,6 +4,10 @@ Large payloads such as DataFrames are written to the artifact store in the
 parent and only a small reference is sent to the worker process. The worker
 reads the bytes back and rebuilds the live value before calling the runner, so
 runners keep the same port contracts whether they run in a thread or a process.
+
+These are internal transport copies, not block outputs: the executor writes
+them through a file-only store, so they never appear in the artifact metadata
+table or in a project's artifact list.
 """
 
 from __future__ import annotations
