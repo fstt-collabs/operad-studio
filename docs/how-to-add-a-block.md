@@ -1,10 +1,10 @@
 # How to add a block
 
-A block is two things: a `BlockDefinition` (what it is) and a runner (what it does). This note walks through adding one to the built-in set. The [block contracts](blocks.md), [pipeline manager](pipelines.md), and [execution engine](execution.md) explain the surrounding pieces.
+A block is two things: a `BlockDefinition` (what it is) and a runner (what it does). This note walks through adding one to the built-in set. The contracts live in `operad_studio.blocks`, wiring in `operad_studio.pipelines.manager`, and execution in `operad_studio.pipelines.executor`.
 
 ## 1. Define the config and the port types
 
-Put config in a Pydantic model so validation and the catalog's JSON Schema come from one place. Port `data_type` values come from `operad_studio.blocks.types`; datasets carry a `Dataset` wrapping a pandas DataFrame, models carry a `Model`, and artifacts carry an `ArtifactRef` (see [values on ports](blocks.md#values-on-ports)).
+Put config in a Pydantic model so validation and the catalog's JSON Schema come from one place. Port `data_type` values come from `operad_studio.blocks.types`; datasets carry a `Dataset` wrapping a pandas DataFrame, models carry a `Model`, and artifacts carry an `ArtifactRef` (all defined in `operad_studio.blocks.values`).
 
 ```python
 from pydantic import BaseModel, Field
@@ -65,6 +65,6 @@ A plugin can instead build its own `BlockRegistry` and `BlockRunnerRegistry` and
 
 Add a test module under `apps/api/tests` that covers the definition's ports and config schema, a direct runner call with realistic values, and a failure or two (bad config, wrong value type). For a real block, also wire a small pipeline and run it through the executor or the `client` fixture with `POST /api/runs`, checking any stored artifact and recorded outputs. `tests/conftest.py` supplies a throwaway app home and database; never point a test at a real one.
 
-## 5. Update the docs
+## 5. Keep the catalog in sync
 
-Add the block id and a one-line description to the table in [blocks](blocks.md#registry) and, if it changes how a service is used, the relevant note ([data files](data-files.md), [artifacts](artifacts.md), or [execution](execution.md)). Configuration options come from the Pydantic model's field descriptions, so the catalog stays in sync automatically.
+Configuration options come from the Pydantic model's field descriptions, so the catalog returned by `GET /api/blocks` stays in sync automatically. Set `execution="process"` on the definition when the runner is CPU-bound; it will then run in a worker process and receive large inputs through artifact references.

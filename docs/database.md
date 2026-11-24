@@ -29,17 +29,17 @@ Tests use the throwaway home and database set up in `apps/api/tests/conftest.py`
 
 ## Project schema
 
-Revision `0003_project_schema` adds the `projects` table: a random 128-bit id, a unique name, and a creation timestamp. `operad_studio.api.project_store.ProjectStore` is the writer, exposed as `POST /api/projects` and `GET /api/projects`. Names are trimmed and a duplicate name returns `409`; the list is ordered oldest first. A project is a database row for now — the `<home>/projects` directory from `operad paths` is not created or used yet. See [projects](projects.md).
+Revision `0003_project_schema` adds the `projects` table: a random 128-bit id, a unique name, and a creation timestamp. `operad_studio.api.project_store.ProjectStore` is the writer, exposed as `POST /api/projects` and `GET /api/projects`. Names are trimmed and a duplicate name returns `409`; the list is ordered oldest first. A project is a database row for now — the `<home>/projects` directory from `operad paths` is not created or used yet.
 
 ## Pipeline schema
 
 Revision `0004_pipeline_schema` adds `pipelines`: a random 128-bit id, a `project_id` foreign key, a name, the definition as JSON, and creation/update timestamps. `operad_studio.api.pipeline_store.PipelineStore` parses the JSON back into a `PipelineDefinition` on read. Names are unique within a project; pipelines cascade when their project is deleted.
 
-`POST /api/projects/{project_id}/pipelines` stores a definition, `GET /api/projects/{project_id}/pipelines` lists a project's pipelines, and `GET /api/pipelines/{pipeline_id}` returns one with its definition. Unknown projects and pipelines return `404`; duplicate names return `409`. See [pipeline definitions](pipelines.md#persistence).
+`POST /api/projects/{project_id}/pipelines` stores a definition, `GET /api/projects/{project_id}/pipelines` lists a project's pipelines, and `GET /api/pipelines/{pipeline_id}` returns one with its definition. Unknown projects and pipelines return `404`; duplicate names return `409`.
 
 ## Data file schema
 
-Revision `0005_data_file_schema` adds `data_files`: a random 128-bit id, a `project_id` foreign key, a name, a path relative to `<home>/data/files`, size, checksum, and a creation timestamp. Names are unique within a project, and rows cascade when their project is deleted. `operad_studio.api.data_file_store.DataFileStore` writes the bytes under `<home>/data/files/<project_id>/<id>` and records the metadata in SQLite, so the database is not the file store. See [data files](data-files.md).
+Revision `0005_data_file_schema` adds `data_files`: a random 128-bit id, a `project_id` foreign key, a name, a path relative to `<home>/data/files`, size, checksum, and a creation timestamp. Names are unique within a project, and rows cascade when their project is deleted. `operad_studio.api.data_file_store.DataFileStore` writes the bytes under `<home>/data/files/<project_id>/<id>` and records the metadata in SQLite, so the database is not the file store.
 
 ## Run and artifact schema
 
@@ -54,7 +54,7 @@ Revision `0002_run_schema` adds four tables to the same `app.db`, and `0006_run_
 
 `block_runs` and `run_events` cascade when their run is deleted. Runs cascade when their project is deleted. An artifact outlives its run: its metadata row stays and `run_id` becomes null. Statuses are stored as `RunStatus` strings such as `succeeded`. Artifact metadata may also have no run at all, for artifacts written before any run is persisted. A run's `project_id` is nullable so standalone runs stay valid; runs started through `POST /api/runs` get it from the stored pipeline's project.
 
-The columns mirror the in-memory [run records](observability.md) and [artifact metadata](artifacts.md). `0001_initial` stays empty on purpose, so a fresh database applies every revision in order.
+The columns mirror the in-memory `RunRecord` and `ArtifactMetadata` models. `0001_initial` stays empty on purpose, so a fresh database applies every revision in order.
 
 ## Writing run records
 
@@ -64,8 +64,8 @@ The columns mirror the in-memory [run records](observability.md) and [artifact m
 
 ## Writing artifact metadata
 
-The [artifact store](artifacts.md) writes bytes and JSON files and, when given a session factory, the same metadata as an `artifact_metadata` row. The app creates that database-backed store on startup; a standalone store without a session factory stays file-only. A row links to its run only when the run already exists, so artifacts written before a run is persisted keep a null `run_id`. A failed row write removes the files written by that call.
+`operad_studio.artifacts.ArtifactStore` writes bytes and JSON files and, when given a session factory, the same metadata as an `artifact_metadata` row. The app creates that database-backed store on startup; a standalone store without a session factory stays file-only. A row links to its run only when the run already exists, so artifacts written before a run is persisted keep a null `run_id`. A failed row write removes the files written by that call.
 
 ## Out of scope
 
-No UI reads these tables yet. The [run supervisor](runs.md) is what starts background runs and wires the store into the app lifecycle.
+No UI reads these tables yet. `operad_studio.runs.supervisor.RunSupervisor` starts background runs and wires the store into the app lifecycle.
