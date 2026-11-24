@@ -512,3 +512,37 @@ def test_results_follow_pipeline_order_when_blocks_finish_out_of_order() -> None
     assert finished == ["fast", "slow"]
     assert [result.block for result in run_result.results] == ["fast", "slow"]
     assert [result.outputs["value"] for result in run_result.results] == ["fast", "slow"]
+
+
+def test_cancellation_wins_over_a_failure_in_an_inflight_block() -> None:
+    started = threading.Barrier(2)
+    quick_done = threading.Event()
+
+    def quick(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        started.wait(timeout=3)  # both blocks must be in flight
+        quick_done.set()
+        return {}
+
+    def slow(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        started.wait(timeout=3)
+        time.sleep(0.05)  # let the executor observe the cancellation first
+        raise ValueError("late boom")
+
+    runners = BlockRunnerRegistry()
+    runners.register("quick", quick)
+    runners.register("slow", slow)
+    quick_block = BlockDefinition(id="quick", name="Quick", version="1.0.0")
+    slow_block = BlockDefinition(id="slow", name="Slow", version="1.0.0")
+    pipeline = _wired(
+        _registry(quick_block, slow_block),
+        [_instance("q", "quick"), _instance("s", "slow")],
+        [],
+    )
+
+    run = PipelineExecutor(runners).run(pipeline, should_cancel=quick_done.is_set)
+
+    assert run.status is RunStatus.CANCELLED
+    assert [result.status for result in run.results] == [
+        RunStatus.SUCCEEDED,
+        RunStatus.FAILED,
+    ]
