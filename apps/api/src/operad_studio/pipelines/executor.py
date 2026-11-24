@@ -150,7 +150,8 @@ class PipelineExecutor:
                 task = self._threads.submit(invoke)
             except Exception as error:  # setup or submission is a block failure
                 message = _describe(error)
-                status = RunStatus.FAILED
+                if status is RunStatus.SUCCEEDED:
+                    status = RunStatus.FAILED
                 results[block_id] = BlockResult(
                     block=block_id, status=RunStatus.FAILED, error=message
                 )
@@ -178,7 +179,8 @@ class PipelineExecutor:
                 outputs = _collect_outputs(step, produced)
                 recorded = _json_safe(outputs)
             except Exception as error:  # a runner failure is data, not control flow
-                status = RunStatus.FAILED
+                if status is RunStatus.SUCCEEDED:
+                    status = RunStatus.FAILED
                 message = _describe(error)
                 results[block_id] = BlockResult(
                     block=block_id, status=RunStatus.FAILED, error=message
