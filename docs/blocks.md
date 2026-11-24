@@ -31,7 +31,7 @@ A dataset is always copied before a block changes it, so upstream values are nev
 
 `BlockRegistry` maps ids to definitions with `register`, `get`, `list` (sorted for stable discovery), and membership/length. Duplicate ids are rejected. It holds no global state: callers create one and pass it along, which keeps tests isolated and leaves room for plugin loading later.
 
-`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`) and six real ones from `operad_studio.blocks.real` and `operad_studio.blocks.deep_learning`:
+`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`) and nine real ones from `operad_studio.blocks.real` and `operad_studio.blocks.deep_learning`:
 
 | Block id | What it does |
 | --- | --- |
@@ -40,11 +40,14 @@ A dataset is always copied before a block changes it, so upstream values are nev
 | `model.train` | Fits a linear regression and emits a `Model` plus a fitted model artifact. |
 | `export.file` | Writes an artifact's bytes to a file under `<home>/outputs`. |
 | `deep_learning.mlp_train` | Fits a feed-forward MLP on tabular data and emits a `Model` plus a PyTorch checkpoint artifact. |
-| `deep_learning.mlp_predict` | Runs inference with a trained MLP and appends predictions as a new column on the `Dataset`. |
+| `deep_learning.mlp_predict` | Runs inference with a trained neural network and appends predictions as a new column on the `Dataset`. |
+| `deep_learning.cnn_train` | Fits a 1D CNN on tabular or sequence data and emits a `Model` plus a PyTorch checkpoint artifact. |
+| `deep_learning.transformer_train` | Fits a transformer encoder on tabular or sequence data and emits a `Model` plus a PyTorch checkpoint artifact. |
+| `deep_learning.load_checkpoint` | Restores a trained neural network `Model` from a checkpoint artifact. |
 
 The mocks keep exercising the contracts with trivial values. The real blocks use [block context](execution.md#runner-context) to read stored files and persist artifacts, and they compose into one end-to-end pipeline: `data.load_csv` → `features.scale` → `model.train` → `export.file`. `builtin_runner_registry()` carries the matching runners; a runner that declares `log` or `context` receives those services automatically.
 
-The deep learning blocks in `operad_studio.blocks.deep_learning` extend this with a PyTorch-backed MLP: `data.load_csv` → `features.scale` → `deep_learning.mlp_train` → `deep_learning.mlp_predict`. The training block accepts regression and classification tasks, and the checkpoint artifact can be loaded with `torch.load` for inspection or export.
+The deep learning blocks in `operad_studio.blocks.deep_learning` extend this with PyTorch-backed architectures: MLP, 1D CNN, and Transformer models, alongside a checkpoint restoration block and unified inference. Training blocks accept regression and classification tasks, and checkpoint artifacts can be loaded with `torch.load` or `deep_learning.load_checkpoint` for inspection, downstream evaluation, or export.
 
 These four are a thin reference layer, not a finished modeling library: each shows one use of the contracts in as few lines as practical. Implement actual blocks (a KMeans trainer, for example) by copying the pattern, not by extending these.
 
