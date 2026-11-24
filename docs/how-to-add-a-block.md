@@ -32,7 +32,7 @@ Ids are lowercase dotted identifiers, unique in the registry. Port names are low
 
 ## 2. Write a runner
 
-A runner is a callable with keyword-only `config` and `inputs`; it returns a mapping from output port name to value. Declare `log`, `context`, and/or `should_cancel` only if you need them — the executor inspects the signature and passes just the services you asked for. `should_cancel()` lets a long thread-backed runner stop promptly; declare `execution="process"` for CPU-bound work so the executor can terminate it outright on cancellation.
+A runner is a callable with keyword-only `config` and `inputs`; it returns a mapping from output port name to value. Declare `log` and/or `context` only if you need them — the executor inspects the signature and passes just the services you asked for. A whole pipeline runs in its own process, so cancelling a run terminates that process; runners do not need a cancellation callback of their own.
 
 ```python
 from collections.abc import Mapping
@@ -67,4 +67,4 @@ Add a test module under `apps/api/tests` that covers the definition's ports and 
 
 ## 5. Keep the catalog in sync
 
-Configuration options come from the Pydantic model's field descriptions, so the catalog returned by `GET /api/blocks` stays in sync automatically. Set `execution="process"` on the definition when the runner is CPU-bound; it will then run in a worker process and receive large inputs through artifact references.
+Configuration options come from the Pydantic model's field descriptions, so the catalog returned by `GET /api/blocks` stays in sync automatically. CPU-bound blocks need no special marker: each pipeline run already gets its own process, which also means cancelling the run can stop a block stuck in a native call. Runners loaded in that process must be importable module-level callables; the in-process `RunSupervisor(isolate=False)` path is for tests with locally defined runners.

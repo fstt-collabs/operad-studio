@@ -23,11 +23,18 @@ from sqlalchemy.orm import Session
 from operad_studio.api.db import SessionLocal
 from operad_studio.api.models import BlockRun, PipelineRun, RunEventRecord
 from operad_studio.pipelines.models import RunStatus
-from operad_studio.runs.events import LogEmitted, RunEvent
+from operad_studio.runs.events import (
+    BlockFailed,
+    BlockSkipped,
+    LogEmitted,
+    RunEvent,
+    RunFinished,
+)
 from operad_studio.runs.models import BlockRunRecord, LogEntry, RunRecord
 from operad_studio.runs.recorder import RunObserver, RunRecorder
 
 _INTERRUPTED = "Run interrupted by application restart"
+_CANCELLED = "Run cancelled by user"
 _EVENTS = TypeAdapter(RunEvent)
 
 
@@ -207,12 +214,10 @@ class RunStore:
             return [_parse_event(row) for row in rows]
 
     def recover_interrupted(self) -> list[str]:
-        """Finish runs left pending or running by a previous process.
+        """Fail runs left pending or running by a previous process.
 
-        A crash cannot notify the executor, so its in-flight runs stay marked
-        as running in the database. On startup they are failed with an explicit
-        message: a running block becomes failed, a pending one skipped. Their
-        ids are returned for logging.
+        A killed process cannot finish its run, so the parent finishes the rows
+        on the next startup. Their ids are returned for logging.
         """
         at = datetime.now(UTC)
         recovered: list[str] = []
@@ -223,21 +228,65 @@ class RunStore:
                 )
             ).all()
             for run in runs:
-                run.status = RunStatus.FAILED
-                run.finished_at = at
-                for block in run.blocks:
-                    if block.status is RunStatus.RUNNING:
-                        block.status = RunStatus.FAILED
-                        block.finished_at = at
-                        block.error = _INTERRUPTED
-                    elif block.status is RunStatus.PENDING:
-                        block.status = RunStatus.SKIPPED
-                        block.finished_at = at
-                        block.error = _INTERRUPTED
-                session.add(_event_row(LogEmitted(run_id=run.id, at=at, message=_INTERRUPTED)))
+                self._finalize(run, RunStatus.FAILED, _INTERRUPTED, at, session)
                 recovered.append(run.id)
             session.commit()
         return recovered
+
+    def finalize_cancelled(self, run_id: str) -> bool:
+        """Finish a run whose worker was killed on cancellation.
+
+        The child cannot run its own ``finally`` once terminated, so the parent
+        writes the terminal status. Returns false if the run is unknown or has
+        already reached an outcome.
+        """
+        return self.finalize(run_id, RunStatus.CANCELLED, _CANCELLED)
+
+    def finalize_failed(self, run_id: str, error: str) -> bool:
+        """Finish a run whose worker crashed without reporting a result."""
+        return self.finalize(run_id, RunStatus.FAILED, error)
+
+    def finalize(self, run_id: str, status: RunStatus, error: str) -> bool:
+        """Set a terminal status for an unfinished run and its blocks."""
+        with self._sessions() as session:
+            run = session.get(PipelineRun, run_id)
+            if run is None or run.status not in (RunStatus.PENDING, RunStatus.RUNNING):
+                return False
+            self._finalize(run, status, error, datetime.now(UTC), session)
+            session.commit()
+            return True
+
+    @staticmethod
+    def _finalize(
+        run: PipelineRun,
+        status: RunStatus,
+        error: str,
+        at: datetime,
+        session: Session,
+    ) -> None:
+        """Apply one terminal outcome to a run row and its unfinished blocks."""
+        run.status = status
+        run.finished_at = at
+        for block in run.blocks:
+            if block.status is RunStatus.RUNNING:
+                block.status = status
+                block.finished_at = at
+                block.error = error
+                event: RunEvent = (
+                    BlockFailed(run_id=run.id, at=at, block=block.block, error=error)
+                    if status is RunStatus.FAILED
+                    else BlockSkipped(run_id=run.id, at=at, block=block.block, reason=error)
+                )
+            elif block.status is RunStatus.PENDING:
+                block.status = RunStatus.SKIPPED
+                block.finished_at = at
+                block.error = error
+                event = BlockSkipped(run_id=run.id, at=at, block=block.block, reason=error)
+            else:
+                continue
+            session.add(_event_row(event))
+        session.add(_event_row(LogEmitted(run_id=run.id, at=at, message=error)))
+        session.add(_event_row(RunFinished(run_id=run.id, at=at, status=status)))
 
     @staticmethod
     def _blocks(session: Session, run_ids: list[str]) -> dict[str, list[BlockRun]]:

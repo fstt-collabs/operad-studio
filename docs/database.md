@@ -60,7 +60,7 @@ The columns mirror the in-memory `RunRecord` and `ArtifactMetadata` models. `000
 
 `operad_studio.api.run_store.RunStore` is the only writer for the run tables. `create_run()` inserts the pending run and its block rows; its `observer(recorder)` is subscribed to a `RunRecorder` and persists each event together with the recorder's latest snapshot in one short transaction. That makes the database a readable view of a run while it is still in flight, not just after it finishes. `get()`, `list()`, and `events()` rebuild typed `RunRecord`s and `RunEvent`s from the rows.
 
-`recover_interrupted()` is called on application startup: runs left `pending` or `running` by a previous process are marked failed with an "interrupted" log event, and their running and pending blocks are finished too.
+`recover_interrupted()` is called on application startup: runs left `pending` or `running` by a previous process are marked failed with an "interrupted" log event, and their running and pending blocks are finished too. Startup first reaps worker pids recorded by `runs.pids`, so a child orphaned by a hard kill cannot write more events after recovery. `finalize_cancelled()` is the same finalization used by the supervisor when it kills a pipeline process: the run becomes `cancelled`, its running block `cancelled`, and pending blocks `skipped`, each with a log event. Both are idempotent because they only touch unfinished rows.
 
 ## Writing artifact metadata
 

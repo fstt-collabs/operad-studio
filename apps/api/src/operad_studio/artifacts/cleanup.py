@@ -1,39 +1,18 @@
-"""Housekeeping for artifact files left behind by interrupted runs."""
+"""Housekeeping for artifacts left behind by interrupted runs."""
 
 from __future__ import annotations
 
-import shutil
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from sqlalchemy import select
+
+from operad_studio.api.models import ArtifactMetadataRecord
+
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
-
-STAGING_DIR = "handoff"
-"""Directory under the artifact root holding in-flight process handoffs."""
-
-
-def clean_staging(root: Path) -> int:
-    """Remove every staged handoff directory from a previous process.
-
-    Called at startup, when no run can still be reading staged files. A run
-    normally removes its own staging directory when it finishes; this sweep is
-    for runs that were killed before they could do that.
-    """
-    staging = root / STAGING_DIR
-    if not staging.is_dir():
-        return 0
-    removed = 0
-    for entry in staging.iterdir():
-        if entry.is_dir():
-            shutil.rmtree(entry, ignore_errors=True)
-        else:
-            entry.unlink(missing_ok=True)
-        removed += 1
-    if not any(staging.iterdir()):
-        staging.rmdir()
-    return removed
 
 
 def clean_orphans(root: Path) -> int:
@@ -42,7 +21,7 @@ def clean_orphans(root: Path) -> int:
     ``ArtifactStore.write`` unlinks both files when a write fails normally, but
     a killed process cannot run that cleanup. An object without metadata is
     unusable, and metadata without an object points at bytes that no longer
-    exist.
+    exist. Called at startup, when no run can still be writing.
     """
     objects = root / "objects"
     metadata = root / "metadata"
@@ -63,14 +42,9 @@ def clean_orphans(root: Path) -> int:
 def clean_artifact_rows(root: Path, session_factory: Callable[[], Session]) -> int:
     """Drop metadata rows whose artifact files no longer exist.
 
-    A killed process can leave a row committed after only some of its files
-    were written. Files are cleaned by :func:`clean_orphans`; this removes the
-    rows that would otherwise point at nothing.
+    Files are cleaned by :func:`clean_orphans`; this removes the rows that would
+    otherwise point at nothing. Called at startup with the global file sweep.
     """
-    from sqlalchemy import select
-
-    from operad_studio.api.models import ArtifactMetadataRecord
-
     objects = root / "objects"
     metadata = root / "metadata"
     removed = 0
@@ -81,3 +55,36 @@ def clean_artifact_rows(root: Path, session_factory: Callable[[], Session]) -> i
                 removed += 1
         session.commit()
     return removed
+
+
+def clean_run_artifacts(root: Path, session_factory: Callable[[], Session], run_id: str) -> int:
+    """Drop one cancelled run's metadata whose bytes never made it to disk.
+
+    Scope matters here: other runs may be writing while this runs, so only this
+    run's entries are touched. Orphan object files carry no run id and are
+    swept by :func:`clean_orphans` at the next startup instead.
+    """
+    objects = root / "objects"
+    metadata = root / "metadata"
+    removed: set[str] = set()
+    if metadata.is_dir():
+        for path in metadata.glob("*.json"):
+            try:
+                info = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if info.get("run") != run_id:
+                continue
+            if not (objects / path.stem).is_file():
+                path.unlink(missing_ok=True)
+                removed.add(path.stem)
+    with session_factory() as session:
+        rows = session.scalars(
+            select(ArtifactMetadataRecord).where(ArtifactMetadataRecord.run_id == run_id)
+        ).all()
+        for row in rows:
+            if not (objects / row.id).is_file() or not (metadata / f"{row.id}.json").is_file():
+                session.delete(row)
+                removed.add(row.id)
+        session.commit()
+    return len(removed)

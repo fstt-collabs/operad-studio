@@ -4,14 +4,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from operad_studio.blocks.types import DataType
-
-ExecutionMode = Literal["thread", "process"]
-"""Where a block's runner executes: a worker thread or a worker process."""
 
 if TYPE_CHECKING:
     from operad_studio.blocks.context import BlockContext
@@ -48,8 +45,6 @@ class BlockDefinition(BaseModel):
     config_schema: dict[str, Any] = Field(
         default_factory=lambda: {"type": "object", "properties": {}}
     )
-    execution: ExecutionMode = "thread"
-    """Execution backend for this block; heavy, CPU-bound blocks use ``process``."""
 
     @model_validator(mode="after")
     def _unique_port_names(self) -> BlockDefinition:
@@ -70,7 +65,6 @@ class BlockDefinition(BaseModel):
         inputs: tuple[Port, ...] = (),
         outputs: tuple[Port, ...] = (),
         description: str = "",
-        execution: ExecutionMode = "thread",
     ) -> BlockDefinition:
         """Build a definition whose config schema is a Pydantic model's JSON Schema."""
         return cls(
@@ -81,7 +75,6 @@ class BlockDefinition(BaseModel):
             inputs=inputs,
             outputs=outputs,
             config_schema=config_model.model_json_schema(),
-            execution=execution,
         )
 
 
@@ -147,28 +140,7 @@ class ContextualLoggingBlockRunner(Protocol):
     ) -> Mapping[str, Any]: ...
 
 
-class CancellableBlockRunner(Protocol):
-    """A runner that can check whether its run was cancelled.
-
-    Thread-backed runners cannot be terminated, so a long-running one can opt
-    into a ``should_cancel`` callback and return promptly. Process-backed
-    blocks are terminated by the executor and do not need this.
-    """
-
-    def __call__(
-        self,
-        *,
-        config: Mapping[str, Any],
-        inputs: Mapping[str, Any],
-        should_cancel: Callable[[], bool],
-    ) -> Mapping[str, Any]: ...
-
-
 BlockRunnerLike = (
-    BlockRunner
-    | LoggingBlockRunner
-    | ContextualBlockRunner
-    | ContextualLoggingBlockRunner
-    | CancellableBlockRunner
+    BlockRunner | LoggingBlockRunner | ContextualBlockRunner | ContextualLoggingBlockRunner
 )
-"""A runner with any of the optional log, context, and cancellation callbacks."""
+"""A runner with any of the optional log and context callbacks."""
