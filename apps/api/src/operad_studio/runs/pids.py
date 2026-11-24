@@ -12,6 +12,7 @@ import contextlib
 import json
 import os
 import signal
+import time
 from pathlib import Path
 from typing import Any
 
@@ -53,11 +54,25 @@ def _alive(pid: int) -> bool:
     return True
 
 
+def _stop(pid: int) -> None:
+    """Stop a known worker, escalating to SIGKILL if SIGTERM is ignored."""
+    with contextlib.suppress(OSError):
+        os.kill(pid, signal.SIGTERM)
+    deadline = time.monotonic() + 1
+    while _alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    if _alive(pid):
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGKILL)
+
+
 def reap_orphans() -> list[str]:
     """Stop workers left behind by an earlier API process.
 
     Returns the run ids whose files were reaped. A stale file whose pid no
-    longer exists (or has been recycled) is simply removed.
+    longer exists (or has been recycled) is simply removed. Without a
+    start-time token there is no way to tell a recycled pid from the original
+    worker, so a still-live pid is left alone instead of signalling a stranger.
     """
     directory = _directory()
     reaped: list[str] = []
@@ -69,9 +84,8 @@ def reap_orphans() -> list[str]:
             path.unlink(missing_ok=True)
             continue
         start = record.get("start")
-        if _alive(pid) and (start is None or _start_time(pid) == start):
-            with contextlib.suppress(OSError):
-                os.kill(pid, signal.SIGTERM)
+        if _alive(pid) and start is not None and _start_time(pid) == start:
+            _stop(pid)
             reaped.append(path.stem)
         path.unlink(missing_ok=True)
     return reaped
