@@ -9,6 +9,8 @@ from operad_studio.migrations.runner import migrate
 
 _BUILTIN_IDS = [
     "data.load_csv",
+    "deep_learning.mlp_predict",
+    "deep_learning.mlp_train",
     "export.file",
     "features.scale",
     "model.train",
