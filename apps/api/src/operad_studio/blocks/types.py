@@ -17,9 +17,10 @@ class DataTypeKind(StrEnum):
     """Kinds a port can carry.
 
     ``dataset`` is tabular data, ``model`` is a fitted estimator, ``artifact``
-    is a reference to persisted output, ``metrics`` is a named set of evaluation
-    scores, and ``chart`` is a reference to a persisted plot. The remaining
-    scalar and container kinds cover ordinary values passed between blocks.
+    is a reference to persisted output (including plots, emitted with
+    ``kind="plot"``), and ``metrics`` is a named set of evaluation scores. The
+    remaining scalar and container kinds cover ordinary values passed between
+    blocks.
     """
 
     ANY = "any"
@@ -32,7 +33,6 @@ class DataTypeKind(StrEnum):
     MODEL = "model"
     ARTIFACT = "artifact"
     METRICS = "metrics"
-    CHART = "chart"
 
     @property
     def arity(self) -> int:
@@ -89,7 +89,6 @@ DATASET = DataType(kind=DataTypeKind.DATASET)
 MODEL = DataType(kind=DataTypeKind.MODEL)
 ARTIFACT = DataType(kind=DataTypeKind.ARTIFACT)
 METRICS = DataType(kind=DataTypeKind.METRICS)
-CHART = DataType(kind=DataTypeKind.CHART)
 
 
 def list_of(item: DataType) -> DataType:
