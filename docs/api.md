@@ -1,6 +1,6 @@
 # HTTP API
 
-The FastAPI app serves every route under `/api`; the SPA is mounted elsewhere so an unknown `/api/...` path returns `404` instead of `index.html`. Interactive documentation is at `/api/docs`. This note covers the two discovery routes a project and pipeline screen needs first; the routes that create and read individual records are described in [projects](projects.md), [pipelines](pipelines.md), [data files](data-files.md), and [runs](runs.md).
+The FastAPI app serves every route under `/api`; the SPA is mounted elsewhere so an unknown `/api/...` path returns `404` instead of `index.html`. Interactive documentation and the full route list are at `/api/docs`. This note covers the discovery routes a project and pipeline screen needs first.
 
 ## Block catalog
 
@@ -11,7 +11,7 @@ The block registry is created once at startup and shared by the catalog and run 
 | `GET /api/blocks` | All registered `BlockDefinition`s, sorted by id. |
 | `GET /api/blocks/{id}` | One definition; `404` when the id is not registered. |
 
-Each entry carries `id`, `name`, `version`, `description`, ordered `inputs` and `outputs` (each with `name`, `data_type`, and `required`), and `config_schema`. That is enough to render a block palette, check port compatibility, and build configuration forms without a second source of truth. See [block definitions](blocks.md#http-catalog) for the contracts behind those fields.
+Each entry carries `id`, `name`, `version`, `description`, ordered `inputs` and `outputs` (each with `name`, `data_type`, and `required`), `config_schema`, and `execution`. That is enough to render a block palette, check port compatibility, and build configuration forms without a second source of truth.
 
 ## Draft validation
 
@@ -19,7 +19,7 @@ Each entry carries `id`, `name`, `version`, `description`, ordered `inputs` and 
 POST /api/pipelines/validate
 ```
 
-Accepts `{ "name": ..., "blocks": [...], "links": [...] }` and returns a [`ValidationReport`](pipelines.md#validating-a-draft) with every issue found and its `code`, `message`, `severity`, and optional `block`/`port`/`side`. It uses the same registry and rules as run-time validation, accepts incomplete drafts, and has no side effects. A UI can call it debounced while editing a graph; `POST /api/projects/{project_id}/pipelines` still stores definitions without validating them, and a run still validates strictly before starting.
+Accepts `{ "name": ..., "blocks": [...], "links": [...] }` and returns a `ValidationReport` with every issue found and its `code`, `message`, `severity`, and optional `block`/`port`/`side`. It uses the same registry and rules as run-time validation, accepts incomplete drafts, and has no side effects. A UI can call it debounced while editing a graph; `POST /api/projects/{project_id}/pipelines` still stores definitions without validating them, and a run still validates strictly before starting.
 
 ## Project context
 
@@ -39,6 +39,6 @@ Returns the project's `ProjectInfo` plus four groups in one response:
 }
 ```
 
-`404` means the project does not exist; a new project returns empty lists. Pipelines and data files are oldest first, runs newest first, and artifacts follow the order of the runs that produced them. The entries are summaries: fetch `GET /api/pipelines/{id}` for a definition, `GET /api/data-files/{id}/content` for bytes, or `GET /api/runs/{id}` for logs and events. Artifacts are the metadata rows written by the [artifact store](artifacts.md); their bytes are not served by this endpoint yet.
+`404` means the project does not exist; a new project returns empty lists. Pipelines and data files are oldest first, runs newest first, and artifacts follow the order of the runs that produced them. The entries are summaries: fetch `GET /api/pipelines/{id}` for a definition, `GET /api/data-files/{id}/content` for bytes, or `GET /api/runs/{id}` for logs and events. Artifacts are the metadata rows written by `operad_studio.artifacts.ArtifactStore`; their bytes are not served by this endpoint yet.
 
 A run belongs to the project that owned the pipeline it started from, so runs started by `POST /api/runs` and their artifacts appear here. Standalone runs with no project stay out of every context. All four groups are read in one database session, so the screen sees a single snapshot.
