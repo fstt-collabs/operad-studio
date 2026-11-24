@@ -14,7 +14,7 @@ import io
 import pickle
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pandas as pd
 from pydantic import BaseModel, Field
@@ -35,6 +35,18 @@ class LoadCsvConfig(BaseModel):
     file_id: str = Field(min_length=1, description="Id of a data file in the run's project.")
 
 
+class LoadJsonConfig(BaseModel):
+    file_id: str = Field(min_length=1, description="Id of a JSON data file in the run's project.")
+    lines: bool = Field(default=False, description="Read newline-delimited JSON records.")
+
+
+class LoadExcelConfig(BaseModel):
+    file_id: str = Field(min_length=1, description="Id of an Excel data file in the run's project.")
+    sheet_name: int | str = Field(
+        default=0, description="Sheet index or name to read; defaults to the first sheet."
+    )
+
+
 class ScaleConfig(BaseModel):
     columns: list[str] = Field(
         default_factory=list, description="Columns to scale; empty means all numeric columns."
@@ -46,7 +58,16 @@ class TrainConfig(BaseModel):
 
 
 class ExportConfig(BaseModel):
-    name: str = Field(min_length=1, description="File name under the app's outputs directory.")
+    name: str = Field(
+        min_length=1, description="File name. Project exports add a number if the name is taken."
+    )
+    location: Literal["outputs", "project"] = Field(
+        default="outputs", description="Save under app outputs or as a file in this project."
+    )
+
+
+class ExportDatasetConfig(ExportConfig):
+    """Settings for serializing a dataset based on its file extension."""
 
 
 LOAD_CSV = BlockDefinition.from_config_model(
@@ -55,6 +76,24 @@ LOAD_CSV = BlockDefinition.from_config_model(
     version="0.1.0",
     description="Read a stored CSV data file into a dataset.",
     config_model=LoadCsvConfig,
+    outputs=(Port(name="data", data_type=DATASET),),
+)
+
+LOAD_JSON = BlockDefinition.from_config_model(
+    id="data.load_json",
+    name="Load JSON",
+    version="0.1.0",
+    description="Read a stored JSON data file into a dataset.",
+    config_model=LoadJsonConfig,
+    outputs=(Port(name="data", data_type=DATASET),),
+)
+
+LOAD_EXCEL = BlockDefinition.from_config_model(
+    id="data.load_excel",
+    name="Load Excel",
+    version="0.1.0",
+    description="Read a sheet from a stored Excel workbook into a dataset.",
+    config_model=LoadExcelConfig,
     outputs=(Port(name="data", data_type=DATASET),),
 )
 
@@ -85,12 +124,29 @@ EXPORT = BlockDefinition.from_config_model(
     id="export.file",
     name="Export artifact",
     version="0.1.0",
-    description="Write a stored artifact to a file in the outputs directory.",
+    description="Write a stored artifact to app outputs or the current project.",
     config_model=ExportConfig,
     inputs=(Port(name="artifact", data_type=ARTIFACT),),
 )
 
-REAL_BLOCKS: tuple[BlockDefinition, ...] = (LOAD_CSV, SCALE, TRAIN, EXPORT)
+EXPORT_DATASET = BlockDefinition.from_config_model(
+    id="export.dataset",
+    name="Export dataset",
+    version="0.1.0",
+    description="Write a dataset as CSV, JSON, or Excel based on the file extension.",
+    config_model=ExportDatasetConfig,
+    inputs=(Port(name="data", data_type=DATASET),),
+)
+
+REAL_BLOCKS: tuple[BlockDefinition, ...] = (
+    LOAD_CSV,
+    LOAD_JSON,
+    LOAD_EXCEL,
+    SCALE,
+    TRAIN,
+    EXPORT,
+    EXPORT_DATASET,
+)
 
 
 def _require_columns(frame: pd.DataFrame, columns: Iterable[str]) -> None:
@@ -105,6 +161,34 @@ def run_load_csv(
     """Read a project data file as CSV and emit it as a dataset."""
     settings = LoadCsvConfig.model_validate(config)
     frame = pd.read_csv(io.BytesIO(context.read_data_file(settings.file_id)))
+    log(f"loaded {len(frame)} rows from {settings.file_id}")
+    return {"data": Dataset(frame)}
+
+
+def run_load_json(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any], context: BlockContext, log: LogSink
+) -> Mapping[str, Any]:
+    """Read a project JSON file as a dataset."""
+    settings = LoadJsonConfig.model_validate(config)
+    frame = pd.read_json(
+        io.BytesIO(context.read_data_file(settings.file_id)),
+        lines=settings.lines,
+        # pandas documents False to disable conversion, but its annotation omits it.
+        dtype=False,  # pyright: ignore[reportArgumentType]
+        convert_axes=False,
+    )
+    log(f"loaded {len(frame)} rows from {settings.file_id}")
+    return {"data": Dataset(frame)}
+
+
+def run_load_excel(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any], context: BlockContext, log: LogSink
+) -> Mapping[str, Any]:
+    """Read a sheet from a project Excel file as a dataset."""
+    settings = LoadExcelConfig.model_validate(config)
+    frame = pd.read_excel(
+        io.BytesIO(context.read_data_file(settings.file_id)), sheet_name=settings.sheet_name
+    )
     log(f"loaded {len(frame)} rows from {settings.file_id}")
     return {"data": Dataset(frame)}
 
@@ -142,22 +226,81 @@ def run_train(
 def run_export(
     *, config: Mapping[str, Any], inputs: Mapping[str, Any], context: BlockContext, log: LogSink
 ) -> Mapping[str, Any]:
-    """Write an artifact's bytes to a named file in the outputs directory."""
+    """Write an artifact's bytes to outputs or back into the current project."""
     settings = ExportConfig.model_validate(config)
-    name = Path(settings.name).name
-    if name != settings.name or name in {"", ".", ".."}:
-        raise ValueError("export name must be a plain file name")
+    name = _validate_export_name(settings.name)
     ref = as_artifact(inputs["artifact"])
-    destination = get_paths().outputs / name
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_bytes(context.read_artifact(ref))
+    destination = _write_export(name, context.read_artifact(ref), settings.location, context)
     log(f"exported {ref.id} to {destination}")
     return {}
 
 
+def run_export_dataset(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any], context: BlockContext, log: LogSink
+) -> Mapping[str, Any]:
+    """Serialize a dataset to CSV, JSON, or Excel and save it to the chosen location."""
+    settings = ExportDatasetConfig.model_validate(config)
+    name = _validate_export_name(settings.name)
+    suffix = Path(name).suffix.lower()
+    frame = as_dataset(inputs["data"]).frame
+    output = io.BytesIO()
+    if suffix == ".csv":
+        csv_output = io.StringIO()
+        frame.to_csv(csv_output, index=False)
+        output.write(csv_output.getvalue().encode("utf-8"))
+    elif suffix == ".json":
+        json_data = frame.to_json(orient="records", indent=2, force_ascii=False)
+        if json_data is None:
+            raise ValueError("dataset could not be serialized as JSON")
+        output.write(json_data.encode("utf-8"))
+    elif suffix == ".xlsx":
+        with pd.ExcelWriter(output, engine="openpyxl") as writer:
+            frame.to_excel(writer, index=False, sheet_name="Sheet1")
+            for row in writer.sheets["Sheet1"].iter_rows():
+                for cell in row:
+                    if cell.data_type == "f":
+                        cell.data_type = "s"  # The dataset supplied a literal string.
+    else:
+        raise ValueError("dataset export name must end in .csv, .json, or .xlsx")
+    destination = _write_export(name, output.getvalue(), settings.location, context)
+    log(f"exported dataset with {len(frame)} rows to {destination}")
+    return {}
+
+
+def _validate_export_name(name: str) -> str:
+    if (
+        not name.strip()
+        or name != name.strip()
+        or Path(name).name != name
+        or "/" in name
+        or "\\" in name
+        or name in {".", ".."}
+    ):
+        raise ValueError("export name must be a plain file name")
+    return name
+
+
+def _write_export(name: str, data: bytes, location: str, context: BlockContext) -> str:
+    if location == "project":
+        if context.data_files is None:
+            raise RuntimeError("no data file store is available to this run")
+        if context.project_id is None:
+            raise RuntimeError("cannot save an export without a project")
+        saved = context.data_files.save_unique(context.project_id, name, data)
+        return f"project file {saved.id} ({saved.name})"
+
+    destination = get_paths().outputs / name
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(data)
+    return str(destination)
+
+
 REAL_RUNNERS: dict[str, BlockRunnerLike] = {
     "data.load_csv": run_load_csv,
+    "data.load_json": run_load_json,
+    "data.load_excel": run_load_excel,
     "features.scale": run_scale,
     "model.train": run_train,
     "export.file": run_export,
+    "export.dataset": run_export_dataset,
 }
