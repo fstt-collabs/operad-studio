@@ -1,0 +1,217 @@
+"""Unit tests for model evaluation and metrics blocks."""
+
+from __future__ import annotations
+
+import pandas as pd
+import pytest
+from sklearn.datasets import make_classification, make_regression
+from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.tree import DecisionTreeClassifier
+
+from operad_studio.blocks.evaluation import (
+    run_classification_metrics,
+    run_cross_validate,
+    run_regression_metrics,
+)
+from operad_studio.blocks.values import Dataset, Metrics, Model
+
+
+@pytest.fixture
+def classification_data() -> Dataset:
+    X, y = make_classification(
+        n_samples=100,
+        n_features=4,
+        n_informative=3,
+        n_redundant=0,
+        n_classes=2,
+        random_state=42,
+    )
+    df = pd.DataFrame(X, columns=["f1", "f2", "f3", "f4"])
+    df["target"] = y
+    return Dataset(frame=df)
+
+
+@pytest.fixture
+def multiclass_data() -> Dataset:
+    X, y = make_classification(
+        n_samples=120,
+        n_features=4,
+        n_informative=4,
+        n_redundant=0,
+        n_classes=3,
+        n_clusters_per_class=1,
+        random_state=42,
+    )
+    df = pd.DataFrame(X, columns=["f1", "f2", "f3", "f4"])
+    df["target"] = y
+    return Dataset(frame=df)
+
+
+@pytest.fixture
+def regression_data() -> Dataset:
+    X, y, *_ = make_regression(
+        n_samples=100,
+        n_features=4,
+        noise=0.1,
+        random_state=42,
+    )
+    df = pd.DataFrame(X, columns=["f1", "f2", "f3", "f4"])
+    # Shift target away from zero for MAPE testing
+    df["target"] = y + 50.0
+    return Dataset(frame=df)
+
+
+def test_classification_metrics_binary(classification_data: Dataset) -> None:
+    clf = LogisticRegression()
+    df = classification_data.frame
+    clf.fit(df.drop(columns=["target"]), df["target"])
+    model = Model(estimator=clf)
+
+    logs: list[str] = []
+    result = run_classification_metrics(
+        config={"target": "target", "average": "macro", "roc_auc": True},
+        inputs={"model": model, "data": classification_data},
+        log=logs.append,
+    )
+
+    metrics = result["metrics"]
+    assert isinstance(metrics, Metrics)
+    assert "accuracy" in metrics.values
+    assert "precision" in metrics.values
+    assert "recall" in metrics.values
+    assert "f1" in metrics.values
+    assert "roc_auc" in metrics.values
+    assert metrics.values["accuracy"] is not None and metrics.values["accuracy"] > 0.8
+    assert metrics.values["roc_auc"] is not None and metrics.values["roc_auc"] > 0.8
+    assert len(logs) >= 2
+
+
+def test_classification_metrics_multiclass(multiclass_data: Dataset) -> None:
+    clf = LogisticRegression(max_iter=200)
+    df = multiclass_data.frame
+    clf.fit(df.drop(columns=["target"]), df["target"])
+    model = Model(estimator=clf)
+
+    result = run_classification_metrics(
+        config={"target": "target", "average": "weighted", "roc_auc": True},
+        inputs={"model": model, "data": multiclass_data},
+        log=lambda _: None,
+    )
+
+    metrics = result["metrics"]
+    assert isinstance(metrics, Metrics)
+    assert metrics.values["accuracy"] is not None
+    assert metrics.values["roc_auc"] is not None
+
+
+def test_classification_metrics_no_predict_proba(classification_data: Dataset) -> None:
+    class DummyNoProba:
+        def predict(self, X: pd.DataFrame) -> list[int]:
+            return [0] * len(X)
+
+    model = Model(estimator=DummyNoProba())
+    logs: list[str] = []
+    result = run_classification_metrics(
+        config={"target": "target", "roc_auc": True},
+        inputs={"model": model, "data": classification_data},
+        log=logs.append,
+    )
+    metrics = result["metrics"]
+    assert metrics.values["roc_auc"] is None
+    assert any("skipping ROC-AUC" in log for log in logs)
+
+
+def test_classification_metrics_missing_target(classification_data: Dataset) -> None:
+    clf = DecisionTreeClassifier().fit(
+        classification_data.frame.drop(columns=["target"]),
+        classification_data.frame["target"],
+    )
+    with pytest.raises(ValueError, match="target column 'wrong_target' not found"):
+        run_classification_metrics(
+            config={"target": "wrong_target"},
+            inputs={"model": Model(estimator=clf), "data": classification_data},
+            log=lambda _: None,
+        )
+
+
+def test_classification_metrics_wrong_model_type(classification_data: Dataset) -> None:
+    with pytest.raises(TypeError, match="expected a Model"):
+        run_classification_metrics(
+            config={"target": "target"},
+            inputs={"model": "not_a_model", "data": classification_data},
+            log=lambda _: None,
+        )
+
+
+def test_regression_metrics(regression_data: Dataset) -> None:
+    reg = LinearRegression()
+    df = regression_data.frame
+    reg.fit(df.drop(columns=["target"]), df["target"])
+    model = Model(estimator=reg)
+
+    logs: list[str] = []
+    result = run_regression_metrics(
+        config={"target": "target", "mape": True},
+        inputs={"model": model, "data": regression_data},
+        log=logs.append,
+    )
+
+    metrics = result["metrics"]
+    assert isinstance(metrics, Metrics)
+    assert "mae" in metrics.values
+    assert "mse" in metrics.values
+    assert "rmse" in metrics.values
+    assert "r2" in metrics.values
+    assert "mape" in metrics.values
+    assert metrics.values["r2"] is not None and metrics.values["r2"] > 0.95
+    assert metrics.values["mape"] is not None
+
+
+def test_regression_metrics_mape_with_zero() -> None:
+    df = pd.DataFrame({"x": [1, 2, 3], "target": [0.0, 1.0, 2.0]})
+    reg = LinearRegression().fit(df[["x"]], df["target"])
+    logs: list[str] = []
+    result = run_regression_metrics(
+        config={"target": "target", "mape": True},
+        inputs={"model": Model(estimator=reg), "data": Dataset(frame=df)},
+        log=logs.append,
+    )
+    metrics = result["metrics"]
+    assert metrics.values["mape"] is None
+    assert any("MAPE is undefined" in log for log in logs)
+
+
+def test_cross_validate_classification(classification_data: Dataset) -> None:
+    clf = LogisticRegression()
+    model = Model(estimator=clf)
+
+    logs: list[str] = []
+    result = run_cross_validate(
+        config={"target": "target", "cv": 3, "scoring": "accuracy"},
+        inputs={"model": model, "data": classification_data},
+        log=logs.append,
+    )
+
+    metrics = result["metrics"]
+    assert isinstance(metrics, Metrics)
+    assert "accuracy_mean" in metrics.values
+    assert "accuracy_std" in metrics.values
+    assert metrics.values["accuracy_mean"] is not None and metrics.values["accuracy_mean"] > 0.7
+    assert any("running 3-fold cross-validation" in log for log in logs)
+
+
+def test_cross_validate_regression(regression_data: Dataset) -> None:
+    reg = LinearRegression()
+    model = Model(estimator=reg)
+
+    result = run_cross_validate(
+        config={"target": "target", "cv": 4, "scoring": "r2"},
+        inputs={"model": model, "data": regression_data},
+        log=lambda _: None,
+    )
+
+    metrics = result["metrics"]
+    assert isinstance(metrics, Metrics)
+    assert "r2_mean" in metrics.values
+    assert "r2_std" in metrics.values
+    assert metrics.values["r2_mean"] is not None and metrics.values["r2_mean"] > 0.9
