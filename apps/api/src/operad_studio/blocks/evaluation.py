@@ -1,0 +1,303 @@
+"""Evaluation blocks: classification and regression metrics plus cross-validation.
+
+Each block receives a fitted :class:`~operad_studio.blocks.values.Model` and a
+labelled :class:`~operad_studio.blocks.values.Dataset`, computes the requested
+scores, and emits a :class:`~operad_studio.blocks.values.Metrics` value that
+downstream diagnostic or export blocks can consume.
+
+Supported blocks
+----------------
+``eval.classification_metrics``
+    Accuracy, precision, recall, F1 (macro-averaged) and ROC-AUC for binary
+    and multiclass classifiers.
+
+``eval.regression_metrics``
+    MAE, MSE, RMSE, R², and MAPE for regression estimators.
+
+``eval.cross_validate``
+    K-fold cross-validation; reports mean and standard deviation for the chosen
+    scoring metric across folds.
+"""
+
+from __future__ import annotations
+
+import warnings
+from collections.abc import Callable, Mapping
+from typing import Any, Literal, cast
+
+import numpy as np
+import pandas as pd
+from pydantic import BaseModel, Field
+from sklearn.model_selection import cross_val_score
+
+from operad_studio.blocks.contracts import BlockDefinition, Port
+from operad_studio.blocks.types import DATASET, METRICS, MODEL
+from operad_studio.blocks.values import Metrics, Model, as_dataset
+
+# ---------------------------------------------------------------------------
+# Config models
+# ---------------------------------------------------------------------------
+
+
+class ClassificationMetricsConfig(BaseModel):
+    target: str = Field(min_length=1, description="Column with the true class labels.")
+    average: Literal["macro", "micro", "weighted", "binary"] = Field(
+        default="macro",
+        description="Averaging strategy for precision, recall, and F1.",
+    )
+    roc_auc: bool = Field(
+        default=True,
+        description=(
+            "Compute ROC-AUC. Requires the estimator to expose predict_proba; "
+            "set to False for estimators that do not."
+        ),
+    )
+
+
+class RegressionMetricsConfig(BaseModel):
+    target: str = Field(min_length=1, description="Column with the true continuous target.")
+    mape: bool = Field(
+        default=False,
+        description=(
+            "Also compute mean absolute percentage error. "
+            "Undefined when any true value is zero; set to False to skip it."
+        ),
+    )
+
+
+class CrossValidateConfig(BaseModel):
+    target: str = Field(min_length=1, description="Column with the target variable.")
+    cv: int = Field(default=5, ge=2, le=20, description="Number of cross-validation folds.")
+    scoring: Literal[
+        "accuracy",
+        "f1_macro",
+        "f1_weighted",
+        "roc_auc",
+        "r2",
+        "neg_mean_squared_error",
+        "neg_mean_absolute_error",
+    ] = Field(default="accuracy", description="Scikit-learn scoring string.")
+
+
+# ---------------------------------------------------------------------------
+# Block definitions
+# ---------------------------------------------------------------------------
+
+CLASSIFICATION_METRICS = BlockDefinition.from_config_model(
+    id="eval.classification_metrics",
+    name="Classification Metrics",
+    version="0.1.0",
+    description=(
+        "Compute accuracy, precision, recall, F1, and optionally ROC-AUC "
+        "for a fitted classifier against a labelled dataset."
+    ),
+    config_model=ClassificationMetricsConfig,
+    inputs=(
+        Port(name="model", data_type=MODEL),
+        Port(name="data", data_type=DATASET),
+    ),
+    outputs=(Port(name="metrics", data_type=METRICS),),
+)
+
+REGRESSION_METRICS = BlockDefinition.from_config_model(
+    id="eval.regression_metrics",
+    name="Regression Metrics",
+    version="0.1.0",
+    description=(
+        "Compute MAE, MSE, RMSE, R², and optionally MAPE "
+        "for a fitted regressor against a labelled dataset."
+    ),
+    config_model=RegressionMetricsConfig,
+    inputs=(
+        Port(name="model", data_type=MODEL),
+        Port(name="data", data_type=DATASET),
+    ),
+    outputs=(Port(name="metrics", data_type=METRICS),),
+)
+
+CROSS_VALIDATE = BlockDefinition.from_config_model(
+    id="eval.cross_validate",
+    name="Cross-Validate",
+    version="0.1.0",
+    description=(
+        "Run k-fold cross-validation on a fitted estimator and report "
+        "the mean and standard deviation of the chosen scoring metric."
+    ),
+    config_model=CrossValidateConfig,
+    inputs=(
+        Port(name="model", data_type=MODEL),
+        Port(name="data", data_type=DATASET),
+    ),
+    outputs=(Port(name="metrics", data_type=METRICS),),
+)
+
+EVAL_BLOCKS: tuple[BlockDefinition, ...] = (
+    CLASSIFICATION_METRICS,
+    REGRESSION_METRICS,
+    CROSS_VALIDATE,
+)
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _split_xy(frame: pd.DataFrame, target: str) -> tuple[pd.DataFrame, pd.Series]:
+    """Return (X, y) after validating the target column is present."""
+    if target not in frame.columns:
+        raise ValueError(
+            f"target column {target!r} not found; available columns: {list(frame.columns)}"
+        )
+    return frame.drop(columns=[target]), cast(pd.Series, frame[target])
+
+
+def _check_model(value: Any) -> Model:
+    """Validate that the port value is a fitted Model."""
+    if not isinstance(value, Model):
+        raise TypeError(f"expected a Model for the model port, got {type(value).__name__}")
+    return value
+
+
+# ---------------------------------------------------------------------------
+# Runners
+# ---------------------------------------------------------------------------
+
+
+def run_classification_metrics(
+    *,
+    config: Mapping[str, Any],
+    inputs: Mapping[str, Any],
+    log: Callable[[str], None],
+) -> Mapping[str, Any]:
+    """Compute classification metrics for a fitted classifier."""
+    from sklearn.metrics import (
+        accuracy_score,
+        f1_score,
+        precision_score,
+        recall_score,
+        roc_auc_score,
+    )
+
+    cfg = ClassificationMetricsConfig.model_validate(config)
+    model = _check_model(inputs["model"])
+    dataset = as_dataset(inputs["data"])
+
+    X, y_true = _split_xy(dataset.frame, cfg.target)
+    estimator = model.estimator
+
+    log(f"predicting {len(X)} samples with {type(estimator).__name__}")
+    y_pred = estimator.predict(X)
+
+    average = cfg.average
+    zero_div = cast(Any, 0)
+    scores: dict[str, float | None] = {
+        "accuracy": float(accuracy_score(y_true, y_pred)),
+        "precision": float(
+            precision_score(y_true, y_pred, average=average, zero_division=zero_div)
+        ),
+        "recall": float(recall_score(y_true, y_pred, average=average, zero_division=zero_div)),
+        "f1": float(f1_score(y_true, y_pred, average=average, zero_division=zero_div)),
+    }
+    log(f"accuracy={scores['accuracy']:.4f} f1={scores['f1']:.4f} (average={average})")
+
+    if cfg.roc_auc:
+        try:
+            if hasattr(estimator, "predict_proba"):
+                y_score = estimator.predict_proba(X)
+                classes = estimator.classes_
+                if len(classes) == 2:
+                    # Binary: use probability of the positive class.
+                    y_score = y_score[:, 1]
+                    auc = float(roc_auc_score(y_true, y_score))
+                else:
+                    auc = float(roc_auc_score(y_true, y_score, multi_class="ovr", average=average))
+            else:
+                log("estimator has no predict_proba; skipping ROC-AUC")
+                auc = None
+        except Exception as exc:
+            log(f"ROC-AUC could not be computed: {exc}")
+            auc = None
+        scores["roc_auc"] = auc
+
+    return {"metrics": Metrics(values=scores)}
+
+
+def run_regression_metrics(
+    *,
+    config: Mapping[str, Any],
+    inputs: Mapping[str, Any],
+    log: Callable[[str], None],
+) -> Mapping[str, Any]:
+    """Compute regression metrics for a fitted regressor."""
+    from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+
+    cfg = RegressionMetricsConfig.model_validate(config)
+    model = _check_model(inputs["model"])
+    dataset = as_dataset(inputs["data"])
+
+    X, y_true = _split_xy(dataset.frame, cfg.target)
+    estimator = model.estimator
+
+    log(f"predicting {len(X)} samples with {type(estimator).__name__}")
+    y_pred = estimator.predict(X)
+
+    mse = float(mean_squared_error(y_true, y_pred))
+    scores: dict[str, float | None] = {
+        "mae": float(mean_absolute_error(y_true, y_pred)),
+        "mse": mse,
+        "rmse": float(np.sqrt(mse)),
+        "r2": float(r2_score(y_true, y_pred)),
+    }
+    log(f"r2={scores['r2']:.4f} rmse={scores['rmse']:.4f}")
+
+    if cfg.mape:
+        y_true_arr = np.asarray(y_true, dtype=float)
+        if np.any(y_true_arr == 0):
+            log("true values contain zeros; MAPE is undefined — reporting None")
+            scores["mape"] = None
+        else:
+            scores["mape"] = float(np.mean(np.abs((y_true_arr - y_pred) / y_true_arr)) * 100)
+
+    return {"metrics": Metrics(values=scores)}
+
+
+def run_cross_validate(
+    *,
+    config: Mapping[str, Any],
+    inputs: Mapping[str, Any],
+    log: Callable[[str], None],
+) -> Mapping[str, Any]:
+    """Run k-fold cross-validation and report mean ± std of the scoring metric."""
+    cfg = CrossValidateConfig.model_validate(config)
+    model = _check_model(inputs["model"])
+    dataset = as_dataset(inputs["data"])
+
+    X, y = _split_xy(dataset.frame, cfg.target)
+    estimator = model.estimator
+
+    log(
+        f"running {cfg.cv}-fold cross-validation "
+        f"with scoring={cfg.scoring!r} on {type(estimator).__name__}"
+    )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        cv_scores = cross_val_score(estimator, X, y, cv=cfg.cv, scoring=cfg.scoring)
+
+    mean_score = float(np.mean(cv_scores))
+    std_score = float(np.std(cv_scores))
+    log(f"{cfg.scoring}: mean={mean_score:.4f} std={std_score:.4f}")
+
+    metric_name = cfg.scoring.lstrip("neg_")
+    scores: dict[str, float | None] = {
+        f"{metric_name}_mean": mean_score,
+        f"{metric_name}_std": std_score,
+    }
+    return {"metrics": Metrics(values=scores)}
+
+
+EVAL_RUNNERS: dict[str, Any] = {
+    "eval.classification_metrics": run_classification_metrics,
+    "eval.regression_metrics": run_regression_metrics,
+    "eval.cross_validate": run_cross_validate,
+}
