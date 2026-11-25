@@ -40,6 +40,9 @@ A dataset is always copied before a block changes it, so upstream values are nev
 | `data.load_excel` | Reads one sheet of a project `.xlsx` workbook into a `Dataset`. |
 | `features.scale` | Standardizes numeric columns into a new `Dataset`. |
 | `model.train` | Fits a linear regression and emits a `Model` plus a fitted model artifact. |
+| `eval.classification_metrics` | Computes classification scores (accuracy, precision, recall, F1, ROC-AUC) for a fitted model. |
+| `eval.regression_metrics` | Computes regression scores (MAE, MSE, RMSE, R², MAPE) for a fitted regressor. |
+| `eval.cross_validate` | Evaluates an estimator via k-fold cross-validation and reports mean and std. |
 | `export.file` | Writes an artifact's bytes to app outputs or to the project. |
 | `export.dataset` | Writes a dataset as CSV, JSON, or XLSX to app outputs or to the project. |
 
