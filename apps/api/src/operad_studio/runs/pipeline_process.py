@@ -29,8 +29,9 @@ from typing import Any
 from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.registry import BlockRunnerRegistry, builtin_runner_registry
 from operad_studio.pipelines.executor import PipelineExecutor
-from operad_studio.pipelines.models import RunStatus, WiredPipeline
+from operad_studio.pipelines.models import WiredPipeline
 from operad_studio.runs.recorder import RunRecorder
+from operad_studio.status import RunStatus
 
 _NATIVE_THREAD_VARS = (
     "OMP_NUM_THREADS",
@@ -136,10 +137,13 @@ class PipelineProcessCall:
             raise RuntimeError(self._result["error"])
         return RunStatus(self._result["status"])
 
-    def cancel(self) -> None:
-        """Terminate this run's process; escalate to SIGKILL if it will not stop."""
+    def cancel(self) -> bool:
+        """Terminate this run's process; escalate to SIGKILL if it will not stop.
+
+        Returns true for the first caller to request cancellation.
+        """
         if self._cancelled:
-            return
+            return False
         self._cancelled = True
         if self.process.is_alive():
             self.process.terminate()
@@ -147,6 +151,7 @@ class PipelineProcessCall:
             if self.process.is_alive():
                 self.process.kill()
                 self.process.join(timeout=1)
+        return True
 
 
 def start_pipeline(spec: PipelineProcessSpec) -> PipelineProcessCall:
