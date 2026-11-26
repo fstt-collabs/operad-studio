@@ -137,7 +137,9 @@ class RunSupervisor:
     def cancel(self, run_id: str) -> bool:
         """Kill an in-flight run and finalize its status before returning.
 
-        Returns false for an unknown or already finished run.
+        Returns false for an unknown or already finished run, or when another
+        caller already requested cancellation. A watcher that finalizes the
+        killed run first still counts as a successful cancellation here.
         """
         with self._lock:
             active = self._active.get(run_id)
@@ -148,13 +150,19 @@ class RunSupervisor:
             return False
 
         if active.call is not None:
-            active.call.cancel()
+            cancelled_here = active.call.cancel()
             remove_pid(run_id)
-            # The worker may have finished while we were deciding. Only a
-            # cancellation that actually finalized the run discards its
-            # artifacts; a successful run must keep them.
-            if self._store.finalize_cancelled(run_id):
+            # The watcher may finalize the killed run first. That still counts
+            # as our cancellation if we requested the kill; a run that finished
+            # on its own does not.
+            finalized = self._store.finalize_cancelled(run_id)
+            if finalized:
                 self._discard_artifacts(run_id)
+                return True
+            if not cancelled_here:
+                return False
+            record = self._store.get(run_id)
+            return record is not None and record.status is RunStatus.CANCELLED
         elif active.cancel is not None:
             active.cancel.set()
         return True
@@ -164,14 +172,15 @@ class RunSupervisor:
         return self._store.get(run_id)
 
     def shutdown(self, *, wait: bool = False) -> None:
-        """Kill all active runs and stop accepting new ones."""
+        """Kill all active runs, finalize them, and stop accepting new ones."""
         with self._lock:
             actives = tuple(self._active.values())
         for active in actives:
             if active.call is not None:
                 active.call.cancel()
                 remove_pid(active.call.run_id)
-                self._store.finalize_cancelled(active.call.run_id)
+                if self._store.finalize_cancelled(active.call.run_id):
+                    self._discard_artifacts(active.call.run_id)
             elif active.cancel is not None:
                 active.cancel.set()
         self._pool.shutdown(wait=wait)

@@ -69,6 +69,23 @@ def _runner_factory(
     return _RunnerFactory(runners)
 
 
+class _NoopCall:
+    """A worker handle whose cancellation was already requested."""
+
+    def __init__(self, run_id: str) -> None:
+        self.run_id = run_id
+
+    def cancel(self) -> bool:
+        return False
+
+
+class _FirstCall(_NoopCall):
+    """A worker handle that accepts the first cancellation request."""
+
+    def cancel(self) -> bool:
+        return True
+
+
 def _pid_runner(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
     """Module-level runner so a spawned process can import it."""
     return {"value": os.getpid()}
@@ -413,7 +430,7 @@ def test_cancel_rejects_unknown_runs() -> None:
         supervisor.shutdown(wait=True)
 
 
-def test_cancel_only_discards_artifacts_when_it_finalizes(
+def test_cancel_neither_discards_nor_reports_a_run_the_watcher_finalized(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class _WorkerAlreadyFinished:
@@ -423,16 +440,62 @@ def test_cancel_only_discards_artifacts_when_it_finalizes(
         def finalize_cancelled(self, run_id: str) -> bool:
             return False
 
-    class _Call:
-        def cancel(self) -> None:
-            return None
-
     supervisor = _supervisor()
     monkeypatch.setattr(supervisor, "_store", _WorkerAlreadyFinished())
     discarded: list[str] = []
     monkeypatch.setattr(supervisor, "_discard_artifacts", discarded.append)
-    active = _ActiveRun(future=Future[None](), call=cast(PipelineProcessCall, _Call()))
+    active = _ActiveRun(
+        future=Future[None](), call=cast(PipelineProcessCall, _NoopCall("won-by-worker"))
+    )
     supervisor._active["won-by-worker"] = active
 
-    assert supervisor.cancel("won-by-worker") is True
+    assert supervisor.cancel("won-by-worker") is False
     assert discarded == []
+
+
+def test_cancel_reports_success_when_the_watcher_finalizes_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _WatcherWon:
+        def __init__(self) -> None:
+            self.lookups = 0
+
+        def get(self, run_id: str) -> RunRecord:
+            self.lookups += 1
+            status = RunStatus.RUNNING if self.lookups == 1 else RunStatus.CANCELLED
+            return RunRecord(id=run_id, status=status)
+
+        def finalize_cancelled(self, run_id: str) -> bool:
+            return False
+
+    supervisor = _supervisor()
+    monkeypatch.setattr(supervisor, "_store", _WatcherWon())
+    discarded: list[str] = []
+    monkeypatch.setattr(supervisor, "_discard_artifacts", discarded.append)
+    supervisor._active["watcher-won"] = _ActiveRun(
+        future=Future[None](), call=cast(PipelineProcessCall, _FirstCall("watcher-won"))
+    )
+
+    assert supervisor.cancel("watcher-won") is True
+    assert discarded == []
+
+
+def test_shutdown_discards_only_runs_it_finalizes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Store:
+        def finalize_cancelled(self, run_id: str) -> bool:
+            return run_id == "claimed"
+
+    supervisor = _supervisor()
+    monkeypatch.setattr(supervisor, "_store", _Store())
+    discarded: list[str] = []
+    monkeypatch.setattr(supervisor, "_discard_artifacts", discarded.append)
+    for run_id in ("claimed", "won-by-worker"):
+        supervisor._active[run_id] = _ActiveRun(
+            future=Future[None](), call=cast(PipelineProcessCall, _NoopCall(run_id))
+        )
+
+    supervisor.shutdown(wait=False)
+
+    assert discarded == ["claimed"]

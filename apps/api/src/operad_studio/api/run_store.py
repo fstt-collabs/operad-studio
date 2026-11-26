@@ -22,7 +22,6 @@ from sqlalchemy.orm import Session
 
 from operad_studio.api.db import SessionLocal
 from operad_studio.api.models import BlockRun, PipelineRun, RunEventRecord
-from operad_studio.pipelines.models import RunStatus
 from operad_studio.runs.events import (
     BlockFailed,
     BlockSkipped,
@@ -32,6 +31,7 @@ from operad_studio.runs.events import (
 )
 from operad_studio.runs.models import BlockRunRecord, LogEntry, RunRecord
 from operad_studio.runs.recorder import RunObserver, RunRecorder
+from operad_studio.status import RunStatus
 
 _INTERRUPTED = "Run interrupted by application restart"
 _CANCELLED = "Run cancelled by user"
