@@ -44,6 +44,8 @@ The [run supervisor](runs.md) isolates each run in its own spawned process; ther
 
 Native thread counts (`OMP_NUM_THREADS`, `MKL_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `NUMEXPR_NUM_THREADS`, `VECLIB_MAXIMUM_THREADS`) are capped at one before numerical libraries load in the worker, so block parallelism does not multiply into hundreds of BLAS threads.
 
+Runners remain ordinary synchronous callables, not coroutines. They never run on the API's request thread or event loop: `POST /api/runs` returns immediately and block logic executes in the spawned worker (or, with `isolate=False`, on the supervisor's thread pool). A long fit therefore does not block the app or other runs, and no runner needs to be `async def`.
+
 ## Runner context
 
 A block that needs services outside the pipeline often needs more than its config and inputs. Declaring a keyword-only `context` parameter opts a runner into receiving a `BlockContext`, bound by the executor to the current run and block instance:
@@ -100,7 +102,7 @@ Live values such as DataFrames and fitted estimators stay in `outputs` for downs
 run = executor.run(pipeline, should_cancel=cancel_event.is_set)
 ```
 
-When it returns true, no further blocks start and every block that has not begun is skipped with the reason `cancelled`; blocks already running are allowed to finish. This is a cooperative hint for in-process use. Runs started through `POST /api/runs` instead have their whole process terminated by the [run supervisor](runs.md#cancellation), so a block stuck in a native call can be stopped too. The parent finalizes the run as `cancelled` and discards the artifacts the aborted run produced.
+When it returns true, no further blocks start and every block that has not begun is skipped with the reason `cancelled`; blocks already running are allowed to finish. This is only a dispatch-boundary hint: the runner contract has no cancellation callback, and there is no way to interrupt a block in the middle of a fit. Runs started through `POST /api/runs` are stopped at the pipeline boundary instead — the [run supervisor](runs.md#cancellation) terminates the whole worker process, and whatever block was executing ends with it, including one stuck inside a native call. The parent finalizes the run as `cancelled` and discards the artifacts the aborted run produced.
 
 ## Observability
 

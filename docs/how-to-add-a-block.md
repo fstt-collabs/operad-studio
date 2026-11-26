@@ -32,7 +32,7 @@ Ids are lowercase dotted identifiers, unique in the registry. Port names are low
 
 ## 2. Write a runner
 
-A runner is a callable with keyword-only `config` and `inputs`; it returns a mapping from output port name to value. Declare `log` and/or `context` only if you need them — the executor inspects the signature and passes just the services you asked for. A whole pipeline runs in its own process, so cancelling a run terminates that process; runners do not need a cancellation callback of their own.
+A runner is a callable with keyword-only `config` and `inputs`; it returns a mapping from output port name to value. Declare `log` and/or `context` only if you need them — the executor inspects the signature and passes just the services you asked for. A whole pipeline runs in its own process, so cancelling a run terminates that process; runners do not need a cancellation callback of their own. A runner already executing is never asked to stop — a fit cannot be wound down cleanly from the outside — so cancellation ends the block along with the pipeline process.
 
 ```python
 from collections.abc import Mapping
@@ -67,4 +67,4 @@ Add a test module under `apps/api/tests` that covers the definition's ports and 
 
 ## 5. Update the docs and keep the catalog in sync
 
-Add the block id and a one-line description to the table in [blocks](blocks.md#registry) and, if it changes how a service is used, the relevant note ([data files](data-files.md), [artifacts](artifacts.md), or [execution](execution.md)). Configuration options come from the Pydantic model's field descriptions, so the catalog returned by `GET /api/blocks` stays in sync automatically. CPU-bound blocks need no special marker: each pipeline run already gets its own process, which also means cancelling the run can stop a block stuck in a native call. Runners loaded in that process must be importable module-level callables; the in-process `RunSupervisor(isolate=False)` path is for tests with locally defined runners.
+Add the block id and a one-line description to the table in [blocks](blocks.md#registry) and, if it changes how a service is used, the relevant note ([data files](data-files.md), [artifacts](artifacts.md), or [execution](execution.md)). Configuration options come from the Pydantic model's field descriptions, so the catalog returned by `GET /api/blocks` stays in sync automatically. CPU-bound blocks need no special marker: each pipeline run already gets its own process, and execution stays off the request thread, so a long fit does not block the app. Cancellation is at the pipeline level: it stops that process and whatever block is running in it, rather than signalling the block. Runners stay ordinary synchronous callables; they do not need to be `async def`. Runners loaded in that process must be importable module-level callables; the in-process `RunSupervisor(isolate=False)` path is for tests with locally defined runners.
