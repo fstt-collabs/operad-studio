@@ -28,10 +28,12 @@ class PipelineExecutor:
     come from the wired inputs, so every block with no unfinished predecessors
     can run at once in a bounded thread pool.
 
-    The executor never kills a runner: a whole run is isolated in its own
-    process by :class:`~operad_studio.runs.supervisor.RunSupervisor`, which
-    terminates that process on cancellation. ``should_cancel`` remains as a
-    cooperative stop hint for in-process use, checked at block boundaries.
+    The executor never kills or signals a runner: a runner mid-fit cannot be
+    interrupted. A whole run is isolated in its own process by
+    :class:`~operad_studio.runs.supervisor.RunSupervisor`, which terminates
+    that process on cancellation, ending whatever block was executing.
+    ``should_cancel`` remains a cooperative stop hint for in-process use,
+    checked only at block boundaries.
 
     State stays local to one ``run`` call; registries and executors hold no
     global state. A runner failure is captured in that block's result and all

@@ -1,9 +1,12 @@
 """Run a whole pipeline in a process that can be killed at any moment.
 
 A pipeline owns threads for its independent blocks, but no Python thread can be
-stopped safely. Isolating the run instead gives cancellation a single boundary:
-the supervisor terminates this process and finalizes the run's status in the
-parent. Every block is cancelable, including one stuck inside a native call.
+stopped safely and a runner cannot be interrupted mid-call, for example during
+a fit. Isolating the run instead gives cancellation a single boundary: the
+supervisor terminates this process and finalizes the run's status in the
+parent. Cancellation therefore stops the pipeline, not an individual block;
+whatever block is executing, even one stuck inside a native call, ends with the
+process.
 
 The child rebuilds its services from a small picklable spec and writes progress
 straight to SQLite through a recorder, so killing it loses no events from blocks
