@@ -60,12 +60,14 @@ The columns mirror the in-memory [run records](observability.md) and [artifact m
 
 `operad_studio.api.run_store.RunStore` is the only writer for the run tables. `create_run()` inserts the pending run and its block rows; its `observer(recorder)` is subscribed to a `RunRecorder` and persists each event together with the recorder's latest snapshot in one short transaction. That makes the database a readable view of a run while it is still in flight, not just after it finishes. `get()`, `list()`, and `events()` rebuild typed `RunRecord`s and `RunEvent`s from the rows.
 
-`recover_interrupted()` is called on application startup: runs left `pending` or `running` by a previous process are marked failed with an "interrupted" log event, and their running and pending blocks are finished too.
+`recover_interrupted()` is called on application startup: runs left `pending` or `running` by a previous process are marked failed with an "interrupted" log event, and their running and pending blocks are finished too. Startup first reaps worker pids recorded by `runs.pids`, so a child orphaned by a hard kill cannot write more events after recovery. `finalize_cancelled()` is the same finalization used by the supervisor when it kills a pipeline process: the run becomes `cancelled`, its running block `cancelled`, and pending blocks `skipped`, each with a log event. Both are idempotent because they only touch unfinished rows.
 
 ## Writing artifact metadata
 
 The [artifact store](artifacts.md) writes bytes and JSON files and, when given a session factory, the same metadata as an `artifact_metadata` row. The app creates that database-backed store on startup; a standalone store without a session factory stays file-only. A row links to its run only when the run already exists, so artifacts written before a run is persisted keep a null `run_id`. A failed row write removes the files written by that call.
 
+Artifacts are run-scoped intermediates, not a cache: `discard_run_artifacts()` removes every file and row belonging to a run that was cancelled or whose worker crashed, even artifacts a finished block had written completely. Exports to `outputs/` or a project are user files and are left alone. Surviving runs keep their artifacts, so `GET /api/projects/{project_id}/context` still lists them.
+
 ## Out of scope
 
-No UI reads these tables yet. The [run supervisor](runs.md) is what starts background runs and wires the store into the app lifecycle.
+No UI reads these tables yet. The [run supervisor](runs.md) starts background runs and wires the store into the app lifecycle.

@@ -9,12 +9,12 @@ wired pipeline did.
 from __future__ import annotations
 
 import re
-from enum import StrEnum
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from operad_studio.blocks.contracts import BlockDefinition
+from operad_studio.status import RunStatus
 
 _INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")
 
@@ -87,22 +87,6 @@ class WiredPipeline(BaseModel):
 
     name: str
     steps: tuple[WiredBlock, ...]
-
-
-class RunStatus(StrEnum):
-    """State of a block or a whole pipeline run.
-
-    ``PENDING`` and ``RUNNING`` describe progress; the other values are
-    outcomes. Results only ever carry an outcome. ``CANCELLED`` is set when a
-    run is stopped deliberately; remaining blocks are still ``SKIPPED``.
-    """
-
-    PENDING = "pending"
-    RUNNING = "running"
-    SUCCEEDED = "succeeded"
-    FAILED = "failed"
-    SKIPPED = "skipped"
-    CANCELLED = "cancelled"
 
 
 class BlockResult(BaseModel):

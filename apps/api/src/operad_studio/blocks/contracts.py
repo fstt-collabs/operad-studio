@@ -143,4 +143,4 @@ class ContextualLoggingBlockRunner(Protocol):
 BlockRunnerLike = (
     BlockRunner | LoggingBlockRunner | ContextualBlockRunner | ContextualLoggingBlockRunner
 )
-"""A runner with any combination of the optional log callback and block context."""
+"""A runner with any of the optional log and context callbacks."""
