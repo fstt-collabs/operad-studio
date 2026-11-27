@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { buttonVariants } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { api } from '../api/client'
 import type { ProjectContext } from '../api/types'
 
@@ -37,51 +40,58 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
 
   if (loading) {
     return (
-      <div className="panel" role="status" aria-live="polite">
-        <p className="muted">Loading project context...</p>
-      </div>
+      <Card role="status">
+        <CardContent className="text-sm text-muted-foreground">Loading project context...</CardContent>
+      </Card>
     )
   }
 
   if (error || !context) {
     return (
-      <div className="panel panel-error" role="alert">
-        <h2>Failed to load project</h2>
-        <p>{error ?? 'Unknown error'}</p>
-        <p>
-          <a href="#/projects">&larr; Back to projects</a>
-        </p>
-      </div>
+      <Alert variant="destructive">
+        <AlertTitle><h2>Failed to load project</h2></AlertTitle>
+        <AlertDescription className="wrap-anywhere">
+          <p>{error ?? 'Unknown error'}</p>
+          <a
+            href="#/projects"
+            className={buttonVariants({ variant: 'link', size: 'sm', className: 'px-0' })}
+          >
+            &larr; Back to projects
+          </a>
+        </AlertDescription>
+      </Alert>
     )
   }
+
+  const projectCounts = [
+    { label: 'Pipelines', count: context.pipelines.length, suffix: 'configured' },
+    { label: 'Data Files', count: context.data_files.length, suffix: 'uploaded' },
+    { label: 'Runs', count: context.runs.length, suffix: 'recorded' },
+    { label: 'Artifacts', count: context.artifacts.length, suffix: 'saved' },
+  ]
 
   return (
     <div className="view-container">
       <header className="page-header">
-        <span className="eyebrow">
-          <a href="#/projects">Projects</a> / {context.project.name}
-        </span>
+        <a
+          href="#/projects"
+          className={buttonVariants({ variant: 'link', size: 'sm', className: 'px-0' })}
+        >
+          &larr; Back to projects
+        </a>
         <h1>{context.project.name}</h1>
         <p className="lede">Project workspace for managing pipelines, data, runs, and artifacts.</p>
       </header>
 
-      <div className="status-grid">
-        <div className="status-card">
-          <h2>Pipelines</h2>
-          <p>{context.pipelines.length} configured</p>
-        </div>
-        <div className="status-card">
-          <h2>Data Files</h2>
-          <p>{context.data_files.length} uploaded</p>
-        </div>
-        <div className="status-card">
-          <h2>Runs</h2>
-          <p>{context.runs.length} recorded</p>
-        </div>
-        <div className="status-card">
-          <h2>Artifacts</h2>
-          <p>{context.artifacts.length} saved</p>
-        </div>
+      <div className="grid gap-3 sm:grid-cols-2 min-[1081px]:grid-cols-4">
+        {projectCounts.map(({ label, count, suffix }) => (
+          <Card key={label}>
+            <CardHeader>
+              <CardTitle><h2>{label}</h2></CardTitle>
+              <CardDescription>{count} {suffix}</CardDescription>
+            </CardHeader>
+          </Card>
+        ))}
       </div>
     </div>
   )
