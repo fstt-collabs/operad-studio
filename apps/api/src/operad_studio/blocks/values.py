@@ -4,18 +4,20 @@ A :class:`~operad_studio.blocks.types.DataType` names a kind; this module fixes
 the Python value used for each kind by the shipped blocks. A ``dataset`` port
 carries a :class:`Dataset` wrapping a pandas DataFrame, a ``model`` port carries
 a fitted :class:`Model`, and an ``artifact`` port carries an
-:class:`~operad_studio.artifacts.models.ArtifactRef`. One representation per
-kind means producers and consumers compose without an adapter in between, which
-is the choice recorded for #35. Mock runners may still pass arbitrary values,
+:class:`~operad_studio.artifacts.models.ArtifactRef`. Evaluation ports carry
+:class:`Metrics`; plots and charts are emitted as ordinary artifacts with
+``kind="plot"``. One representation per kind means producers and consumers compose
+without an adapter in between. Mock runners may still pass arbitrary values,
 but real blocks reject anything that is not the documented type.
 
-Both payloads describe themselves through ``as_record()``, the hook the
-[executor](../execution.md) already uses to write compact summaries to run
-records. The live objects are what flow to downstream runners.
+Each payload describes itself through ``as_record()``, the hook the executor
+uses to write compact summaries to run records. The live objects are what flow
+to downstream runners.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -60,6 +62,23 @@ class Model:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class Metrics:
+    """Named evaluation scores, with ``None`` for scores that are undefined."""
+
+    values: dict[str, float | None]
+
+    def __post_init__(self) -> None:
+        if not self.values or any(not name for name in self.values):
+            raise ValueError("metrics require at least one non-empty score name")
+        if any(value is not None and not math.isfinite(value) for value in self.values.values()):
+            raise ValueError("metric scores must be finite numbers or None")
+
+    def as_record(self) -> dict[str, Any]:
+        """Return scores in the run record using their stable metric names."""
+        return {"kind": "metrics", "values": dict(self.values)}
+
+
 def as_dataset(value: Any) -> Dataset:
     """Return a dataset value, rejecting the loose dicts mocks may pass."""
     if isinstance(value, Dataset):
@@ -72,3 +91,10 @@ def as_artifact(value: Any) -> ArtifactRef:
     if isinstance(value, ArtifactRef):
         return value
     raise TypeError(f"expected an ArtifactRef for an artifact port, got {type(value).__name__}")
+
+
+def as_metrics(value: Any) -> Metrics:
+    """Return a metrics value, rejecting arbitrary mappings from mock runners."""
+    if isinstance(value, Metrics):
+        return value
+    raise TypeError(f"expected Metrics, got {type(value).__name__}")
