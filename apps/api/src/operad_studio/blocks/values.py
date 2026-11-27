@@ -10,9 +10,9 @@ a fitted :class:`Model`, and an ``artifact`` port carries an
 without an adapter in between. Mock runners may still pass arbitrary values,
 but real blocks reject anything that is not the documented type.
 
-Each payload describes itself through ``as_record()``, the hook the
-[executor](../execution.md) already uses to write compact summaries to run
-records. The live objects are what flow to downstream runners.
+Each payload describes itself through ``as_record()``, the hook the executor
+uses to write compact summaries to run records. The live objects are what flow
+to downstream runners.
 """
 
 from __future__ import annotations
