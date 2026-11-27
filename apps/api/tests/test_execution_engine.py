@@ -1,3 +1,5 @@
+import threading
+import time
 from collections.abc import Mapping
 from typing import Any
 
@@ -451,3 +453,96 @@ def test_broken_output_record_does_not_fail_a_successful_runner() -> None:
 
     assert run.status is RunStatus.SUCCEEDED
     assert isinstance(run.results[0].outputs["value"], Unrecordable)
+
+
+def test_independent_branches_run_at_the_same_time() -> None:
+    barrier = threading.Barrier(2)
+    producer = BlockDefinition(
+        id="producer",
+        name="Producer",
+        version="1.0.0",
+        outputs=(Port(name="value", data_type=ANY),),
+    )
+
+    def run(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        barrier.wait(timeout=3)
+        return {"value": config["value"]}
+
+    runners = BlockRunnerRegistry()
+    runners.register("producer", run)
+    pipeline = _wired(
+        _registry(producer),
+        [_instance("a", "producer", {"value": 1}), _instance("b", "producer", {"value": 2})],
+        [],
+    )
+
+    run_result = PipelineExecutor(runners).run(pipeline)
+
+    assert run_result.status is RunStatus.SUCCEEDED
+    assert [result.outputs["value"] for result in run_result.results] == [1, 2]
+
+
+def test_results_follow_pipeline_order_when_blocks_finish_out_of_order() -> None:
+    finished: list[str] = []
+    fast = BlockDefinition(
+        id="fast", name="Fast", version="1.0.0", outputs=(Port(name="value", data_type=ANY),)
+    )
+    slow = BlockDefinition(
+        id="slow", name="Slow", version="1.0.0", outputs=(Port(name="value", data_type=ANY),)
+    )
+
+    def run_fast(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        finished.append("fast")
+        return {"value": "fast"}
+
+    def run_slow(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        time.sleep(0.1)
+        finished.append("slow")
+        return {"value": "slow"}
+
+    runners = BlockRunnerRegistry()
+    runners.register("fast", run_fast)
+    runners.register("slow", run_slow)
+    pipeline = _wired(
+        _registry(fast, slow), [_instance("fast", "fast"), _instance("slow", "slow")], []
+    )
+
+    run_result = PipelineExecutor(runners).run(pipeline)
+
+    assert finished == ["fast", "slow"]
+    assert [result.block for result in run_result.results] == ["fast", "slow"]
+    assert [result.outputs["value"] for result in run_result.results] == ["fast", "slow"]
+
+
+def test_cancellation_wins_over_a_failure_in_an_inflight_block() -> None:
+    started = threading.Barrier(2)
+    quick_done = threading.Event()
+
+    def quick(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        started.wait(timeout=3)  # both blocks must be in flight
+        quick_done.set()
+        return {}
+
+    def slow(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        started.wait(timeout=3)
+        time.sleep(0.05)  # let the executor observe the cancellation first
+        raise ValueError("late boom")
+
+    runners = BlockRunnerRegistry()
+    runners.register("quick", quick)
+    runners.register("slow", slow)
+    quick_block = BlockDefinition(id="quick", name="Quick", version="1.0.0")
+    slow_block = BlockDefinition(id="slow", name="Slow", version="1.0.0")
+    pipeline = _wired(
+        _registry(quick_block, slow_block),
+        [_instance("q", "quick"), _instance("s", "slow")],
+        [],
+    )
+
+    run = PipelineExecutor(runners).run(pipeline, should_cancel=quick_done.is_set)
+
+    assert run.status is RunStatus.CANCELLED
+    assert [result.status for result in run.results] == [
+        RunStatus.SUCCEEDED,
+        RunStatus.FAILED,
+    ]

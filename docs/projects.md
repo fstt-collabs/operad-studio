@@ -27,4 +27,4 @@ A project owns data files whose bytes stay on disk under `<home>/data/files` and
 
 ## Out of scope
 
-There is no frontend for project management yet; that is later work in the [database schema](database.md) series.
+There is no frontend for project management yet; projects currently exist only as rows described by the [database schema](database.md).
