@@ -461,7 +461,9 @@ def test_real_pipeline_runs_through_the_http_api(client: TestClient) -> None:
         row = session.scalar(
             select(ArtifactMetadataRecord).where(ArtifactMetadataRecord.id == artifact_id)
         )
+        kinds = list(session.scalars(select(ArtifactMetadataRecord.kind)).all())
     assert row is not None and row.run_id == run_id
+    assert not any(kind.startswith("handoff") for kind in kinds)
     artifact_bytes = app.state.artifact_store.read(artifact_id)
     estimator = pickle.loads(artifact_bytes)
     assert isinstance(estimator, LinearRegression)
