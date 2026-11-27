@@ -1,6 +1,6 @@
 # Artifacts
 
-Issue #3 adds local storage for outputs that are files rather than in-memory values, such as a model fitted by a block. The implementation lives in `operad_studio.artifacts`. There is no HTTP endpoint or database table here; artifacts are plain files and JSON metadata under the app data directory.
+Outputs that are files rather than in-memory values, such as a model fitted by a block, are stored locally. The implementation lives in `operad_studio.artifacts`. There is no HTTP endpoint or database table here; artifacts are plain files and JSON metadata under the app data directory.
 
 ## Storage
 
@@ -33,7 +33,7 @@ TRAIN = BlockDefinition(
 )
 ```
 
-The executor now supplies the run and block through a [runner context](execution.md#runner-context): a runner declares `context` and calls `context.emit_artifact(data, kind=...)`, which uses the emitter bound to the current block and run. The reference is an ordinary value that flows along links like any other output. `model.train` emits a pickled estimator this way and returns both a `Model` payload and the artifact reference; `export.file` consumes that reference and writes the stored bytes to a file under `<home>/outputs`.
+The executor supplies the run and block through a [runner context](execution.md#runner-context): a runner declares `context` and calls `context.emit_artifact(data, kind=...)`, which uses the emitter bound to the current block and run. The reference is an ordinary value that flows along links like any other output. `model.train` emits a pickled estimator this way and returns both a `Model` payload and the artifact reference; `export.file` consumes that reference and writes the stored bytes to a file under `<home>/outputs`.
 
 Plots and charts use the same mechanism: emit the encoded image bytes with `kind="plot"` and pass the resulting `ArtifactRef` through an `artifact` port. Consumers read the bytes with `context.read_artifact(ref)`.
 
@@ -66,3 +66,5 @@ ref = store.write(data, kind="model", block="trainer", run="run-1")
 ```
 
 The row carries the same id, kind, size, checksum, and block. Its `run_id` is set only when that run is already persisted; otherwise it stays null, matching the [schema](database.md#run-and-artifact-schema). A standalone `ArtifactStore()` with no session factory remains file-only, and the app creates a database-backed store on startup. Run events and logs are [observable in memory](observability.md), and background execution is handled by the [run supervisor](runs.md).
+
+Artifacts are run-scoped intermediates: `operad_studio.artifacts.cleanup.discard_run_artifacts()` removes the files and metadata rows of a run that was cancelled or whose worker crashed, while exported copies in `outputs/` or a project are left alone as user files. Leftovers from an interrupted write are swept at startup.

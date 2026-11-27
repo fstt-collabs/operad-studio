@@ -1,6 +1,6 @@
 # Block definitions
 
-This note records the contracts introduced for issue #4 and the runner contract added by [execution](execution.md) (#2). It is the base that pipeline definition/wiring (#5) builds on. The implementation lives in `operad_studio.blocks`.
+This note records the block contracts and the runner contract used by [execution](execution.md). Pipeline definition and wiring build on them. The implementation lives in `operad_studio.blocks`.
 
 ## Contracts
 
@@ -19,19 +19,19 @@ A `Port` has a `name` (lowercase identifier), a `data_type`, and a `required` fl
 
 `is_compatible(source, target)` decides whether an output may feed an input: `any` matches anything on either side; otherwise kinds must match and generic parameters are checked pairwise. There is no implicit conversion or subtyping yet — a block that expects a `model` does not accept an `artifact`.
 
-This is intentionally narrow. Adding a kind, a conversion rule, or a subtype edge is a deliberate change to this one function, and #5 can use it directly for its "incompatible port type" check.
+This is intentionally narrow. Adding a kind, a conversion rule, or a subtype edge is a deliberate change to this one function, which the pipeline manager uses directly for its "incompatible port type" check.
 
 ## Values on ports
 
 `DataType` describes a kind; the concrete Python value for each kind is fixed in `operad_studio.blocks.values`. A `dataset` port carries a `Dataset` wrapping a pandas DataFrame, a `model` port carries a `Model` with a fitted estimator, and an `artifact` port carries an `ArtifactRef`. The `as_dataset` and `as_artifact` helpers return those values or raise a clear `TypeError`, so a real block never has to guess at the shape of an incoming value. Mock runners can still pass arbitrary values; a real block rejects anything else.
 
-A dataset is always copied before a block changes it, so upstream values are never mutated. `Metrics` contains named finite numeric scores, with `None` for an undefined score. Plots and charts are ordinary artifacts emitted with `kind="plot"`; no separate value type is needed. `Dataset`, `Model`, and `Metrics` implement `as_record()`: the [executor](execution.md#results) stores their compact summaries on the run while the live values keep flowing to downstream runners. These are the shared value contracts for #43.
+A dataset is always copied before a block changes it, so upstream values are never mutated. `Metrics` contains named finite numeric scores, with `None` for an undefined score. Plots and charts are ordinary artifacts emitted with `kind="plot"`; no separate value type is needed. `Dataset`, `Model`, and `Metrics` implement `as_record()`: the [executor](execution.md#results) stores their compact summaries on the run while the live values keep flowing to downstream runners. These are the shared value contracts across the app.
 
 ## Registry
 
 `BlockRegistry` maps ids to definitions with `register`, `get`, `list` (sorted for stable discovery), and membership/length. Duplicate ids are rejected. It holds no global state: callers create one and pass it along, which keeps tests isolated and leaves room for plugin loading later.
 
-`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`), the real blocks from `operad_studio.blocks.real`, and artifact loading blocks from `operad_studio.blocks.artifacts`.
+`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`), the real blocks from `operad_studio.blocks.real`, the deep learning blocks from `operad_studio.blocks.deep_learning`, and artifact loading blocks from `operad_studio.blocks.artifacts`:
 
 | Block id | What it does |
 | --- | --- |
@@ -44,8 +44,12 @@ A dataset is always copied before a block changes it, so upstream values are nev
 | `model.train` | Fits a linear regression and emits a `Model` plus a fitted model artifact. |
 | `export.file` | Writes an artifact's bytes to app outputs or to the project. |
 | `export.dataset` | Writes a dataset as CSV, JSON, or XLSX to app outputs or to the project. |
+| `deep_learning.mlp_train` | Fits a feed-forward MLP on tabular data and emits a `Model` plus a PyTorch checkpoint artifact. |
+| `deep_learning.mlp_predict` | Runs inference with a trained MLP and appends predictions as a new column on the `Dataset`. |
 
 The mocks keep exercising the contracts with trivial values. The real blocks use [block context](execution.md#runner-context) to read stored files and persist artifacts, and they compose into one end-to-end pipeline: `data.load_csv` → `features.scale` → `model.train` → `export.file`. `builtin_runner_registry()` carries the matching runners; a runner that declares `log` or `context` receives those services automatically.
+
+The deep learning blocks in `operad_studio.blocks.deep_learning` extend this with a PyTorch-backed MLP: `data.load_csv` → `features.scale` → `deep_learning.mlp_train` → `deep_learning.mlp_predict`. The training block accepts regression and classification tasks, and its checkpoint artifact carries the state dict plus the feature and label metadata; inspect it with `torch.load(..., weights_only=False)`.
 
 These reference blocks demonstrate the contracts that new blocks can follow.
 
@@ -59,4 +63,4 @@ The API builds one registry at startup and keeps it on `app.state.block_registry
 
 ## Out of scope here
 
-Loading a pipeline file and validating links is covered by the [pipeline manager](pipelines.md) (#5). Running blocks is covered by the [execution engine](execution.md) (#2); persisting artifacts is covered by the [artifact store](artifacts.md) (#3).
+Loading a pipeline file and validating links is covered by the [pipeline manager](pipelines.md). Running blocks is covered by the [execution engine](execution.md); persisting artifacts is covered by the [artifact store](artifacts.md).

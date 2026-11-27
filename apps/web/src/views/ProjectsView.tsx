@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { api } from '../api/client'
 import type { ProjectInfo } from '../api/types'
 import { LayersIcon } from '../components/icons'
@@ -35,7 +37,6 @@ export function ProjectsView() {
   return (
     <div className="view-container">
       <header className="page-header">
-        <span className="eyebrow">Local Workspace</span>
         <h1>Projects</h1>
         <p className="lede">
           Create and open local projects. Each project holds data files, pipelines, runs, and fitted
@@ -44,37 +45,40 @@ export function ProjectsView() {
       </header>
 
       {loading && (
-        <div className="panel" role="status" aria-live="polite">
-          <p className="muted">Loading projects...</p>
-        </div>
+        <Card role="status">
+          <CardContent className="text-sm text-muted-foreground">Loading projects...</CardContent>
+        </Card>
       )}
 
       {error && (
-        <div className="panel panel-error" role="alert">
-          <h2>Could not load projects</h2>
-          <p>{error}</p>
-        </div>
+        <Alert variant="destructive">
+          <AlertTitle><h2>Could not load projects</h2></AlertTitle>
+          <AlertDescription className="wrap-anywhere">{error}</AlertDescription>
+        </Alert>
       )}
 
       {!loading && !error && projects.length === 0 && (
-        <div className="panel empty-state">
-          <div className="empty-icon">
-            <LayersIcon />
-          </div>
-          <h2>No projects yet</h2>
-          <p className="muted">
-            Get started by creating your first project. Project creation will be available in an
-            upcoming update.
-          </p>
-        </div>
+        <Card className="py-12 text-center">
+          <CardHeader className="justify-items-center gap-3">
+            <span className="grid size-12 place-items-center rounded-lg bg-accent text-accent-foreground">
+              <LayersIcon />
+            </span>
+            <CardTitle><h2>No projects yet</h2></CardTitle>
+            <CardDescription>Project creation will be available in an upcoming update.</CardDescription>
+          </CardHeader>
+        </Card>
       )}
 
       {!loading && !error && projects.length > 0 && (
-        <div className="project-grid">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
           {projects.map((p) => (
-            <a key={p.id} href={`#/projects/${p.id}`} className="project-card">
-              <h3>{p.name}</h3>
-              <span className="muted">Created: {new Date(p.created_at).toLocaleDateString()}</span>
+            <a key={p.id} href={`#/projects/${p.id}`} className="group rounded-xl">
+              <Card className="h-full transition-colors group-hover:border-ring">
+                <CardHeader className="wrap-anywhere">
+                  <CardTitle><h2>{p.name}</h2></CardTitle>
+                  <CardDescription>Created {new Date(p.created_at).toLocaleDateString()}</CardDescription>
+                </CardHeader>
+              </Card>
             </a>
           ))}
         </div>
