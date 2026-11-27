@@ -1,6 +1,6 @@
 # Pipeline definitions
 
-Issue #5 adds the pipeline manager. It turns a JSON definition into a validated, ordered DAG of blocks using the contracts from [blocks](blocks.md). There is no execution logic here; that is issue #2. The implementation lives in `operad_studio.pipelines`.
+The pipeline manager turns a JSON definition into a validated, ordered DAG of blocks using the contracts from [blocks](blocks.md). There is no execution logic here; that belongs to the [execution engine](execution.md). The implementation lives in `operad_studio.pipelines`.
 
 ## Format
 
@@ -66,7 +66,7 @@ Fan-in and fan-out are allowed: one output can feed several inputs, and one bloc
 
 Every issue is reported, not just the first. Missing required inputs use severity `warning` because an unconnected input is expected while a user is still wiring a block; all other issues are `error`. `valid` is true only when there are no issues at all. A UI can call `POST /api/pipelines/validate` with the draft graph on every change (debounced) and highlight `block`, `port`, and `side` directly; the request accepts empty names and empty block lists so a blank canvas gets a structured `invalid_definition` issue instead of an HTTP error. The endpoint does not store anything or start a run.
 
-Config values are carried through as data. Validating them against the block's `config_schema` needs a JSON Schema validator and is left to a later change; the manager checks only that config is a JSON object.
+Config values are carried through as data. Validating them against the block's `config_schema` needs a JSON Schema validator and is not done here; the manager checks only that config is a JSON object.
 
 ## Wiring output
 
@@ -89,8 +89,8 @@ for step in pipeline.steps:
 
 A definition can be stored under a project in `app.db` instead of a JSON file. `POST /api/projects/{project_id}/pipelines` accepts a `name` and a `definition`, `GET /api/projects/{project_id}/pipelines` lists a project's pipelines, and `GET /api/pipelines/{pipeline_id}` returns the stored definition. `operad_studio.api.pipeline_store.PipelineStore` is the writer; the manager still validates the definition only when a run starts. See [projects](projects.md#pipelines) and the [database schema](database.md#pipeline-schema).
 
-`PipelineManager.load(path)` remains available for local JSON files. `POST /api/runs` takes a stored pipeline id, loads its definition, and starts a [background run](runs.md#starting-a-run); the old request body carrying a whole definition is gone.
+`PipelineManager.load(path)` remains available for local JSON files. `POST /api/runs` takes a stored pipeline id, loads its definition, and starts a [background run](runs.md#starting-a-run); a request body carrying a whole definition is not accepted.
 
 ## Out of scope here
 
-Running blocks is covered by the [execution engine](execution.md) (#2). Storing artifacts is covered by the [artifact store](artifacts.md) (#3), and starting runs over HTTP by the [run supervisor](runs.md) (#13). A pipeline editor and project management are later frontend work.
+Running blocks is covered by the [execution engine](execution.md). Storing artifacts is covered by the [artifact store](artifacts.md), and starting runs over HTTP by the [run supervisor](runs.md). A pipeline editor and project management are not part of this backend yet.

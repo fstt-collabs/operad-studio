@@ -1,3 +1,6 @@
+import { buttonVariants } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+
 type PlaceholderViewProps = {
   title: string
   description: string
@@ -8,16 +11,20 @@ export function PlaceholderView({ title, description, backHref = '#/projects' }:
   return (
     <div className="view-container">
       <header className="page-header">
-        <span className="eyebrow">Studio</span>
         <h1>{title}</h1>
         <p className="lede">{description}</p>
       </header>
-      <div className="panel">
-        <p>This view will be implemented in subsequent issues.</p>
-        <p style={{ marginTop: '1rem' }}>
-          <a href={backHref}>&larr; Return to safety</a>
-        </p>
-      </div>
+      <Card>
+        <CardContent className="flex flex-col gap-2">
+          <p>This view is under development.</p>
+          <a
+            href={backHref}
+            className={buttonVariants({ variant: 'link', size: 'sm', className: 'px-0' })}
+          >
+            &larr; Go back
+          </a>
+        </CardContent>
+      </Card>
     </div>
   )
 }

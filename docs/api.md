@@ -1,6 +1,6 @@
 # HTTP API
 
-The FastAPI app serves every route under `/api`; the SPA is mounted elsewhere so an unknown `/api/...` path returns `404` instead of `index.html`. Interactive documentation is at `/api/docs`. This note covers the two discovery routes a project and pipeline screen needs first; the routes that create and read individual records are described in [projects](projects.md), [pipelines](pipelines.md), [data files](data-files.md), and [runs](runs.md).
+The FastAPI app serves every route under `/api`; the SPA is mounted elsewhere so an unknown `/api/...` path returns `404` instead of `index.html`. Interactive documentation and the full route list are at `/api/docs`. This note covers the discovery routes a project and pipeline screen needs first; the routes that create and read individual records are described in [projects](projects.md), [pipelines](pipelines.md), [data files](data-files.md), and [runs](runs.md).
 
 ## Block catalog
 
