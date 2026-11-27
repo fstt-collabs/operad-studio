@@ -1,6 +1,6 @@
 # Execution observability
 
-Issue #12 makes pipeline execution observable while it runs. The implementation lives in `operad_studio.runs`: typed events are emitted as a run progresses, and a `RunRecorder` folds them into an immutable `RunRecord`. Everything is in-process; there is no HTTP endpoint and no database table here.
+Pipeline execution is observable while it runs. The implementation lives in `operad_studio.runs`: typed events are emitted as a run progresses, and a `RunRecorder` folds them into an immutable `RunRecord`. The [run supervisor](runs.md) subscribes `RunStore` to persist these events and serves them through `GET /api/runs/{id}`.
 
 ## Recording a run
 
@@ -54,7 +54,7 @@ def train(*, config, inputs, log):
 
 `BlockRunnerRegistry` detects that parameter when the runner is registered, and the executor passes a callback bound to the running block only for those runners. The callback accepts one message string. Log lines from a runner land in that block's `logs` and produce `LogEmitted` events; their `block` field identifies the source. Failures are reported separately as `error` on the block record and as `BlockFailed` / `BlockSkipped` events.
 
-Because observers run inline, they see `block_started` and any `log` events *before* the executor calls the next block. Slow observers slow execution, so keep them cheap, and let them finish cleanly: an exception from an observer propagates to the caller. This stays synchronous for now; the run supervisor will build on these records when execution moves off the request thread.
+Observers run inline while a lock keeps each snapshot update and its notifications atomic. With [parallel blocks](execution.md), events from independent branches interleave, but each observer always sees a record consistent with the event it was given. Slow observers slow execution, so keep them cheap, and let them finish cleanly: an exception from an observer propagates to the caller. The run supervisor persists these events to SQLite while execution proceeds off the request thread.
 
 ## Out of scope here
 
