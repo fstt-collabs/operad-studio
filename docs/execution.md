@@ -1,6 +1,6 @@
 # Pipeline execution
 
-Issue #2 adds the execution engine. It runs a pipeline that has already been validated and wired by the [pipeline manager](pipelines.md). There is no HTTP endpoint, queue, worker, or scheduler here; a run is one synchronous, in-process call. The implementation lives in `operad_studio.pipelines.executor`.
+The execution engine runs a pipeline that has already been validated and wired by the [pipeline manager](pipelines.md). The implementation lives in `operad_studio.pipelines.executor`. HTTP runs are submitted by the [run supervisor](runs.md); this module itself is a plain call that runs one pipeline to completion and returns a result.
 
 ## Runners
 
@@ -11,6 +11,8 @@ def run(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str,
 ```
 
 It receives the instance config and a mapping from input port name to the values produced upstream, and returns a mapping from output port name to value. `BlockRunnerRegistry` maps block ids to runners, rejects duplicates, and raises `UnknownRunnerError` when an id has no runner. Registries hold no global state, just like `BlockRegistry` and `PipelineManager`.
+
+A runner may opt into a `log` callback and/or a `context` argument by declaring those keyword-only parameters. The registry detects them with `accepts_log(id)` and `accepts_context(id)`, and the executor passes only the services a runner asked for; a `context` or `log` parameter passed positionally is rejected at registration.
 
 `builtin_runner_registry()` supplies runners for the mock blocks:
 
@@ -25,11 +27,24 @@ These are deliberately trivial: they make data flow visible in the run result wi
 | Block | Runner |
 | --- | --- |
 | `data.load_csv` | Reads a stored CSV into a `Dataset`. |
+| `data.load_json` | Reads stored JSON or newline-delimited JSON into a `Dataset`. |
+| `data.load_excel` | Reads one sheet of a stored `.xlsx` workbook into a `Dataset`. |
 | `features.scale` | Standardizes numeric columns into a new `Dataset`. |
 | `model.train` | Fits a linear regression, emits a `Model` and a model artifact. |
 | `export.file` | Writes an artifact to the outputs directory. |
+| `export.dataset` | Writes a dataset as CSV, JSON, or XLSX. |
 
 Wiring `data.load_csv` → `features.scale` → `model.train` → `export.file` runs an end-to-end pipeline. These blocks are small references for block authors, not a modeling library; a real trainer such as KMeans should be its own block. Values crossing between blocks have one representation per kind, described in [values on ports](blocks.md#values-on-ports); the executor passes the live objects along unchanged.
+
+## Execution backends
+
+`PipelineExecutor` handles the whole DAG in one process. It rebuilds the dependency graph from each wired block's `inputs`: an input binding names the upstream instance, so a block is ready as soon as all upstream instances have produced their outputs. Ready blocks are dispatched concurrently in a bounded thread pool (`max_block_workers` defaults to 4), so independent branches run in parallel. `PipelineExecutor.close()` shuts the pool down; the app lifespan calls it on shutdown.
+
+The [run supervisor](runs.md) isolates each run in its own spawned process; there is no per-block process backend. `operad_studio.runs.pipeline_process` hands a small picklable `PipelineProcessSpec` — the run id, wired pipeline, project id, and store roots — to the child, which rebuilds its runner registry, `BlockContext`, and recorder and writes progress straight to SQLite. Runners loaded in a spawned child must be importable module-level callables; `RunSupervisor(isolate=False)` keeps an in-process path for custom runners such as locally defined lambdas in tests.
+
+Native thread counts (`OMP_NUM_THREADS`, `MKL_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `NUMEXPR_NUM_THREADS`, `VECLIB_MAXIMUM_THREADS`) are capped at one before numerical libraries load in the worker, so block parallelism does not multiply into hundreds of BLAS threads.
+
+Runners remain ordinary synchronous callables, not coroutines. They never run on the API's request thread or event loop: `POST /api/runs` returns immediately and block logic executes in the spawned worker (or, with `isolate=False`, on the supervisor's thread pool). A long fit therefore does not block the app or other runs, and no runner needs to be `async def`.
 
 ## Runner context
 
@@ -39,9 +54,9 @@ A block that needs services outside the pipeline often needs more than its confi
 def run(*, config, inputs, context: BlockContext, log) -> Mapping[str, Any]: ...
 ```
 
-`context.read_data_file(file_id)` reads bytes from `DataFileStore`, checking that the file belongs to the run's project. `context.emit_artifact(data, kind=...)` writes through `ArtifactStore.emitter()`, stamping the artifact with the current block and run, and `context.read_artifact(ref)` reads those bytes back with a checksum check. Each helper raises a clear error when the corresponding store was not supplied. `RunSupervisor` derives a fresh context per run from the services installed in `create_app()`, so pipelines started through `POST /api/runs` have both stores available; direct `PipelineExecutor` calls can pass their own context or omit it.
+`context.read_data_file(file_id)` reads bytes from `DataFileStore`, checking that the file belongs to the run's project. `context.emit_artifact(data, kind=...)` writes through `ArtifactStore.emitter()`, stamping the artifact with the current block and run, and `context.read_artifact(ref)` reads those bytes back with a checksum check. Each helper raises a clear error when the corresponding store was not supplied. `RunSupervisor` derives a fresh context from the store roots on the parent and the spawned child rebuilds it from its spec, so pipelines started through `POST /api/runs` have both stores available; direct `PipelineExecutor` calls can pass their own context or omit it.
 
-`BlockRunnerRegistry.accepts_context(id)` reports the opt-in, just as `accepts_log(id)` does. A `context` or `log` parameter passed positionally is rejected at registration.
+`BlockRunnerRegistry.accepts_context(id)` reports the opt-in, just as `accepts_log(id)` does.
 
 ## Running a pipeline
 
@@ -50,26 +65,30 @@ from operad_studio.blocks import builtin_registry, builtin_runner_registry
 from operad_studio.pipelines import PipelineExecutor, PipelineManager
 
 pipeline = PipelineManager(builtin_registry()).load("pipeline.json")
-run = PipelineExecutor(builtin_runner_registry()).run(pipeline)
+executor = PipelineExecutor(builtin_runner_registry())
+try:
+    run = executor.run(pipeline)
+finally:
+    executor.close()
 ```
 
-`run()` walks `WiredPipeline.steps` in order. For each step it:
+For each block the executor then:
 
 1. resolves each input from the upstream block's recorded outputs;
 2. calls the runner registered for the step's block id;
 3. checks that the returned mapping contains every declared output port; and
 4. records the outputs for downstream blocks.
 
-A failed runner is reported on its own block rather than escaping the call. Blocks that consume a failed or skipped block's output are skipped with a reason naming the first bad upstream block; independent branches keep running. The run is `failed` if any block failed. Errors from a runner, including config validation errors, are handled the same way.
+A failed runner is reported on its own block rather than escaping the call. Its transitive dependents are skipped with a reason naming the first bad upstream block; independent branches keep running. The run is `failed` if any block failed. Errors from a runner, including config validation errors, are handled the same way.
 
 ## Results
 
-A `PipelineRunResult` has the pipeline `name`, an overall `status`, and one `BlockResult` per step in the same order as `steps`:
+A `PipelineRunResult` has the pipeline `name`, an overall `status`, and one `BlockResult` per step in `WiredPipeline.steps` order, even when blocks finish in a different order:
 
 - `block` — the instance id.
 - `status` — `succeeded`, `failed`, or `skipped`.
 - `outputs` — the values the runner returned (empty on failure or skip).
-- `error` — a failure message or the reason a block was skipped.
+- `error` — a failure message or the reason a block was skipped after an earlier one failed.
 
 Live values such as DataFrames and fitted estimators stay in `outputs` for downstream runners. The copy written to the [run record](observability.md) is reduced through each payload's `as_record()` method, so a dataset appears as a row count and column names rather than its full contents.
 
@@ -77,18 +96,18 @@ Live values such as DataFrames and fitted estimators stay in `outputs` for downs
 
 ## Cancellation
 
-`run()` accepts an optional `should_cancel` callback, checked before each block:
+`run()` accepts an optional `should_cancel` callback, checked when blocks are dispatched and once more after all blocks finish:
 
 ```python
 run = executor.run(pipeline, should_cancel=cancel_event.is_set)
 ```
 
-When it returns true, the run ends as `cancelled` and every remaining block is recorded as `skipped` with the reason `cancelled`; the blocks that already ran keep their results. The callback is checked before each block and once more after the last one, so cancelling while the final block runs still marks the run as cancelled. Cancellation is cooperative at block boundaries — a runner that is already executing is allowed to finish, because Python cannot safely interrupt an arbitrary thread. The [run supervisor](runs.md) passes a `threading.Event.is_set` callback so a run can be cancelled from another thread.
+When it returns true, no further blocks start and every block that has not begun is skipped with the reason `cancelled`; blocks already running are allowed to finish. This is only a dispatch-boundary hint: the runner contract has no cancellation callback, and there is no way to interrupt a block in the middle of a fit. Runs started through `POST /api/runs` are stopped at the pipeline boundary instead — the [run supervisor](runs.md#cancellation) terminates the whole worker process, and whatever block was executing ends with it, including one stuck inside a native call. The parent finalizes the run as `cancelled` and discards the artifacts the aborted run produced.
 
 ## Observability
 
-A caller can pass a `RunRecorder` to `run()` to receive progress events and a record of each block while execution is in flight; see [execution observability](observability.md). The result above is unchanged for callers that do not need it. Runners may opt into a `log` callback to emit messages for their block.
+A caller can pass a `RunRecorder` to `run()` to receive progress events and a record of each block while execution is in flight; see [execution observability](observability.md). The recorder serializes snapshot updates and observer notifications with a lock, because parallel blocks emit from several threads. The result above is unchanged for callers that do not need it. Runners may opt into a `log` callback to emit messages for their block.
 
 ## Out of scope here
 
-Persisting artifacts produced by blocks is covered by the [artifact store](artifacts.md) (#3), and the [database schema](database.md#run-and-artifact-schema) has tables for runs, block runs, and events. The [run supervisor](runs.md) runs pipelines in the background and writes those tables. Loading config files and validating configs against `config_schema` in the manager are later work.
+Persisting artifacts produced by blocks is covered by the [artifact store](artifacts.md), and the [database schema](database.md#run-and-artifact-schema) has tables for runs, block runs, and events. The [run supervisor](runs.md) runs pipelines in the background and writes those tables. Loading config files and validating configs against `config_schema` in the manager are not implemented yet.
