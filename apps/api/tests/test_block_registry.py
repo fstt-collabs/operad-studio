@@ -60,6 +60,8 @@ def test_builtin_registry_is_populated() -> None:
         "data.load_csv",
         "data.load_excel",
         "data.load_json",
+        "deep_learning.mlp_predict",
+        "deep_learning.mlp_train",
         "export.dataset",
         "export.file",
         "features.scale",
@@ -104,9 +106,11 @@ def test_builtin_runner_registry_is_populated() -> None:
             "features.scale",
             "model.train",
             "export.file",
+            "deep_learning.mlp_train",
+            "deep_learning.mlp_predict",
         )
     )
-    assert len(registry) == 10
+    assert len(registry) == 12
     assert not any(registry.accepts_log(block_id) for block_id in ("source", "transform", "sink"))
 
 
