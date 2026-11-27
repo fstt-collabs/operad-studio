@@ -1,7 +1,7 @@
-import threading
 import time
 import uuid
 from collections.abc import Iterator, Mapping
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -75,7 +75,7 @@ def _payload(client: TestClient) -> dict[str, Any]:
 
 
 def _wait_detail(client: TestClient, run_id: str) -> dict[str, Any]:
-    deadline = time.monotonic() + 5.0
+    deadline = time.monotonic() + 10.0
     while time.monotonic() < deadline:
         response = client.get(f"/api/runs/{run_id}")
         assert response.status_code == 200
@@ -147,32 +147,54 @@ def test_unknown_pipeline_is_rejected(client: TestClient) -> None:
     assert "missing" in response.json()["detail"]
 
 
-def test_cancel_route_stops_an_active_run(client: TestClient) -> None:
-    release = threading.Event()
+def _stuck_api_runner(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Module-level runner so a spawned pipeline process can import it."""
+    Path(config["marker"]).write_text("started")
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        time.sleep(0.05)
+    return {"value": 1}
+
+
+class _ApiRunnerFactory:
+    """Picklable registry factory for the cancellation route test."""
+
+    def __call__(self) -> BlockRunnerRegistry:
+        registry = BlockRunnerRegistry()
+        registry.register("hold", _stuck_api_runner)
+        return registry
+
+
+def test_cancel_route_stops_an_active_run(client: TestClient, tmp_path: Path) -> None:
     definition = BlockDefinition(
         id="hold",
         name="Hold",
         version="1.0.0",
         outputs=(Port(name="value", data_type=ANY),),
     )
-
-    def run_hold(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
-        release.wait(timeout=5)
-        return {"value": 1}
-
-    runners = BlockRunnerRegistry()
-    runners.register("hold", run_hold)
     pipeline_id = _store_pipeline(
-        client, {"name": "blocking", "blocks": [{"id": "only", "block": "hold"}], "links": []}
+        client,
+        {
+            "name": "blocking",
+            "blocks": [
+                {"id": "only", "block": "hold", "config": {"marker": str(tmp_path / "started")}}
+            ],
+            "links": [],
+        },
     )
-    supervisor = RunSupervisor(executor=PipelineExecutor(runners), store=RunStore(), max_workers=1)
+    supervisor = RunSupervisor(
+        executor=PipelineExecutor(BlockRunnerRegistry()),
+        store=RunStore(),
+        max_workers=1,
+        registry_factory=_ApiRunnerFactory(),
+    )
     original = app.state.supervisor
     registry = app.state.block_registry
     registry.register(definition)
     app.state.supervisor = supervisor
     try:
         run_id = client.post("/api/runs", json={"pipeline_id": pipeline_id}).json()["run_id"]
-        deadline = time.monotonic() + 5.0
+        deadline = time.monotonic() + 10.0
         while time.monotonic() < deadline:
             detail = client.get(f"/api/runs/{run_id}").json()
             if detail["blocks"] and detail["blocks"][0]["status"] == "running":
@@ -183,13 +205,12 @@ def test_cancel_route_stops_an_active_run(client: TestClient) -> None:
 
         response = client.post(f"/api/runs/{run_id}/cancel")
         assert response.status_code == 202
-        release.set()
 
         detail = _wait_detail(client, run_id)
         assert detail["status"] == "cancelled"
-        assert detail["blocks"][0]["status"] == "succeeded"
+        assert detail["blocks"][0]["status"] == "cancelled"
+        assert detail["blocks"][0]["error"] == "Run cancelled by user"
     finally:
-        release.set()
         supervisor.shutdown(wait=True)
         app.state.supervisor = original
 

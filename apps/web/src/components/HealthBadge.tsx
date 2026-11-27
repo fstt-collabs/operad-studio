@@ -1,3 +1,4 @@
+import { Badge } from '@/components/ui/badge'
 import type { Health } from '../api/types'
 
 type Props = {
@@ -7,17 +8,18 @@ type Props = {
 
 export function HealthBadge({ health, offline }: Props) {
   return (
-    <a
-      className={`health ${offline ? 'health-offline' : ''}`}
-      href="/api/docs"
-      target="_blank"
-      rel="noreferrer"
-      title="Open the API documentation"
+    <Badge
+      render={
+        <a href="/api/docs" target="_blank" rel="noreferrer" title="Open the API documentation" />
+      }
+      variant="outline"
+      className="text-muted-foreground"
     >
-      <span className="health-dot" aria-hidden="true" />
-      <span>
-        {offline || !health ? 'API offline' : `v${health.version} · ${health.env}`}
-      </span>
-    </a>
+      <span
+        className={`size-2 rounded-full ${offline ? 'bg-destructive' : health ? 'bg-success' : 'bg-muted-foreground'}`}
+        aria-hidden="true"
+      />
+      {offline ? 'API offline' : health ? `v${health.version} · ${health.env}` : 'Checking API'}
+    </Badge>
   )
 }

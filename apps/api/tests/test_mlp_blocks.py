@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 from typing import Any
+from uuid import uuid4
 
 import pandas as pd
 import pytest
@@ -11,12 +12,15 @@ import torch
 import torch.nn as nn
 from pydantic import ValidationError
 
+from operad_studio.api.data_file_store import DataFileStore
+from operad_studio.api.project_store import ProjectStore
 from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.blocks import (
     ARTIFACT,
     DATASET,
     MODEL,
     Port,
+    builtin_registry,
     builtin_runner_registry,
 )
 from operad_studio.blocks.context import BlockContext
@@ -30,6 +34,14 @@ from operad_studio.blocks.deep_learning import (
     run_mlp_train,
 )
 from operad_studio.blocks.values import Dataset, Model, as_dataset
+from operad_studio.migrations.runner import migrate
+from operad_studio.pipelines import PipelineExecutor, PipelineManager, RunStatus
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _migrated_schema() -> None:
+    migrate()
+
 
 # ---------------------------------------------------------------------------
 # Small synthetic datasets
@@ -424,3 +436,110 @@ def test_run_mlp_predict_rejects_non_dataset(tmp_path: Any) -> None:
             inputs={"model": model, "data": {"rows": []}},
             log=lambda _: None,
         )
+
+
+def test_run_mlp_predict_uses_training_columns_when_reordered(tmp_path: Any) -> None:
+    """Extra or reordered numeric columns must not change which feature is fed in."""
+    store = ArtifactStore(tmp_path / "artifacts")
+    context = BlockContext(run_id="run-1", block_id="fit", artifacts=store)
+    frame = Dataset(
+        pd.DataFrame(
+            {
+                "x1": [0.0, 1.0, 2.0, 3.0],
+                "x2": [3.0, 2.0, 1.0, 0.0],
+                "y": [3.0, 2.0, 1.0, 0.0],
+            }
+        )
+    )
+    produced = run_mlp_train(
+        config={"target": "y", "features": ["x2"], "epochs": 2, "hidden_layers": []},
+        inputs={"data": frame},
+        context=context,
+        log=lambda _: None,
+    )
+    model = produced["model"]
+    inference = Dataset(
+        pd.DataFrame(
+            {
+                "x1": [0.0, 1.0, 2.0, 3.0],
+                "extra": [5.0, 5.0, 5.0, 5.0],
+                "x2": [3.0, 2.0, 1.0, 0.0],
+            }
+        )
+    )
+
+    out = as_dataset(
+        run_mlp_predict(
+            config={},
+            inputs={"model": model, "data": inference},
+            log=lambda _: None,
+        )["data"]
+    ).frame
+
+    model.estimator.eval()
+    with torch.no_grad():
+        expected = (
+            model.estimator(
+                torch.from_numpy(inference.frame[["x2"]].to_numpy(dtype="float32").copy())
+            )
+            .squeeze(1)
+            .numpy()
+            .tolist()
+        )
+    assert out["prediction"].tolist() == pytest.approx(expected)
+
+
+def test_mlp_pipeline_runs_through_the_executor(tmp_path: Any) -> None:
+    """load_csv -> mlp_train -> mlp_predict works through the normal executor."""
+    project = ProjectStore().create(f"mlp-{uuid4().hex}")
+    csv = "x1,x2,y\n" + "".join(
+        f"{i / 10},{i % 5 / 5},{2 * i / 10 + i % 5 / 5}\n" for i in range(12)
+    )
+    data_files = DataFileStore(root=tmp_path / "files")
+    file_id = data_files.save(project.id, "data.csv", csv.encode()).id
+    artifacts = ArtifactStore(tmp_path / "artifacts")
+
+    definition = {
+        "name": "mlp pipeline",
+        "blocks": [
+            {"id": "load", "block": "data.load_csv", "config": {"file_id": file_id}},
+            {
+                "id": "fit",
+                "block": "deep_learning.mlp_train",
+                "config": {"target": "y", "epochs": 2, "hidden_layers": [4]},
+            },
+            {"id": "predict", "block": "deep_learning.mlp_predict", "config": {}},
+        ],
+        "links": [
+            {
+                "source": {"block": "load", "port": "data"},
+                "target": {"block": "fit", "port": "data"},
+            },
+            {
+                "source": {"block": "load", "port": "data"},
+                "target": {"block": "predict", "port": "data"},
+            },
+            {
+                "source": {"block": "fit", "port": "model"},
+                "target": {"block": "predict", "port": "model"},
+            },
+        ],
+    }
+    pipeline = PipelineManager(builtin_registry()).parse(definition)
+    run = PipelineExecutor(builtin_runner_registry()).run(
+        pipeline,
+        context=BlockContext(
+            run_id="mlp-executor-run",
+            project_id=project.id,
+            data_files=data_files,
+            artifacts=artifacts,
+        ),
+    )
+
+    assert run.status is RunStatus.SUCCEEDED
+    assert [result.status for result in run.results] == [RunStatus.SUCCEEDED] * 3
+    assert isinstance(run.results[1].outputs["model"], Model)
+    assert run.results[1].outputs["model_file"].id
+    predicted = as_dataset(run.results[2].outputs["data"]).frame
+    assert list(predicted.columns) == ["x1", "x2", "y", "prediction"]
+    assert len(predicted) == 12

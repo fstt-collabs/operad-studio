@@ -1,3 +1,4 @@
+import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime
 
@@ -17,9 +18,11 @@ from operad_studio.api.run_store import RunStore
 from operad_studio.migrations.runner import migrate
 from operad_studio.pipelines import RunStatus
 from operad_studio.runs import (
+    BlockRunRecord,
     BlockStarted,
     LogEmitted,
     RunFinished,
+    RunRecord,
     RunRecorder,
     RunStarted,
 )
@@ -187,3 +190,100 @@ def test_recovery_finishes_interrupted_runs_and_leaves_finished_ones() -> None:
     done = store.get("done")
     assert done is not None and done.status is RunStatus.SUCCEEDED
     assert store.recover_interrupted() == []
+
+
+def test_finalize_cancelled_finishes_a_killed_run() -> None:
+    store = RunStore()
+    store.create_run("killed", "demo", ["first", "second"])
+    with SessionLocal() as session:
+        run = _record(session, "killed")
+        assert run is not None
+        run.status = RunStatus.RUNNING
+        blocks = {row.block: row for row in run.blocks}
+        blocks["first"].status = RunStatus.RUNNING
+        blocks["second"].status = RunStatus.PENDING
+        session.commit()
+
+    assert store.finalize_cancelled("killed") is True
+
+    record = store.get("killed")
+    assert record is not None
+    assert record.status is RunStatus.CANCELLED
+    assert record.finished_at is not None
+    assert record.block("first").status is RunStatus.CANCELLED
+    assert record.block("first").error == "Run cancelled by user"
+    assert record.block("second").status is RunStatus.SKIPPED
+    assert [event.kind for event in store.events("killed")][-1] == "run_finished"
+    assert [entry.message for entry in record.logs] == ["Run cancelled by user"]
+    assert store.finalize_cancelled("killed") is False
+
+
+def test_finalize_failed_reports_a_worker_crash() -> None:
+    store = RunStore()
+    store.create_run("crashed", "demo", ["first"])
+    with SessionLocal() as session:
+        run = _record(session, "crashed")
+        assert run is not None
+        run.status = RunStatus.RUNNING
+        run.blocks[0].status = RunStatus.RUNNING
+        session.commit()
+
+    assert store.finalize_failed("crashed", "worker exited") is True
+
+    record = store.get("crashed")
+    assert record is not None
+    assert record.status is RunStatus.FAILED
+    assert record.block("first").status is RunStatus.FAILED
+    assert record.block("first").error == "worker exited"
+    assert store.finalize("unknown", RunStatus.FAILED, "gone") is False
+
+
+def test_persist_ignores_events_for_a_finalized_run() -> None:
+    store = RunStore()
+    store.create_run("finalized", "demo", ["first"])
+    assert store.finalize_cancelled("finalized") is True
+
+    stale = RunRecord(
+        id="finalized",
+        status=RunStatus.RUNNING,
+        blocks=(BlockRunRecord(block="first", status=RunStatus.RUNNING),),
+    )
+    store.persist(
+        RunFinished(run_id="finalized", at=datetime.now(UTC), status=RunStatus.SUCCEEDED), stale
+    )
+
+    record = store.get("finalized")
+    assert record is not None and record.status is RunStatus.CANCELLED
+    assert [event.kind for event in store.events("finalized")].count("run_finished") == 1
+
+
+def test_concurrent_finalizers_agree_on_one_outcome() -> None:
+    store = RunStore()
+    store.create_run("raced", "demo", ["first"])
+    with SessionLocal() as session:
+        run = _record(session, "raced")
+        assert run is not None
+        run.status = RunStatus.RUNNING
+        session.commit()
+
+    barrier = threading.Barrier(2)
+    outcomes: list[bool] = []
+
+    def finish(status: RunStatus, error: str) -> None:
+        barrier.wait()
+        outcomes.append(store.finalize("raced", status, error))
+
+    threads = [
+        threading.Thread(target=finish, args=(RunStatus.CANCELLED, "cancelled")),
+        threading.Thread(target=finish, args=(RunStatus.FAILED, "crashed")),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=5)
+
+    assert all(not thread.is_alive() for thread in threads)
+    assert sorted(outcomes) == [False, True]
+    record = store.get("raced")
+    assert record is not None and record.status in (RunStatus.CANCELLED, RunStatus.FAILED)
+    assert [event.kind for event in store.events("raced")].count("run_finished") == 1
