@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from operad_studio.pipelines.models import RunStatus
+from operad_studio.status import RunStatus
 
 
 class LogEntry(BaseModel):

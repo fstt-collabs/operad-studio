@@ -8,7 +8,9 @@ Two blocks are shipped here:
 
 ``deep_learning.mlp_predict``
     Run inference with a previously trained MLP, appending the predictions as
-    a new column on the input ``Dataset``.
+    a new column on the input ``Dataset``.  Feature columns and class labels are
+    carried inside the live ``Model`` value so inference always uses the exact
+    columns and label mapping that training established.
 
 Both follow the same runner contract as the blocks in ``real.py``.
 """
@@ -16,8 +18,9 @@ Both follow the same runner contract as the blocks in ``real.py``.
 from __future__ import annotations
 
 import io
+import math
 from collections.abc import Callable, Mapping
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import pandas as pd
 import torch
@@ -35,6 +38,9 @@ LogSink = Callable[[str], None]
 # Config models
 # ---------------------------------------------------------------------------
 
+PositiveInt = Annotated[int, Field(gt=0)]
+"""Hidden-layer size that must be strictly positive."""
+
 
 class MlpTrainConfig(BaseModel):
     """Configuration for the MLP training block."""
@@ -48,9 +54,9 @@ class MlpTrainConfig(BaseModel):
         default="regression",
         description="Learning task. 'classification' uses cross-entropy loss.",
     )
-    hidden_layers: list[int] = Field(
+    hidden_layers: list[PositiveInt] = Field(
         default_factory=lambda: [64, 32],
-        description="Number of units in each hidden layer.",
+        description="Number of units in each hidden layer. Each size must be positive.",
     )
     activation: Literal["relu", "tanh", "gelu"] = Field(
         default="relu",
@@ -301,6 +307,14 @@ class TransformerNet(nn.Module):
         return self.fc(pooled)
 
 
+def _check_finite(arr: Any, label: str) -> None:
+    """Raise ValueError if any element is NaN or Inf."""
+    import numpy as np
+
+    if not np.isfinite(arr).all():
+        raise ValueError(f"{label} contains non-finite values (NaN or Inf)")
+
+
 # ---------------------------------------------------------------------------
 # Runners
 # ---------------------------------------------------------------------------
@@ -318,6 +332,9 @@ def run_mlp_train(
     dataset = as_dataset(inputs["data"])
     frame = dataset.frame
 
+    if len(frame) == 0:
+        raise ValueError("cannot train on an empty dataset")
+
     # Resolve feature columns.
     _require_columns(frame, [settings.target])
     if settings.features:
@@ -331,18 +348,21 @@ def run_mlp_train(
         raise ValueError("no numeric feature columns found")
 
     x_np = frame[feature_cols].to_numpy(dtype="float32").copy()
+    _check_finite(x_np, "feature matrix")
     y_series = frame[settings.target]
 
     # Determine output size and loss function.
     if settings.task == "classification":
-        classes = sorted(y_series.unique().tolist())
+        classes: list[Any] = sorted(y_series.unique().tolist())
         label_to_idx = {label: i for i, label in enumerate(classes)}
         y_tensor = torch.tensor([label_to_idx[val] for val in y_series], dtype=torch.int64)
         n_outputs = len(classes)
         criterion: nn.Module = nn.CrossEntropyLoss()
     else:
         classes = []
-        y_tensor = torch.from_numpy(y_series.to_numpy(dtype="float32")).unsqueeze(1)
+        y_np = y_series.to_numpy(dtype="float32").copy()
+        _check_finite(y_np, "target column")
+        y_tensor = torch.from_numpy(y_np).unsqueeze(1)
         n_outputs = 1
         criterion = nn.MSELoss()
 
@@ -355,7 +375,6 @@ def run_mlp_train(
 
     net.train()
     for epoch in range(settings.epochs):
-        # Shuffle each epoch.
         perm = torch.randperm(n_samples)
         epoch_loss = 0.0
         n_batches = 0
@@ -371,7 +390,13 @@ def run_mlp_train(
             epoch_loss += loss.item()
             n_batches += 1
         if (epoch + 1) % max(1, settings.epochs // 5) == 0 or epoch == settings.epochs - 1:
-            log(f"epoch {epoch + 1}/{settings.epochs} loss={epoch_loss / n_batches:.4f}")
+            avg = epoch_loss / n_batches if n_batches > 0 else math.nan
+            log(f"epoch {epoch + 1}/{settings.epochs} loss={avg:.4f}")
+
+    # Carry training metadata on the net object so inference can read it.
+    net.__dict__["_mlp_feature_cols"] = feature_cols
+    net.__dict__["_mlp_classes"] = classes
+    net.__dict__["_mlp_task"] = settings.task
 
     # Serialise checkpoint.
     checkpoint: dict[str, Any] = {
@@ -583,7 +608,10 @@ def run_load_checkpoint(
     """Restore a neural network Model from a checkpoint artifact."""
     ref = as_artifact(inputs["checkpoint"])
     raw_bytes = context.read_artifact(ref)
-    checkpoint = torch.load(io.BytesIO(raw_bytes), weights_only=False)
+    try:
+        checkpoint = torch.load(io.BytesIO(raw_bytes), weights_only=False)
+    except Exception as exc:
+        raise ValueError("artifact is not a valid deep learning checkpoint") from exc
     if not isinstance(checkpoint, dict) or "state_dict" not in checkpoint:
         raise ValueError("artifact is not a valid deep learning checkpoint")
 
@@ -627,7 +655,7 @@ def run_mlp_predict(
     inputs: Mapping[str, Any],
     log: LogSink,
 ) -> Mapping[str, Any]:
-    """Append MLP predictions to the dataset."""
+    """Append MLP predictions to the dataset, using training-time column metadata."""
     settings = MlpPredictConfig.model_validate(config)
     dataset = as_dataset(inputs["data"])
 
@@ -639,34 +667,59 @@ def run_mlp_predict(
         raise TypeError(f"expected an nn.Module estimator, got {type(net).__name__}")
 
     frame = dataset.frame.copy()
-    n_inputs = getattr(net, "n_features", None)
-    if n_inputs is None:
-        first_linear = next((m for m in net.modules() if isinstance(m, nn.Linear)), None)
-        if first_linear is None:
-            raise ValueError("model contains no Linear layer")
-        n_inputs = first_linear.in_features
 
-    # Pick the first n_inputs numeric columns as features (same order as training).
-    numeric_cols = list(frame.select_dtypes(include="number").columns)
-    if len(numeric_cols) < n_inputs:
+    # Guard: reject duplicate prediction column.
+    if settings.prediction_column in frame.columns:
         raise ValueError(
-            f"model expects {n_inputs} numeric features but dataset has only {len(numeric_cols)}"
+            f"prediction_column {settings.prediction_column!r} already exists in the dataset"
         )
-    feature_cols = numeric_cols[:n_inputs]
+
+    # Resolve feature columns from training metadata when available.
+    feature_cols: list[str] | None = getattr(net, "_mlp_feature_cols", None)
+    classes: list[Any] = getattr(net, "_mlp_classes", [])
+
+    if feature_cols is not None:
+        _require_columns(frame, feature_cols)
+    else:
+        # Fallback: infer from n_features or the first Linear layer's weight shape.
+        n_inputs = getattr(net, "n_features", None)
+        if n_inputs is None:
+            first_linear = next((m for m in net.modules() if isinstance(m, nn.Linear)), None)
+            if first_linear is None:
+                raise ValueError("model contains no Linear layer")
+            n_inputs = first_linear.in_features
+        numeric_cols = list(frame.select_dtypes(include="number").columns)
+        if len(numeric_cols) < n_inputs:
+            raise ValueError(
+                f"model expects {n_inputs} numeric features but dataset has only "
+                f"{len(numeric_cols)}"
+            )
+        feature_cols = numeric_cols[:n_inputs]
 
     x_tensor = torch.from_numpy(frame[feature_cols].to_numpy(dtype="float32").copy())
     net.eval()
     with torch.no_grad():
         out = net(x_tensor)
 
-    last_linear = None
-    for m in net.modules():
-        if isinstance(m, nn.Linear):
-            last_linear = m
-    is_classification = last_linear is not None and last_linear.out_features > 1
+    # Determine task from metadata or heuristic.
+    task: str = getattr(net, "_mlp_task", "")
+    if not task:
+        last_linear = None
+        for m in net.modules():
+            if isinstance(m, nn.Linear):
+                last_linear = m
+        task = (
+            "classification"
+            if (last_linear is not None and last_linear.out_features > 1)
+            else "regression"
+        )
 
-    if is_classification:
-        preds = out.argmax(dim=1).numpy().tolist()
+    if task == "classification":
+        indices = out.argmax(dim=1).numpy().tolist()
+        if classes:
+            preds: list[Any] = [classes[i] for i in indices]
+        else:
+            preds = indices
     else:
         preds = out.squeeze(1).numpy().tolist()
 
