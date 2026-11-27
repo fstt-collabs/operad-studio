@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { buttonVariants } from '@/components/ui/button'
 import type { Route } from '../router'
 import { api } from '../api/client'
 import type { Health } from '../api/types'
@@ -47,10 +48,10 @@ export function AppShell({ currentRoute, children }: AppShellProps) {
           : null
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <svg className="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+    <div className="grid min-h-svh min-[901px]:grid-cols-[280px_minmax(0,1fr)]">
+      <aside className="flex min-w-0 flex-col gap-4 border-b bg-card p-4 min-[901px]:sticky min-[901px]:top-0 min-[901px]:h-svh min-[901px]:overflow-y-auto min-[901px]:border-r min-[901px]:border-b-0">
+        <div className="flex items-center gap-3 px-1 py-1 text-primary">
+          <svg className="size-10 shrink-0" viewBox="0 0 64 64" aria-hidden="true">
             <rect width="64" height="64" rx="16" fill="currentColor" opacity="0.12" />
             <path
               d="M18 24h14M18 40h14M46 24H32M46 40H32M32 24v16"
@@ -64,52 +65,59 @@ export function AppShell({ currentRoute, children }: AppShellProps) {
             <circle cx="46" cy="40" r="5" fill="currentColor" opacity="0.6" />
           </svg>
           <div>
-            <strong>Operad Studio</strong>
-            <span>local data pipelines</span>
+            <strong className="block text-foreground">Operad Studio</strong>
+            <span className="block text-xs text-muted-foreground">local data pipelines</span>
           </div>
         </div>
 
-        <span className="nav-heading">Studio</span>
-        <nav className="nav" aria-label="Main Navigation">
+        <nav className="flex flex-wrap gap-1 min-[901px]:flex-col" aria-label="Main Navigation">
           <a
             href="#/projects"
-            className={`nav-item ${activeSection === 'projects' ? 'nav-item-active' : ''}`}
+            className={buttonVariants({
+              variant: activeSection === 'projects' ? 'secondary' : 'ghost',
+              className: 'justify-start',
+            })}
             aria-current={activeSection === 'projects' ? 'page' : undefined}
           >
             <LayersIcon />
-            <span>Projects</span>
+            Projects
           </a>
           <span
-            className={`nav-item ${activeSection === 'pipelines' ? 'nav-item-active' : ''}`}
+            className="flex h-9 items-center gap-2 rounded-md px-3 text-sm text-muted-foreground data-[active=true]:bg-secondary data-[active=true]:text-secondary-foreground"
             aria-disabled="true"
+            data-active={activeSection === 'pipelines'}
           >
             <GraphIcon />
-            <span>Pipelines</span>
-            <span className="soon-badge">project</span>
+            Pipelines
           </span>
           <span
-            className={`nav-item ${activeSection === 'runs' ? 'nav-item-active' : ''}`}
+            className="flex h-9 items-center gap-2 rounded-md px-3 text-sm text-muted-foreground data-[active=true]:bg-secondary data-[active=true]:text-secondary-foreground"
             aria-disabled="true"
+            data-active={activeSection === 'runs'}
           >
             <DatabaseIcon />
-            <span>Runs</span>
-            <span className="soon-badge">project</span>
+            Runs
           </span>
         </nav>
 
-        <div className="sidebar-note">
+        <p className="hidden text-xs text-muted-foreground min-[901px]:block">
           Operad Studio stores all data, definitions, and artifacts on this machine.
-        </div>
+        </p>
 
-        <div className="sidebar-footer">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 min-[901px]:mt-auto">
           <HealthBadge health={health} offline={offline} />
-          <a href="/api/docs" target="_blank" rel="noreferrer">
+          <a
+            href="/api/docs"
+            target="_blank"
+            rel="noreferrer"
+            className={buttonVariants({ variant: 'link', size: 'sm', className: 'px-0' })}
+          >
             API docs
           </a>
         </div>
       </aside>
 
-      <main className="main" id="main-content">
+      <main className="mx-auto w-full max-w-[1080px] min-w-0 p-[clamp(1.1rem,3.2vw,3rem)]" id="main-content">
         {children}
       </main>
     </div>

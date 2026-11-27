@@ -4,7 +4,7 @@ A block is two things: a `BlockDefinition` (what it is) and a runner (what it do
 
 ## 1. Define the config and the port types
 
-Put config in a Pydantic model so validation and the catalog's JSON Schema come from one place. Port `data_type` values come from `operad_studio.blocks.types`; datasets carry a `Dataset` wrapping a pandas DataFrame, models carry a `Model`, and artifacts carry an `ArtifactRef` (see [values on ports](blocks.md#values-on-ports)).
+Put config in a Pydantic model so validation and the catalog's JSON Schema come from one place. Port `data_type` values come from `operad_studio.blocks.types`; datasets carry a `Dataset` wrapping a pandas DataFrame, models carry a `Model`, and artifacts carry an `ArtifactRef` (all defined in `operad_studio.blocks.values`; see [values on ports](blocks.md#values-on-ports)).
 
 ```python
 from pydantic import BaseModel, Field
@@ -32,7 +32,7 @@ Ids are lowercase dotted identifiers, unique in the registry. Port names are low
 
 ## 2. Write a runner
 
-A runner is a callable with keyword-only `config` and `inputs`; it returns a mapping from output port name to value. Declare `log` and/or `context` only if you need them — the executor inspects the signature and passes just the services you asked for.
+A runner is a callable with keyword-only `config` and `inputs`; it returns a mapping from output port name to value. Declare `log` and/or `context` only if you need them — the executor inspects the signature and passes just the services you asked for. A whole pipeline runs in its own process, so cancelling a run terminates that process; runners do not need a cancellation callback of their own. A runner already executing is never asked to stop — a fit cannot be wound down cleanly from the outside — so cancellation ends the block along with the pipeline process.
 
 ```python
 from collections.abc import Mapping
@@ -65,6 +65,6 @@ A plugin can instead build its own `BlockRegistry` and `BlockRunnerRegistry` and
 
 Add a test module under `apps/api/tests` that covers the definition's ports and config schema, a direct runner call with realistic values, and a failure or two (bad config, wrong value type). For a real block, also wire a small pipeline and run it through the executor or the `client` fixture with `POST /api/runs`, checking any stored artifact and recorded outputs. `tests/conftest.py` supplies a throwaway app home and database; never point a test at a real one.
 
-## 5. Update the docs
+## 5. Update the docs and keep the catalog in sync
 
-Add the block id and a one-line description to the table in [blocks](blocks.md#registry) and, if it changes how a service is used, the relevant note ([data files](data-files.md), [artifacts](artifacts.md), or [execution](execution.md)). Configuration options come from the Pydantic model's field descriptions, so the catalog stays in sync automatically.
+Add the block id and a one-line description to the table in [blocks](blocks.md#registry) and, if it changes how a service is used, the relevant note ([data files](data-files.md), [artifacts](artifacts.md), or [execution](execution.md)). Configuration options come from the Pydantic model's field descriptions, so the catalog returned by `GET /api/blocks` stays in sync automatically. CPU-bound blocks need no special marker: each pipeline run already gets its own process, and execution stays off the request thread, so a long fit does not block the app. Cancellation is at the pipeline level: it stops that process and whatever block is running in it, rather than signalling the block. Runners stay ordinary synchronous callables; they do not need to be `async def`. Runners loaded in that process must be importable module-level callables; the in-process `RunSupervisor(isolate=False)` path is for tests with locally defined runners.

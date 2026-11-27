@@ -11,6 +11,8 @@ _BUILTIN_IDS = [
     "data.load_csv",
     "data.load_excel",
     "data.load_json",
+    "deep_learning.mlp_predict",
+    "deep_learning.mlp_train",
     "eval.classification_metrics",
     "eval.cross_validate",
     "eval.regression_metrics",
