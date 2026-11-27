@@ -1,7 +1,8 @@
-"""In-process observability for pipeline runs: events, logs, and records.
+"""Observability for pipeline runs: events, logs, and records.
 
-Nothing here is persisted or served over HTTP. Database tables are a separate
-concern, and background execution will build on these records later.
+A recorder folds events into immutable snapshots and fans them out to observers.
+The run supervisor persists those events in SQLite and serves them over HTTP;
+blocks emit through the same recorder from worker threads and processes.
 """
 
 from operad_studio.runs.events import (
