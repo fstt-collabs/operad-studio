@@ -27,8 +27,13 @@ These are deliberately trivial: they make data flow visible in the run result wi
 | Block | Runner |
 | --- | --- |
 | `data.load_csv` | Reads a stored CSV into a `Dataset`. |
-| `data.load_json` | Reads stored JSON or newline-delimited JSON into a `Dataset`. |
 | `data.load_excel` | Reads one sheet of a stored `.xlsx` workbook into a `Dataset`. |
+| `data.group_by` | Aggregates selected columns within groups. |
+| `data.join` | Joins two datasets on configured keys. |
+| `data.k_fold_split` | Emits train and test datasets for a selected fold. |
+| `data.load_json` | Reads stored JSON or newline-delimited JSON into a `Dataset`. |
+| `data.sample` | Samples rows from a dataset. |
+| `data.train_test_split` | Emits train and test datasets, optionally stratified by a column. |
 | `features.scale` | Standardizes numeric columns into a new `Dataset`. |
 | `model.train` | Fits a linear regression, emits a `Model` and a model artifact. |
 | `export.file` | Writes an artifact to the outputs directory. |
