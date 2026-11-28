@@ -13,7 +13,6 @@ from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.registry import builtin_registry, builtin_runner_registry
 from operad_studio.blocks.types import ARTIFACT, DATASET
 from operad_studio.blocks.values import Dataset
-from operad_studio.pipelines import PipelineManager
 from operad_studio.blocks.visualization import (
     VIZ_BLOCKS,
     VIZ_RUNNERS,
@@ -24,6 +23,7 @@ from operad_studio.blocks.visualization import (
     run_line,
     run_scatter,
 )
+from operad_studio.pipelines import PipelineManager
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -279,5 +279,3 @@ def test_visualization_pipeline_wiring() -> None:
         "scatter_plot",
         "export_plot",
     ]
-
-
