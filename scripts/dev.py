@@ -11,9 +11,12 @@ import contextlib
 import os
 import signal
 import subprocess
+import sys
 import time
 from importlib import import_module
 from pathlib import Path
+from urllib.error import URLError
+from urllib.request import urlopen
 
 cli = import_module("operad_studio.cli.main")
 from operad_studio.migrations.runner import migrate
@@ -147,10 +150,18 @@ def _dev(args: argparse.Namespace) -> int:
     print("press ctrl+c to stop")
     print()
 
-    processes = [
-        _spawn(api_cmd, cwd=root / "apps" / "api", env=env),
-        _spawn(web_cmd, cwd=root / "apps" / "web", env=env),
-    ]
+    api_process = _spawn(api_cmd, cwd=root / "apps" / "api", env=env)
+    try:
+        ready = _wait_for_api(api_process, args.host, args.api_port)
+    except KeyboardInterrupt:
+        _terminate(api_process)
+        return 130
+    if not ready:
+        _terminate(api_process)
+        print("dev: API did not become ready within 30 seconds", file=sys.stderr)
+        return 1
+
+    processes = [api_process, _spawn(web_cmd, cwd=root / "apps" / "web", env=env)]
     if args.open:
         cli._open_when_ready(web_url)
     return _wait(processes)
@@ -230,6 +241,30 @@ def _terminate(process: subprocess.Popen) -> None:
         process.wait(timeout=5)
     except subprocess.TimeoutExpired:
         process.kill()
+
+
+def _wait_for_api(
+    process: subprocess.Popen,
+    host: str,
+    port: int,
+    *,
+    timeout: float = 30,
+) -> bool:
+    """Wait for FastAPI health before starting Vite and triggering UI requests."""
+    connect_host = "127.0.0.1" if host in {"0.0.0.0", "::"} else host
+    url = f"http://{connect_host}:{port}/api/health"
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            return False
+        try:
+            with urlopen(url, timeout=0.5) as response:
+                if response.status == 200:
+                    return True
+        except (OSError, URLError):
+            pass
+        time.sleep(0.2)
+    return False
 
 
 def _wait(processes: list[subprocess.Popen]) -> int:
