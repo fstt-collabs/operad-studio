@@ -1,0 +1,534 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { DragEvent } from 'react'
+import {
+  addEdge,
+  Background,
+  Controls,
+  Handle,
+  MiniMap,
+  Position,
+  ReactFlow,
+  useEdgesState,
+  useNodesState,
+  type Connection,
+  type Edge,
+  type Node,
+  type NodeProps,
+  type ReactFlowInstance,
+} from '@xyflow/react'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { api } from '../api/client'
+import type {
+  BlockDefinition,
+  BlockInstance,
+  DataFileInfo,
+  Link,
+  PipelineDefinition,
+  ValidationReport,
+} from '../api/types'
+
+type ConfigField = {
+  type?: string
+  title?: string
+  description?: string
+  default?: unknown
+  enum?: Array<string | number | boolean>
+  items?: { type?: string }
+}
+
+type ConfigSchema = {
+  properties: Record<string, ConfigField>
+  required: string[]
+}
+
+type PipelineNodeData = {
+  definition: BlockDefinition
+  config: Record<string, unknown>
+  onRemove: (id: string) => void
+}
+
+type PipelineCanvasNode = Node<PipelineNodeData, 'pipelineBlock'>
+
+type PipelineEditorViewProps = {
+  projectId: string
+  pipelineId: string
+}
+
+export function PipelineEditorView({ projectId, pipelineId }: PipelineEditorViewProps) {
+  const [definitions, setDefinitions] = useState<BlockDefinition[]>([])
+  const [dataFiles, setDataFiles] = useState<DataFileInfo[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [name, setName] = useState('')
+  const [nodes, setNodes, onNodesChange] = useNodesState<PipelineCanvasNode>([])
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
+  const [flowInstance, setFlowInstance] = useState<ReactFlowInstance<PipelineCanvasNode, Edge> | null>(null)
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [validation, setValidation] = useState<ValidationReport | null>(null)
+  const [validating, setValidating] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [savedMessage, setSavedMessage] = useState<string | null>(null)
+
+  const removeBlock = useCallback((id: string) => {
+    setNodes((current) => current.filter((node) => node.id !== id))
+    setEdges((current) => current.filter((edge) => edge.source !== id && edge.target !== id))
+    setSelectedNodeId((current) => current === id ? null : current)
+  }, [setEdges, setNodes])
+
+  const updateConfig = useCallback((id: string, key: string, value: unknown) => {
+    setNodes((current) => current.map((node) => {
+      if (node.id !== id) return node
+      const config = { ...node.data.config }
+      if (value === undefined) delete config[key]
+      else config[key] = value
+      return { ...node, data: { ...node.data, config } }
+    }))
+    setSavedMessage(null)
+  }, [setNodes])
+
+  const nodeTypes = useMemo(() => ({ pipelineBlock: PipelineBlockNode }), [])
+  const selectedNode = nodes.find((node) => node.id === selectedNodeId) ?? null
+  const definitionById = useMemo(
+    () => new Map(definitions.map((definition) => [definition.id, definition])),
+    [definitions],
+  )
+  const draft = useMemo(
+    () => makeDraft(name, nodes, edges),
+    [name, nodes, edges],
+  )
+
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      setLoading(true)
+      setError(null)
+      try {
+        const [catalog, context, pipeline] = await Promise.all([
+          api.blocks.list(),
+          api.projects.getContext(projectId),
+          pipelineId === 'new' ? Promise.resolve(null) : api.pipelines.get(pipelineId),
+        ])
+        if (cancelled) return
+        if (pipeline && pipeline.project_id !== projectId) {
+          throw new Error('This pipeline belongs to a different project')
+        }
+        setDefinitions(catalog)
+        setDataFiles(context.data_files)
+        if (pipeline) {
+          setName(pipeline.name)
+          setNodes(pipeline.definition.blocks.map((block, index) => {
+            const definition = catalog.find((item) => item.id === block.block)
+            if (!definition) return null
+            return createNode(block, definition, index, removeBlock)
+          }).filter((node): node is PipelineCanvasNode => node !== null))
+          setEdges(pipeline.definition.links.map((link) => linkToEdge(link)))
+        } else {
+          setName('New pipeline')
+          setNodes([])
+          setEdges([])
+        }
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load the pipeline editor')
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+    void load()
+    return () => { cancelled = true }
+  }, [pipelineId, projectId, removeBlock, setEdges, setNodes])
+
+  useEffect(() => {
+    if (loading || definitions.length === 0) return
+    const timer = window.setTimeout(() => {
+      setValidating(true)
+      void api.pipelines.validate({ name: draft.name, blocks: draft.blocks, links: draft.links })
+        .then(setValidation)
+        .catch((err: unknown) => setSaveError(err instanceof Error ? err.message : 'Could not validate the pipeline'))
+        .finally(() => setValidating(false))
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [definitions.length, draft, loading])
+
+  function addBlock(definition: BlockDefinition, position?: { x: number; y: number }) {
+    const blockId = nextBlockId(nodes)
+    const instance: BlockInstance = {
+      id: blockId,
+      block: definition.id,
+      config: defaultConfig(definition),
+    }
+    const node = createNode(instance, definition, nodes.length, removeBlock, position)
+    setNodes((current) => [...current, node])
+    setSelectedNodeId(blockId)
+    setSavedMessage(null)
+  }
+
+  function handleConnect(connection: Connection) {
+    setEdges((current) => addEdge({ ...connection, type: 'smoothstep' }, current))
+    setSavedMessage(null)
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    const blockId = event.dataTransfer.getData('application/operad-block')
+    const definition = definitions.find((item) => item.id === blockId)
+    if (!definition || !flowInstance) return
+    addBlock(definition, flowInstance.screenToFlowPosition({ x: event.clientX, y: event.clientY }))
+  }
+
+  async function savePipeline() {
+    if (saving) return
+    setSaving(true)
+    setSaveError(null)
+    setSavedMessage(null)
+    try {
+      const report = await api.pipelines.validate({
+        name: draft.name,
+        blocks: draft.blocks,
+        links: draft.links,
+      })
+      setValidation(report)
+      if (!report.valid) {
+        setSaveError('Fix the validation issues before saving this pipeline.')
+        return
+      }
+      const payload = { name: draft.name, definition: draft }
+      if (pipelineId === 'new') {
+        const saved = await api.pipelines.create(projectId, payload)
+        window.location.hash = `#/projects/${encodeURIComponent(projectId)}/pipelines/${encodeURIComponent(saved.id)}`
+      } else {
+        await api.pipelines.update(pipelineId, payload)
+        setSavedMessage('Pipeline saved.')
+      }
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Could not save the pipeline')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loading) {
+    return <Card role="status"><CardContent className="text-sm text-muted-foreground">Loading pipeline editor…</CardContent></Card>
+  }
+  if (error) {
+    return (
+      <Alert variant="destructive">
+        <AlertTitle><h2>Could not open pipeline editor</h2></AlertTitle>
+        <AlertDescription>
+          <p>{error}</p>
+          <a href={`#/projects/${encodeURIComponent(projectId)}`} className={buttonVariants({ variant: 'link', size: 'sm', className: 'px-0' })}>
+            &larr; Back to project
+          </a>
+        </AlertDescription>
+      </Alert>
+    )
+  }
+
+  const configSchema = selectedNode ? getConfigSchema(selectedNode.data.definition) : null
+
+  return (
+    <div className="view-container">
+      <header className="page-header">
+        <a href={`#/projects/${encodeURIComponent(projectId)}`} className={buttonVariants({ variant: 'link', size: 'sm', className: 'px-0' })}>
+          &larr; Back to project
+        </a>
+        <h1>Pipeline canvas</h1>
+        <p className="lede">Add blocks, connect compatible ports, and save a validated pipeline.</p>
+      </header>
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <label htmlFor="pipeline-name" className="text-sm font-medium">Pipeline name</label>
+          <input id="pipeline-name" value={name} maxLength={100} onChange={(event) => { setName(event.target.value); setSavedMessage(null) }} className="h-9 w-full rounded-md border bg-background px-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
+        </div>
+        <Button onClick={() => void savePipeline()} disabled={saving}>
+          {saving ? 'Saving…' : pipelineId === 'new' ? 'Save pipeline' : 'Save changes'}
+        </Button>
+      </div>
+
+      {saveError && <Alert variant="destructive"><AlertDescription>{saveError}</AlertDescription></Alert>}
+      {savedMessage && <p className="text-sm text-success" role="status">{savedMessage}</p>}
+
+      <div className="grid min-h-[34rem] gap-4 xl:grid-cols-[14rem_minmax(0,1fr)_17rem]">
+        <Card className="min-w-0">
+          <CardHeader>
+            <CardTitle><h2>Block palette</h2></CardTitle>
+            <CardDescription>Choose a block to add it to the canvas.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="flex flex-col gap-2">
+              {definitions.map((definition) => (
+                <li key={definition.id}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    draggable
+                    className="h-auto w-full justify-start whitespace-normal py-2 text-left"
+                    onClick={() => addBlock(definition)}
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData('application/operad-block', definition.id)
+                      event.dataTransfer.effectAllowed = 'move'
+                    }}
+                  >
+                    <span>
+                      <span className="block">{definition.name}</span>
+                      <span className="block text-xs font-normal text-muted-foreground">{definition.id}</span>
+                    </span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+
+        <div className="pipeline-canvas min-h-[34rem] overflow-hidden rounded-xl border bg-card">
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={handleConnect}
+            onInit={setFlowInstance}
+            onDrop={handleDrop}
+            onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move' }}
+            onNodeClick={(_event, node) => setSelectedNodeId(node.id)}
+            onPaneClick={() => setSelectedNodeId(null)}
+            isValidConnection={(connection) => isConnectionCompatible(connection, nodes, definitionById, edges)}
+            fitView
+            minZoom={0.2}
+            connectionLineType="smoothstep"
+            aria-label="Pipeline canvas"
+          >
+            <Background />
+            <MiniMap pannable zoomable />
+            <Controls />
+          </ReactFlow>
+        </div>
+
+        <Card className="min-w-0">
+          <CardHeader>
+            <CardTitle><h2>{selectedNode ? 'Block settings' : 'Validation'}</h2></CardTitle>
+            <CardDescription>{selectedNode ? selectedNode.data.definition.name : validating ? 'Checking pipeline…' : validation?.valid ? 'Pipeline is ready to save.' : 'Review issues before saving.'}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {selectedNode && configSchema ? (
+              <div className="flex flex-col gap-4">
+                <p className="break-all text-xs text-muted-foreground">{selectedNode.data.definition.description}</p>
+                {Object.entries(configSchema.properties).map(([key, field]) => (
+                  <ConfigInput
+                    key={key}
+                    name={key}
+                    field={field}
+                    required={configSchema.required.includes(key)}
+                    value={selectedNode.data.config[key]}
+                    files={dataFiles}
+                    onChange={(value) => updateConfig(selectedNode.id, key, value)}
+                  />
+                ))}
+                {Object.keys(configSchema.properties).length === 0 && <p className="text-sm text-muted-foreground">This block has no settings.</p>}
+                <Button type="button" variant="destructive" onClick={() => removeBlock(selectedNode.id)}>Remove block</Button>
+              </div>
+            ) : validation?.issues.length ? (
+              <ul className="flex flex-col gap-3" aria-live="polite">
+                {validation.issues.map((issue, index) => (
+                  <li key={`${issue.code}-${issue.block}-${index}`} className={issue.severity === 'error' ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
+                    {issue.message}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">Select a block to edit its settings.</p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  )
+}
+
+function PipelineBlockNode({ id, data, selected }: NodeProps<PipelineCanvasNode>) {
+  const { definition } = data
+  return (
+    <div className={`min-w-56 rounded-lg border bg-card shadow-sm ${selected ? 'ring-2 ring-ring' : ''}`}>
+      {definition.inputs.map((port, index) => (
+        <Handle key={`input-${port.name}`} type="target" position={Position.Left} id={`in:${port.name}`} style={{ top: `${((index + 1) / (definition.inputs.length + 1)) * 100}%` }} />
+      ))}
+      {definition.outputs.map((port, index) => (
+        <Handle key={`output-${port.name}`} type="source" position={Position.Right} id={`out:${port.name}`} style={{ top: `${((index + 1) / (definition.outputs.length + 1)) * 100}%` }} />
+      ))}
+      <div className="flex items-start justify-between gap-3 border-b px-3 py-2">
+        <div className="min-w-0">
+          <p className="font-medium">{definition.name}</p>
+          <p className="break-all text-xs text-muted-foreground">{id} · {definition.id}</p>
+        </div>
+        <button type="button" className="rounded px-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Remove ${definition.name}`} onClick={() => data.onRemove(id)}>×</button>
+      </div>
+      <div className="flex justify-between gap-4 px-3 py-2 text-xs text-muted-foreground">
+        <div>{definition.inputs.map((port) => <p key={port.name}>{port.name}: {port.data_type.kind}</p>)}</div>
+        <div className="text-right">{definition.outputs.map((port) => <p key={port.name}>{port.name}: {port.data_type.kind}</p>)}</div>
+      </div>
+    </div>
+  )
+}
+
+type ConfigInputProps = {
+  name: string
+  field: ConfigField
+  required: boolean
+  value: unknown
+  files: DataFileInfo[]
+  onChange: (value: unknown) => void
+}
+
+function ConfigInput({ name, field, required, value, files, onChange }: ConfigInputProps) {
+  const label = field.title ?? name.replaceAll('_', ' ')
+  if (field.type === 'boolean') {
+    return (
+      <label className="flex items-center gap-2 text-sm font-medium">
+        <input type="checkbox" checked={value === true} onChange={(event) => onChange(event.target.checked)} />
+        {label}
+      </label>
+    )
+  }
+  if (field.enum) {
+    return (
+      <label className="flex flex-col gap-1.5 text-sm font-medium">
+        {label}{required ? ' *' : ''}
+        <select className="h-9 rounded-md border bg-background px-3 text-sm font-normal" value={String(value ?? field.default ?? '')} onChange={(event) => onChange(event.target.value)}>
+          {!required && <option value="">Choose…</option>}
+          {field.enum.map((option) => <option key={String(option)} value={String(option)}>{String(option)}</option>)}
+        </select>
+        {field.description && <span className="text-xs font-normal text-muted-foreground">{field.description}</span>}
+      </label>
+    )
+  }
+  if (name === 'file_id' && files.length > 0) {
+    return (
+      <label className="flex flex-col gap-1.5 text-sm font-medium">
+        {label}{required ? ' *' : ''}
+        <select className="h-9 rounded-md border bg-background px-3 text-sm font-normal" value={String(value ?? '')} onChange={(event) => onChange(event.target.value)}>
+          <option value="">Choose a file…</option>
+          {files.map((file) => <option key={file.id} value={file.id}>{file.name}</option>)}
+        </select>
+        {field.description && <span className="text-xs font-normal text-muted-foreground">{field.description}</span>}
+      </label>
+    )
+  }
+  const inputType = field.type === 'integer' || field.type === 'number' ? 'number' : 'text'
+  const inputValue = value === undefined || value === null ? '' : String(value)
+  return (
+    <label className="flex flex-col gap-1.5 text-sm font-medium">
+      {label}{required ? ' *' : ''}
+      {field.type === 'array' ? (
+        <textarea className="min-h-20 rounded-md border bg-background px-3 py-2 text-sm font-normal" value={Array.isArray(value) ? value.join(', ') : ''} onChange={(event) => onChange(event.target.value.split(',').map((part) => part.trim()).filter(Boolean))} />
+      ) : (
+        <input className="h-9 rounded-md border bg-background px-3 text-sm font-normal" type={inputType} value={inputValue} onChange={(event) => {
+          if (inputType === 'number') onChange(event.target.value === '' ? undefined : event.target.valueAsNumber)
+          else onChange(event.target.value)
+        }} />
+      )}
+      {field.description && <span className="text-xs font-normal text-muted-foreground">{field.description}</span>}
+    </label>
+  )
+}
+
+function getConfigSchema(definition: BlockDefinition): ConfigSchema {
+  const properties = definition.config_schema.properties
+  const required = definition.config_schema.required
+  return {
+    properties: properties && typeof properties === 'object' ? properties as Record<string, ConfigField> : {},
+    required: Array.isArray(required) ? required.filter((value): value is string => typeof value === 'string') : [],
+  }
+}
+
+function defaultConfig(definition: BlockDefinition): Record<string, unknown> {
+  const schema = getConfigSchema(definition)
+  return Object.fromEntries(Object.entries(schema.properties).flatMap(([key, field]) => {
+    if ('default' in field) return [[key, field.default]]
+    if (field.type === 'array') return [[key, []]]
+    if (field.type === 'boolean') return [[key, false]]
+    if (field.enum?.length) return [[key, field.enum[0]]]
+    if (schema.required.includes(key)) return [[key, field.type === 'number' || field.type === 'integer' ? undefined : '']]
+    return []
+  }))
+}
+
+function nextBlockId(nodes: PipelineCanvasNode[]): string {
+  const used = new Set(nodes.map((node) => node.id))
+  let index = nodes.length + 1
+  while (used.has(`block_${index}`)) index += 1
+  return `block_${index}`
+}
+
+function createNode(
+  instance: BlockInstance,
+  definition: BlockDefinition,
+  index: number,
+  onRemove: (id: string) => void,
+  position?: { x: number; y: number },
+): PipelineCanvasNode {
+  return {
+    id: instance.id,
+    type: 'pipelineBlock',
+    position: position ?? { x: (index % 3) * 280, y: Math.floor(index / 3) * 190 },
+    data: { definition, config: instance.config, onRemove },
+  }
+}
+
+function linkToEdge(link: Link): Edge {
+  return {
+    id: `${link.source.block}:${link.source.port}->${link.target.block}:${link.target.port}`,
+    source: link.source.block,
+    sourceHandle: `out:${link.source.port}`,
+    target: link.target.block,
+    targetHandle: `in:${link.target.port}`,
+    type: 'smoothstep',
+  }
+}
+
+function makeDraft(name: string, nodes: PipelineCanvasNode[], edges: Edge[]): PipelineDefinition {
+  const links: Link[] = edges.flatMap((edge) => {
+    const sourcePort = edge.sourceHandle?.replace(/^out:/, '')
+    const targetPort = edge.targetHandle?.replace(/^in:/, '')
+    if (!sourcePort || !targetPort) return []
+    return [{
+      source: { block: edge.source, port: sourcePort },
+      target: { block: edge.target, port: targetPort },
+    }]
+  })
+  return {
+    name: name.trim(),
+    blocks: nodes.map((node) => ({ id: node.id, block: node.data.definition.id, config: node.data.config })),
+    links,
+  }
+}
+
+function isConnectionCompatible(
+  connection: Connection,
+  nodes: PipelineCanvasNode[],
+  definitions: Map<string, BlockDefinition>,
+  edges: Edge[],
+): boolean {
+  if (!connection.source || !connection.target || !connection.sourceHandle || !connection.targetHandle) return false
+  if (edges.some((edge) => edge.target === connection.target && edge.targetHandle === connection.targetHandle)) return false
+  const sourceNode = nodes.find((node) => node.id === connection.source)
+  const targetNode = nodes.find((node) => node.id === connection.target)
+  if (!sourceNode || !targetNode) return false
+  const sourceName = connection.sourceHandle.replace(/^out:/, '')
+  const targetName = connection.targetHandle.replace(/^in:/, '')
+  const sourcePort = definitions.get(sourceNode.data.definition.id)?.outputs.find((port) => port.name === sourceName)
+  const targetPort = definitions.get(targetNode.data.definition.id)?.inputs.find((port) => port.name === targetName)
+  return sourcePort !== undefined && targetPort !== undefined && areTypesCompatible(sourcePort.data_type, targetPort.data_type)
+}
+
+function areTypesCompatible(source: BlockDefinition['inputs'][number]['data_type'], target: BlockDefinition['inputs'][number]['data_type']): boolean {
+  if (source.kind === 'any' || target.kind === 'any') return true
+  return source.kind === target.kind && (source.parameters ?? []).length === (target.parameters ?? []).length &&
+    (source.parameters ?? []).every((parameter, index) => {
+      const targetParameter = target.parameters?.[index]
+      return targetParameter !== undefined && areTypesCompatible(parameter, targetParameter)
+    })
+}
