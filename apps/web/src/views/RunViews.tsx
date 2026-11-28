@@ -223,12 +223,16 @@ function BlockOutputSummary({ outputs }: { outputs: Record<string, unknown> }) {
     <div className="mt-3">
       <h4 className="text-sm font-medium">Outputs</h4>
       <dl className="mt-2 grid gap-2 sm:grid-cols-2">
-        {Object.entries(outputs).map(([name, value]) => (
-          <div key={name} className="min-w-0 rounded-md bg-muted px-3 py-2">
-            <dt className="text-xs text-muted-foreground">{name}</dt>
-            <dd className="mt-1 break-words text-sm">{summarizeOutput(value)}</dd>
-          </div>
-        ))}
+        {Object.entries(outputs).map(([name, value]) => {
+          const artifactIds = findArtifactIds(value, name)
+          return (
+            <div key={name} className="min-w-0 rounded-md bg-muted px-3 py-2">
+              <dt className="text-xs text-muted-foreground">{name}</dt>
+              <dd className="mt-1 break-words text-sm">{summarizeOutput(value)}</dd>
+              {artifactIds.map((artifactId) => <OutputArtifactActions key={artifactId} artifactId={artifactId} />)}
+            </div>
+          )
+        })}
       </dl>
       <details className="mt-2 text-xs">
         <summary className="cursor-pointer text-muted-foreground">Advanced output JSON</summary>
@@ -236,6 +240,65 @@ function BlockOutputSummary({ outputs }: { outputs: Record<string, unknown> }) {
       </details>
     </div>
   )
+}
+
+function OutputArtifactActions({ artifactId }: { artifactId: string }) {
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+  }, [previewUrl])
+
+  async function togglePreview() {
+    if (previewUrl) {
+      setPreviewUrl(null)
+      return
+    }
+    if (loading) return
+
+    setLoading(true)
+    setError(null)
+    try {
+      const response = await fetch(api.artifacts.getContentUrl(artifactId))
+      if (!response.ok) throw new Error(`Could not load artifact (${response.status})`)
+      const blob = await response.blob()
+      if (!blob.type.startsWith('image/')) {
+        setError('Preview is available for image artifacts only.')
+        return
+      }
+      setPreviewUrl(URL.createObjectURL(blob))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load artifact preview')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <a className={buttonVariants({ variant: 'link', size: 'sm', className: 'h-auto px-0' })}
+        href={api.artifacts.getContentUrl(artifactId)} download={`artifact-${artifactId}`}>
+        Download artifact
+      </a>
+      <Button type="button" variant="ghost" size="sm" className="h-auto px-1" onClick={() => void togglePreview()} disabled={loading}>
+        {loading ? 'Loading preview…' : previewUrl ? 'Hide preview' : 'Preview'}
+      </Button>
+      {error && <p className="w-full text-xs text-destructive" role="alert">{error}</p>}
+      {previewUrl && <img className="max-h-64 max-w-full rounded-md border object-contain" src={previewUrl} alt={`Preview of artifact ${artifactId}`} />}
+    </div>
+  )
+}
+
+function findArtifactIds(value: unknown, fieldName?: string): string[] {
+  if (!isRecord(value)) return []
+  const id = typeof value.id === 'string' && /^[0-9a-f]{32}$/.test(value.id) ? value.id : null
+  const isArtifactReference = id !== null && (
+    fieldName === 'artifact' || value.kind === 'artifact' || Object.keys(value).length === 1
+  )
+  const nestedIds = Object.entries(value).flatMap(([key, nested]) => findArtifactIds(nested, key))
+  return Array.from(new Set([...(isArtifactReference && id ? [id] : []), ...nestedIds]))
 }
 
 function summarizeOutput(value: unknown): string {
