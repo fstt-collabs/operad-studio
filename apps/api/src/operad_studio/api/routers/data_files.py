@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
 from operad_studio.api.data_file_store import (
+    DataFileHasActiveRunsError,
     DataFileIntegrityError,
     DataFileNotFoundError,
     DataFileStore,
@@ -57,6 +58,19 @@ def get_data_file(file_id: str, store: DataFileStoreDep) -> DataFileInfo:
     if info is None:
         raise HTTPException(status_code=404, detail=f"unknown data file {file_id!r}")
     return info
+
+
+@router.delete("/data-files/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_data_file(file_id: str, store: DataFileStoreDep) -> None:
+    """Delete one project file and its stored bytes."""
+    try:
+        deleted = store.delete(file_id)
+    except DataFileHasActiveRunsError as error:
+        raise HTTPException(
+            status_code=409, detail="cancel active runs before deleting a data file"
+        ) from error
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"unknown data file {file_id!r}")
 
 
 @router.get("/data-files/{file_id}/content")
