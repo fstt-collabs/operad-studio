@@ -86,7 +86,7 @@ def _png(mode: str, size: tuple[int, int], color: int | tuple[int, int, int]) ->
     return output.getvalue()
 
 
-def test_image_dataset_preserves_order_and_records_only_metadata(client: TestClient) -> None:
+def test_image_pipeline_prepares_data_and_trains_a_cnn(client: TestClient) -> None:
     project_id = _create_project(client, "image preparation")
     dark = _png("L", (3, 2), 0)
     light = _png("RGB", (2, 4), (255, 255, 255))
@@ -111,12 +111,22 @@ def test_image_dataset_preserves_order_and_records_only_metadata(client: TestCli
         client,
         project_id,
         {
-            "name": "Prepare images",
+            "name": "Train an image CNN",
             "blocks": [
                 {"id": "load", "block": "data.load_csv", "config": {"file_id": manifest}},
                 {"id": "images", "block": "deep_learning.image_dataset", "config": config},
+                {
+                    "id": "train",
+                    "block": "deep_learning.cnn_train",
+                    "config": {"epochs": 1, "channels": [4]},
+                },
+                {"id": "restore", "block": "deep_learning.load_checkpoint"},
             ],
-            "links": [_link("load", "images")],
+            "links": [
+                _link("load", "images"),
+                _link("images", "train"),
+                _link("train", "restore", source_port="model_file", target_port="checkpoint"),
+            ],
         },
     )
     assert outputs["images"]["data"] == {
@@ -125,6 +135,12 @@ def test_image_dataset_preserves_order_and_records_only_metadata(client: TestCli
         "features": {"shape": [2, 3, 3, 2], "dtype": "torch.float32"},
         "labeled": True,
     }
+    ref = ArtifactRef.model_validate(outputs["train"]["model_file"])
+    checkpoint = torch.load(io.BytesIO(app.state.artifact_store.read(ref)), weights_only=True)
+    assert checkpoint["classes"] == ["black", "white"]
+    assert checkpoint["image_channels"] == 3
+    assert checkpoint["state_dict"]["conv.0.weight"].shape == (4, 3, 3, 3)
+    assert outputs["restore"]["model"] == outputs["train"]["model"]
 
 
 def test_image_dataset_rejects_foreign_files_and_invalid_images(client: TestClient) -> None:
