@@ -144,7 +144,10 @@ def test_empty_draft_is_reported_as_an_issue() -> None:
     report = PipelineManager(builtin_registry()).validate({"name": "", "blocks": [], "links": []})
 
     assert not report.valid
-    assert [issue.code for issue in report.issues] == ["invalid_definition"]
+    assert [issue.code for issue in report.issues] == ["no_blocks"]
+    assert (
+        report.issues[0].message == "Add at least one block before saving or running the pipeline."
+    )
 
 
 def test_validate_endpoint_accepts_drafts_without_storing_them(client: TestClient) -> None:
@@ -157,4 +160,11 @@ def test_validate_endpoint_accepts_drafts_without_storing_them(client: TestClien
         json={"name": "", "blocks": [], "links": []},
     )
     assert invalid.status_code == 200
-    assert invalid.json()["issues"][0]["code"] == "invalid_definition"
+    assert invalid.json()["issues"][0] == {
+        "code": "no_blocks",
+        "message": "Add at least one block before saving or running the pipeline.",
+        "severity": "error",
+        "block": None,
+        "port": None,
+        "side": None,
+    }
