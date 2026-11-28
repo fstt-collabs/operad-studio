@@ -93,6 +93,7 @@ export function RunDetailView({ projectId, runId }: RunDetailViewProps) {
   const [cancelling, setCancelling] = useState(false)
   const [logFilter, setLogFilter] = useState('all')
   const [pipelineId, setPipelineId] = useState<string | null>(null)
+  const pipelineName = run?.pipeline
 
   useEffect(() => {
     let cancelled = false
@@ -122,17 +123,17 @@ export function RunDetailView({ projectId, runId }: RunDetailViewProps) {
   }, [runId, refreshKey])
 
   useEffect(() => {
-    if (!run) return
+    if (!pipelineName) return
     let cancelled = false
     void api.projects.getContext(projectId).then((context) => {
       if (!cancelled) {
-        setPipelineId(context.pipelines.find((pipeline) => pipeline.name === run.pipeline)?.id ?? null)
+        setPipelineId(context.pipelines.find((pipeline) => pipeline.name === pipelineName)?.id ?? null)
       }
     }).catch(() => {
       if (!cancelled) setPipelineId(null)
     })
     return () => { cancelled = true }
-  }, [projectId, run?.pipeline])
+  }, [pipelineName, projectId])
 
   async function cancelRun() {
     if (cancelling) return
