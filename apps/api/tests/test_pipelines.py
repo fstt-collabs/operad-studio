@@ -138,6 +138,59 @@ def test_pipeline_endpoints(client: TestClient, project_id: str) -> None:
     assert missing.status_code == 404
 
 
+def test_update_pipeline_endpoint(client: TestClient, project_id: str) -> None:
+    definition = _definition().model_dump(mode="json")
+    created = client.post(
+        f"/api/projects/{project_id}/pipelines",
+        json={"name": "Original", "definition": definition},
+    ).json()
+    updated_definition = {**definition, "name": "Updated definition"}
+
+    response = client.put(
+        f"/api/pipelines/{created['id']}",
+        json={"name": "Renamed", "definition": updated_definition},
+    )
+
+    assert response.status_code == 200
+    updated = response.json()
+    assert updated["id"] == created["id"]
+    assert updated["name"] == "Renamed"
+    assert updated["definition"]["name"] == "Updated definition"
+    assert updated["updated_at"] >= created["updated_at"]
+
+
+def test_update_pipeline_duplicate_name_returns_409(client: TestClient, project_id: str) -> None:
+    definition = _definition().model_dump(mode="json")
+    client.post(
+        f"/api/projects/{project_id}/pipelines",
+        json={"name": "Taken", "definition": definition},
+    )
+    other = client.post(
+        f"/api/projects/{project_id}/pipelines",
+        json={"name": "Other", "definition": definition},
+    ).json()
+
+    response = client.put(
+        f"/api/pipelines/{other['id']}",
+        json={"name": "Taken", "definition": definition},
+    )
+
+    assert response.status_code == 409
+
+
+def test_delete_pipeline_endpoint(client: TestClient, project_id: str) -> None:
+    created = client.post(
+        f"/api/projects/{project_id}/pipelines",
+        json={"name": "Disposable", "definition": _definition().model_dump(mode="json")},
+    ).json()
+
+    response = client.delete(f"/api/pipelines/{created['id']}")
+
+    assert response.status_code == 204
+    assert client.get(f"/api/pipelines/{created['id']}").status_code == 404
+    assert client.delete(f"/api/pipelines/{created['id']}").status_code == 404
+
+
 def test_duplicate_pipeline_name_returns_409(client: TestClient, project_id: str) -> None:
     body = {"name": "Flow", "definition": _definition().model_dump(mode="json")}
     client.post(f"/api/projects/{project_id}/pipelines", json=body)
