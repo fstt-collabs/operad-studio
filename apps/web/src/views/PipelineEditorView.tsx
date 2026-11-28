@@ -1,3 +1,5 @@
+import './editor.css'
+import { Blocks, ChevronRight, ListChecks, Play, Plus, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DragEvent } from 'react'
 import {
@@ -65,6 +67,9 @@ type PipelineEditorViewProps = {
 }
 
 export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEditorViewProps) {
+  const [panel, setPanel] = useState<'palette' | 'inspector' | null>(null)
+  const [search, setSearch] = useState('')
+  const [projectName, setProjectName] = useState('')
   const [definitions, setDefinitions] = useState<BlockDefinition[]>([])
   const [dataFiles, setDataFiles] = useState<DataFileInfo[]>([])
   const [runDetail, setRunDetail] = useState<RunDetail | null>(null)
@@ -128,6 +133,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
           throw new Error('This pipeline belongs to a different project')
         }
         setDefinitions(catalog)
+        setProjectName(context.project.name)
         setDataFiles(context.data_files)
         setRunDetail(run)
         if (pipeline) {
@@ -182,7 +188,11 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
     }
     const node = createNode(instance, definition, nodes.length, removeBlock, position)
     setNodes((current) => [...current, node])
+    if (!position) {
+      void flowInstance?.setCenter(node.position.x + 112, node.position.y + 50, { zoom: 1, duration: 180 })
+    }
     setSelectedNodeId(blockId)
+    setPanel('inspector')
     setSavedMessage(null)
   }
 
@@ -212,6 +222,8 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
       })
       setValidation(report)
       if (!report.valid) {
+        setSelectedNodeId(null)
+        setPanel('inspector')
         setSaveError('Fix the validation issues before saving this pipeline.')
         return null
       }
@@ -274,45 +286,44 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
     )
   }
 
+  const matches = definitions.filter(block => (block.name + ' ' + block.id).toLowerCase().includes(search.trim().toLowerCase()))
   const configSchema = selectedNode ? getConfigSchema(selectedNode.data.definition) : null
 
   return (
-    <div className="view-container">
-      <header className="page-header">
-        <a href={`#/projects/${encodeURIComponent(projectId)}`} className={buttonVariants({ variant: 'link', size: 'sm', className: 'px-0' })}>
-          &larr; Back to project
-        </a>
-        <h1>Pipeline canvas</h1>
-        <p className="lede">Add blocks, connect compatible ports, and save a validated pipeline.</p>
-      </header>
-
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <label htmlFor="pipeline-name" className="text-sm font-medium">Pipeline name</label>
-          <input id="pipeline-name" value={name} maxLength={100} onChange={(event) => { setName(event.target.value); setSavedMessage(null) }} className="h-9 w-full rounded-md border bg-background px-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
+    <div className="editor-workspace">
+      <header className="editor-header">
+        <div className="editor-identity">
+          <a href={'#/projects/' + encodeURIComponent(projectId)}>{projectName}</a><ChevronRight size={14} />
+          <label htmlFor="pipeline-name" className="sr-only">Pipeline name</label>
+          <input id="pipeline-name" value={name} maxLength={100} onChange={(event) => { setName(event.target.value); setSavedMessage(null) }} className="editor-name" />
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={() => void startRun()} disabled={saving || startingRun}>
-            {startingRun ? 'Starting…' : 'Save and run'}
+          <Button size="sm" onClick={() => void startRun()} disabled={saving || startingRun}>
+            <Play data-icon="inline-start" />{startingRun ? 'Starting…' : 'Save and run'}
           </Button>
-          <Button onClick={() => void savePipeline()} disabled={saving || startingRun}>
+          <Button size="sm" variant="outline" onClick={() => void savePipeline()} disabled={saving || startingRun}>
             {saving ? 'Saving…' : pipelineId === 'new' && !createdPipelineId ? 'Save pipeline' : 'Save changes'}
           </Button>
         </div>
-      </div>
+      </header>
 
       {saveError && <Alert variant="destructive"><AlertDescription>{saveError}</AlertDescription></Alert>}
       {savedMessage && <p className="text-sm text-success" role="status">{savedMessage}</p>}
 
-      <div className="grid min-h-[34rem] gap-4 xl:grid-cols-[14rem_minmax(0,1fr)_17rem]">
-        <Card className="min-w-0">
+      <div className="editor-board">
+        <div className="board-tools" aria-label="Canvas tools">
+          <Button size="sm" variant="outline" aria-expanded={panel === 'palette'} onClick={() => setPanel(panel === 'palette' ? null : 'palette')}><Plus data-icon="inline-start" />Add block</Button>
+          <Button size="icon-sm" variant="outline" aria-label="Show validation" title="Validation" aria-expanded={panel === 'inspector' && !selectedNode} onClick={() => { setSelectedNodeId(null); setPanel('inspector') }}><ListChecks /></Button>
+        </div>
+        {panel === 'palette' && <Card className="board-panel">
           <CardHeader>
-            <CardTitle><h2>Block palette</h2></CardTitle>
-            <CardDescription>Choose a block to add it to the canvas.</CardDescription>
+            <div className="panel-heading"><CardTitle><h2>Block palette</h2></CardTitle><Button variant="ghost" size="icon-sm" aria-label="Close palette" onClick={() => setPanel(null)}><X /></Button></div>
+            <input autoFocus type="search" aria-label="Search blocks" className="studio-search" placeholder="Search blocks…" value={search} onChange={event => setSearch(event.target.value)} />
           </CardHeader>
           <CardContent>
+            {matches.length === 0 && <p className="text-sm text-muted-foreground">No matching blocks.</p>}
             <ul className="flex flex-col gap-2">
-              {definitions.map((definition) => (
+              {matches.map((definition) => (
                 <li key={definition.id}>
                   <Button
                     type="button"
@@ -334,9 +345,9 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
               ))}
             </ul>
           </CardContent>
-        </Card>
+        </Card>}
 
-        <div className="pipeline-canvas min-h-[34rem] overflow-hidden rounded-xl border bg-card">
+        <div className="pipeline-canvas">
           <ReactFlow
             nodes={nodes}
             edges={edges}
@@ -347,8 +358,8 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
             onInit={setFlowInstance}
             onDrop={handleDrop}
             onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move' }}
-            onNodeClick={(_event, node) => setSelectedNodeId(node.id)}
-            onPaneClick={() => setSelectedNodeId(null)}
+            onNodeClick={(_event, node) => { setSelectedNodeId(node.id); setPanel('inspector') }}
+            onPaneClick={() => { setSelectedNodeId(null); setPanel(null) }}
             isValidConnection={(connection) => isConnectionCompatible(connection, nodes, definitionById, edges)}
             fitView
             minZoom={0.2}
@@ -356,14 +367,15 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
             aria-label="Pipeline canvas"
           >
             <Background />
-            <MiniMap pannable zoomable />
+            {nodes.length > 0 && <MiniMap pannable zoomable />}
             <Controls />
           </ReactFlow>
         </div>
 
-        <Card className="min-w-0">
+        {nodes.length === 0 && !panel && <Button className="board-start" variant="outline" onClick={() => setPanel('palette')}><Blocks data-icon="inline-start" />Add first block</Button>}
+        {panel === 'inspector' && <Card className="board-panel">
           <CardHeader>
-            <CardTitle><h2>{selectedNode ? 'Block settings' : 'Validation'}</h2></CardTitle>
+            <div className="panel-heading"><CardTitle><h2>{selectedNode ? 'Block settings' : 'Validation'}</h2></CardTitle><Button size="icon-sm" variant="ghost" aria-label="Close panel" onClick={() => setPanel(null)}><X /></Button></div>
             <CardDescription>{selectedNode ? selectedNode.data.definition.name : validating ? 'Checking pipeline…' : validation?.valid ? 'Pipeline is ready to save.' : 'Review issues before saving.'}</CardDescription>
           </CardHeader>
           <CardContent>
@@ -408,9 +420,13 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
               <p className="text-sm text-muted-foreground">Select a block to edit its settings.</p>
             )}
           </CardContent>
-        </Card>
+        </Card>}
       </div>
-      {runDetail && <p className="text-xs text-muted-foreground">Showing results from run {runDetail.id} · {runDetail.status}</p>}
+      <details className="editor-logs">
+        <summary>Run log {runDetail && <Badge variant="outline">{runDetail.status}</Badge>}</summary>
+        {runDetail?.logs.length ? <ol>{runDetail.logs.map((entry, index) => <li key={index}><strong>{entry.block}</strong> {entry.message}</li>)}</ol> :
+          <p>{runDetail ? 'No log entries for this run.' : 'Open a run and choose View on canvas to see its logs here.'}</p>}
+      </details>
     </div>
   )
 }
