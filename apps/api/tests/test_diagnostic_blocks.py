@@ -135,6 +135,35 @@ def test_class_curves_use_one_vs_rest_and_skip_absent_labels(
 
 
 @pytest.mark.parametrize(
+    ("runner", "metric"),
+    [
+        (diagnostics.run_roc_curve, "AUC"),
+        (diagnostics.run_precision_recall_curve, "AP"),
+    ],
+)
+def test_class_curves_support_multiclass_svc_ovo_decision_scores(
+    runner: ContextualLoggingBlockRunner,
+    metric: str,
+    context: BlockContext,
+    plotted_axes: list[Axes],
+) -> None:
+    x = pd.DataFrame({"signal": [-2, -1, 0, 1, 2, 3]})
+    actual = ["a", "b", "c", "a", "b", "c"]
+    estimator = SVC(decision_function_shape="ovo").fit(x, actual)
+
+    runner(
+        config={"target": "actual"},
+        inputs={"model": Model(estimator), "data": Dataset(x.assign(actual=actual))},
+        context=context,
+        log=lambda _: None,
+    )
+
+    labels = [str(line.get_label()) for line in plotted_axes[0].lines[:3]]
+    assert [label.split(" (")[0] for label in labels] == ["a", "b", "c"]
+    assert all(f"({metric} = " in label for label in labels)
+
+
+@pytest.mark.parametrize(
     ("actual", "message"),
     [
         (["negative"] * 5, "at least two classes"),
