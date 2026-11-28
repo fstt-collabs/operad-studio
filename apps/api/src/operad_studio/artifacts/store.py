@@ -131,6 +131,14 @@ class ArtifactStore:
             raise ArtifactIntegrityError(f"artifact {metadata.id!r} failed checksum verification")
         return data
 
+    def remove_files(self, artifact_ids: list[str]) -> None:
+        """Remove artifact objects after their metadata rows have been deleted."""
+        for artifact_id in artifact_ids:
+            if not _ID_PATTERN.fullmatch(artifact_id):
+                continue
+            (self._root / "objects" / artifact_id).unlink(missing_ok=True)
+            (self._root / "metadata" / f"{artifact_id}.json").unlink(missing_ok=True)
+
     def get_metadata(self, artifact: ArtifactRef | str) -> ArtifactMetadata:
         """Return the metadata for ``artifact``."""
         artifact_id = artifact.id if isinstance(artifact, ArtifactRef) else artifact

@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, inspect
 
 from operad_studio.api.db import Base, SessionLocal, engine
+from operad_studio.api.main import app
 from operad_studio.api.models import Project
 from operad_studio.api.project_store import DuplicateProjectNameError, ProjectStore
 from operad_studio.migrations.runner import migrate
@@ -106,3 +107,35 @@ def test_blank_project_name_returns_422(client: TestClient) -> None:
     response = client.post("/api/projects", json={"name": "   "})
 
     assert response.status_code == 422
+
+
+def test_delete_project_removes_its_files(client: TestClient) -> None:
+    project = client.post("/api/projects", json={"name": "Disposable"}).json()
+    file = client.post(
+        f"/api/projects/{project['id']}/data-files",
+        json={"name": "data.csv", "content": "YSxiCjEsMgo="},
+    ).json()
+    file_path = app.state.data_file_store.root / project["id"] / file["id"]
+    assert file_path.is_file()
+
+    deleted = client.delete(f"/api/projects/{project['id']}")
+
+    assert deleted.status_code == 204
+    assert not file_path.exists()
+    assert client.get(f"/api/projects/{project['id']}/context").status_code == 404
+    assert client.get(f"/api/data-files/{file['id']}").status_code == 404
+
+
+def test_delete_project_rejects_active_runs(client: TestClient) -> None:
+    project = client.post("/api/projects", json={"name": "Running"}).json()
+    app.state.supervisor.store.create_run(
+        "a" * 32,
+        "long-running",
+        ["step"],
+        project_id=project["id"],
+    )
+
+    response = client.delete(f"/api/projects/{project['id']}")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "cancel active project runs before deleting the project"

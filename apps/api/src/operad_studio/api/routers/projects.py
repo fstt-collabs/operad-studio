@@ -4,7 +4,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
-from operad_studio.api.project_store import DuplicateProjectNameError, ProjectStore
+from operad_studio.api.project_store import (
+    DuplicateProjectNameError,
+    ProjectHasActiveRunsError,
+    ProjectStore,
+)
 from operad_studio.api.schemas import CreateProjectRequest, ProjectContext, ProjectInfo
 
 router = APIRouter(tags=["projects"])
@@ -40,3 +44,16 @@ def get_project_context(project_id: str, store: ProjectStoreDep) -> ProjectConte
     if context is None:
         raise HTTPException(status_code=404, detail=f"unknown project {project_id!r}")
     return context
+
+
+@router.delete("/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_project(project_id: str, store: ProjectStoreDep) -> None:
+    """Delete a project and its local files and artifacts."""
+    try:
+        deleted = store.delete(project_id)
+    except ProjectHasActiveRunsError as error:
+        raise HTTPException(
+            status_code=409, detail="cancel active project runs before deleting the project"
+        ) from error
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"unknown project {project_id!r}")
