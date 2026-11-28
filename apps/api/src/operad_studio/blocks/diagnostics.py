@@ -10,7 +10,7 @@ import pandas as pd
 from numpy.typing import NDArray
 from pydantic import BaseModel, Field
 from sklearn.base import is_classifier
-from sklearn.metrics import auc, roc_curve
+from sklearn.metrics import auc, average_precision_score, precision_recall_curve, roc_curve
 
 from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.contracts import BlockDefinition, Port
@@ -138,4 +138,38 @@ def run_roc_curve(
         ax.legend(loc="lower right")
         plot = emit_plot(context, fig)
     log(f"ROC curve: {len(curves)} class curve(s)")
+    return {"plot": plot}
+
+
+PRECISION_RECALL_CURVE = BlockDefinition.from_config_model(
+    id="viz.precision_recall_curve",
+    name="Precision-recall curve",
+    version="0.1.0",
+    description="Plot precision against recall for a fitted classifier.",
+    config_model=TargetPlotConfig,
+    inputs=_DATA_INPUTS,
+    outputs=_PLOT_OUTPUTS,
+)
+
+
+def run_precision_recall_curve(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any], context: BlockContext, log: LogSink
+) -> Mapping[str, Any]:
+    settings = TargetPlotConfig.model_validate(config)
+    curves = _curve_inputs(inputs, settings)
+    with plot_figure() as (fig, ax):
+        for label, actual, scores in curves:
+            precision, recall, _ = precision_recall_curve(actual, scores)
+            ap = average_precision_score(actual, scores)
+            ax.step(recall, precision, where="post", label=f"{label} (AP = {ap:.3f})")
+        ax.set(
+            xlabel="Recall",
+            ylabel="Precision",
+            title=settings.title or "Precision-recall curve",
+            xlim=(0, 1),
+            ylim=(0, 1.05),
+        )
+        ax.legend(loc="lower left")
+        plot = emit_plot(context, fig)
+    log(f"precision-recall curve: {len(curves)} class curve(s)")
     return {"plot": plot}
