@@ -143,7 +143,9 @@ EVAL_BLOCKS: tuple[BlockDefinition, ...] = (
 
 
 def _split_xy(frame: pd.DataFrame, target: str) -> tuple[pd.DataFrame, pd.Series]:
-    """Return (X, y) after validating the target column is present."""
+    """Return (X, y) after validating the dataset and target column."""
+    if frame.empty:
+        raise ValueError("cannot evaluate on an empty dataset")
     if target not in frame.columns:
         raise ValueError(
             f"target column {target!r} not found; available columns: {list(frame.columns)}"
