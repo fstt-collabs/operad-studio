@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { buttonVariants } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { api } from '../api/client'
 import type { ProjectContext } from '../api/types'
@@ -14,6 +14,12 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
   const [context, setContext] = useState<ProjectContext | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  const [preview, setPreview] = useState<{ fileId: string; content: string; truncated: boolean } | null>(null)
+  const [previewLoading, setPreviewLoading] = useState<string | null>(null)
+  const [previewError, setPreviewError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -38,6 +44,51 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
       cancelled = true
     }
   }, [projectId])
+
+  async function handleUpload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!selectedFile || uploading) return
+
+    const form = event.currentTarget
+    setUploading(true)
+    setUploadError(null)
+    try {
+      const content = await readFileAsBase64(selectedFile)
+      const file = await api.dataFiles.create(projectId, { name: selectedFile.name, content })
+      setContext((current) =>
+        current ? { ...current, data_files: [...current.data_files, file] } : current,
+      )
+      setSelectedFile(null)
+      form.reset()
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Failed to upload data file')
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  async function handlePreview(fileId: string) {
+    if (preview?.fileId === fileId) {
+      setPreview(null)
+      setPreviewError(null)
+      return
+    }
+
+    setPreview(null)
+    setPreviewError(null)
+    setPreviewLoading(fileId)
+    try {
+      const response = await fetch(api.dataFiles.getContentUrl(fileId))
+      if (!response.ok) throw new Error(`Could not load file preview (${response.status})`)
+      const content = await response.text()
+      const maxLength = 64 * 1024
+      setPreview({ fileId, content: content.slice(0, maxLength), truncated: content.length > maxLength })
+    } catch (err) {
+      setPreviewError(err instanceof Error ? err.message : 'Could not load file preview')
+    } finally {
+      setPreviewLoading(null)
+    }
+  }
 
   if (loading) {
     return (
@@ -112,14 +163,60 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
             ) : (
               <ul className="divide-y">
                 {context.data_files.map((file) => (
-                  <li key={file.id} className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
-                    <a className="min-w-0 break-all font-medium text-primary underline-offset-4 hover:underline" href={api.dataFiles.getContentUrl(file.id)} download={file.name}>
-                      {file.name}
-                    </a>
-                    <span className="text-xs text-muted-foreground">{formatBytes(file.size)}</span>
+                  <li key={file.id} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="min-w-0 break-all font-medium">{file.name}</span>
+                      <span className="text-xs text-muted-foreground">{formatBytes(file.size)}</span>
+                      <div className="flex items-center gap-1">
+                        {isTextPreview(file.name) && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void handlePreview(file.id)}
+                            aria-expanded={preview?.fileId === file.id}
+                          >
+                            {previewLoading === file.id ? 'Loading…' : preview?.fileId === file.id ? 'Hide preview' : 'Preview'}
+                          </Button>
+                        )}
+                        <a className={buttonVariants({ variant: 'link', size: 'sm' })} href={api.dataFiles.getContentUrl(file.id)} download={file.name}>
+                          Download
+                        </a>
+                      </div>
+                    </div>
+                    {preview?.fileId === file.id && (
+                      <div>
+                        <pre className="max-h-80 overflow-auto rounded-md border bg-muted p-3 text-xs whitespace-pre-wrap wrap-anywhere">{preview.content}</pre>
+                        {preview.truncated && <p className="mt-1 text-xs text-muted-foreground">Preview limited to the first 64 KB.</p>}
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
+            )}
+            {previewError && <p className="text-sm text-destructive" role="alert">{previewError}</p>}
+            <form onSubmit={handleUpload} className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-end">
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <label htmlFor="project-data-file" className="text-sm font-medium">Upload a file</label>
+                <input
+                  id="project-data-file"
+                  name="file"
+                  type="file"
+                  required
+                  onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
+                  aria-describedby={uploadError ? 'data-file-upload-error' : undefined}
+                  aria-invalid={Boolean(uploadError)}
+                  className="block min-w-0 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-sm file:font-medium file:text-secondary-foreground hover:file:bg-muted"
+                />
+              </div>
+              <Button type="submit" disabled={uploading || !selectedFile}>
+                {uploading ? 'Uploading…' : 'Upload file'}
+              </Button>
+            </form>
+            {uploadError && (
+              <p id="data-file-upload-error" className="text-sm text-destructive" role="alert">
+                {uploadError}
+              </p>
             )}
           </CardContent>
         </Card>
@@ -186,4 +283,28 @@ function formatBytes(size: number): string {
   if (size < 1024) return `${size} B`
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
   return `${(size / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function isTextPreview(name: string): boolean {
+  return /\.(csv|tsv|txt|json|md)$/i.test(name)
+}
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error('Could not read the selected file'))
+        return
+      }
+      const comma = reader.result.indexOf(',')
+      if (comma < 0) {
+        reject(new Error('Could not encode the selected file'))
+        return
+      }
+      resolve(reader.result.slice(comma + 1))
+    }
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read the selected file'))
+    reader.readAsDataURL(file)
+  })
 }
