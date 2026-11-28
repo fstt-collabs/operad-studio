@@ -6,6 +6,8 @@ This guide is not exhaustive and can go out of date. Investigate the code and as
 
 Operad Studio is a local, single-user web app: installed on the user's machine, run there, opened in a browser, with all data kept on that machine. It is a sort of visual wrapper around scikit-learn. A project holds data files and DAG pipelines built from blocks that load and transform data, fit models, make predictions, and produce charts, etc. Fitted models and other outputs become artifacts that later blocks can use. The backend is FastAPI, the frontend Vite/React, SQLite stores metadata, and files live on disk.
 
+It can be considered like an Electron app: a local, single-user desktop tool that happens to run in a browser. The UI should feel like a native utility, not a website — no marketing-style top bars or footers, and as little text as the task needs.
+
 This is context, not a spec, and may be out of date.
 
 ## Scope

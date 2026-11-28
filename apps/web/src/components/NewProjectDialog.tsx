@@ -55,10 +55,7 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
       <DialogContent aria-label="New project">
         <DialogHeader>
           <DialogTitle>New project</DialogTitle>
-          <DialogDescription>
-            A project keeps your data files, pipelines, runs and artifacts together. Everything stays
-            on this machine.
-          </DialogDescription>
+          <DialogDescription>Everything stays on this machine.</DialogDescription>
         </DialogHeader>
 
         <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>

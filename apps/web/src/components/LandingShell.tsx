@@ -1,53 +1,61 @@
-import type { ReactNode } from 'react'
-import { BookOpen } from 'lucide-react'
-import { buttonVariants } from '@/components/ui/button'
+import { useState, type ReactNode } from 'react'
+import { Plus } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { useHealth } from '../hooks/useHealth'
 import { BrandMark } from './BrandMark'
-import { HealthBadge } from './HealthBadge'
+import { LandingActionsContext } from './landing-actions'
+import { NewProjectDialog } from './NewProjectDialog'
 import { ThemeToggle } from './ThemeToggle'
 
 export function LandingShell({ children }: { children: ReactNode }) {
   const { health, offline } = useHealth()
+  const [createOpen, setCreateOpen] = useState(false)
+  const status = offline ? 'offline' : health ? 'online' : undefined
 
   return (
-    <div className="landing-shell">
-      <div className="landing-ambient" aria-hidden="true" />
-
-      <header className="landing-header">
-        <div className="landing-header-inner">
-          <a href="#/projects" className="landing-brand" aria-label="Operad Studio home">
-            <span className="landing-brand__mark">
-              <BrandMark size={22} />
-            </span>
-            <span className="landing-brand__name">
-              <strong>Operad Studio</strong>
-              <span>local data pipelines</span>
-            </span>
+    <LandingActionsContext.Provider value={{ openCreate: () => setCreateOpen(true) }}>
+      <div className="landing-shell">
+        <aside className="landing-rail" aria-label="Workspace actions">
+          <a href="#/projects" className="landing-rail__brand" aria-label="Operad Studio home" title="Operad Studio">
+            <BrandMark size={22} />
           </a>
 
-          <div className="landing-header-actions">
-            <span className="hidden md:inline-flex">
-              <HealthBadge health={health} offline={offline} />
-            </span>
-            <a
-              href="/api/docs"
-              target="_blank"
-              rel="noreferrer"
-              title="API documentation"
-              aria-label="API documentation"
-              className={buttonVariants({ variant: 'ghost', size: 'sm' })}
-            >
-              <BookOpen aria-hidden className="size-3.5" />
-              <span className="hidden sm:inline">API docs</span>
-            </a>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label="New project"
+            title="New project"
+            onClick={() => setCreateOpen(true)}
+          >
+            <Plus aria-hidden />
+          </Button>
+
+          <div className="landing-rail__bottom">
+            <span
+              className="landing-status"
+              data-online={status === 'online' || undefined}
+              data-offline={status === 'offline' || undefined}
+              title={offline ? 'API offline' : health ? `API v${health.version} · ${health.env}` : 'Checking API'}
+              aria-label={offline ? 'API offline' : health ? 'API online' : 'Checking API'}
+              role="img"
+            />
             <ThemeToggle />
           </div>
-        </div>
-      </header>
+        </aside>
 
-      <main className="landing-main" id="main-content">
-        {children}
-      </main>
-    </div>
+        <main className="landing-main" id="main-content">
+          {children}
+        </main>
+      </div>
+
+      <NewProjectDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        onCreated={(project) => {
+          window.location.hash = `#/projects/${encodeURIComponent(project.id)}`
+        }}
+      />
+    </LandingActionsContext.Provider>
   )
 }

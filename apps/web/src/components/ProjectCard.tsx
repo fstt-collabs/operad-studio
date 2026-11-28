@@ -2,17 +2,22 @@ import type { CSSProperties } from 'react'
 import { LoaderCircle, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { ProjectInfo } from '../api/types'
-import { ArrowUpRightIcon } from './icons'
-import { ProjectArt } from './ProjectArt'
+
+const accents = ['#6b70a8', '#4c8d84', '#a9824f', '#7c74a6']
+
+function accentFor(id: string): string {
+  let hash = 0
+  for (const char of id) hash = (hash + char.charCodeAt(0)) % 997
+  return accents[hash % accents.length]!
+}
 
 type ProjectCardProps = {
   project: ProjectInfo
-  accent: string
   deleting: boolean
   onDelete: (project: ProjectInfo) => void
 }
 
-export function ProjectCard({ project, accent, deleting, onDelete }: ProjectCardProps) {
+export function ProjectCard({ project, deleting, onDelete }: ProjectCardProps) {
   const created = new Date(project.created_at).toLocaleDateString(undefined, {
     month: 'short',
     day: 'numeric',
@@ -20,17 +25,11 @@ export function ProjectCard({ project, accent, deleting, onDelete }: ProjectCard
   })
 
   return (
-    <li className="project-card surface" style={{ '--accent': accent } as CSSProperties}>
+    <li className="project-card surface" style={{ '--accent': accentFor(project.id) } as CSSProperties}>
       <a className="project-card__link" href={`#/projects/${encodeURIComponent(project.id)}`}>
-        <ProjectArt />
-
         <div className="project-card__body">
           <span className="project-card__title">{project.name}</span>
           <span className="project-card__meta">Created {created}</span>
-          <span className="project-card__open">
-            Open project
-            <ArrowUpRightIcon size={13} />
-          </span>
         </div>
       </a>
 
