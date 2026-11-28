@@ -417,12 +417,14 @@ def test_executor_passes_the_live_dataset_and_records_a_summary() -> None:
     }
 
 
-def _run_stored_pipeline(client: TestClient, pipeline_id: str) -> dict[str, Any]:
+def _run_stored_pipeline(
+    client: TestClient, pipeline_id: str, *, timeout: float = 10.0
+) -> dict[str, Any]:
     started = client.post("/api/runs", json={"pipeline_id": pipeline_id})
     assert started.status_code == 202
     run_id = started.json()["run_id"]
 
-    deadline = time.monotonic() + 10.0
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         response = client.get(f"/api/runs/{run_id}")
         assert response.status_code == 200
@@ -491,6 +493,70 @@ def test_real_pipeline_runs_through_the_http_api(client: TestClient) -> None:
     # original mean: at standardized x = 0 the model predicts y = 2 * 3.5 = 7.
     assert estimator.predict(pd.DataFrame({"x": [0.0]}))[0] == pytest.approx(7.0)
     assert (get_paths().outputs / "exported-model.pkl").read_bytes() == artifact_bytes
+
+
+def test_parallel_diagnostic_blocks_persist_and_export_plots(client: TestClient) -> None:
+    project = client.post("/api/projects", json={"name": "diagnostic plots"}).json()
+    project_path = f"/api/projects/{project['id']}"
+    upload = client.post(
+        f"{project_path}/data-files",
+        json={"name": "data.csv", "content": base64.b64encode(_CSV).decode()},
+    )
+    assert upload.status_code == 201
+    definition = {
+        "name": "regression diagnostics",
+        "blocks": [
+            {"id": "load", "block": "data.load_csv", "config": {"file_id": upload.json()["id"]}},
+            {"id": "fit", "block": "model.linear_regression", "config": {"target": "y"}},
+            {"id": "residuals", "block": "viz.residual_plot", "config": {"target": "y"}},
+            {"id": "importance", "block": "viz.feature_importance"},
+            {"id": "export", "block": "export.file", "config": {"name": "residuals.png"}},
+        ],
+        "links": [
+            {
+                "source": {"block": "load", "port": "data"},
+                "target": {"block": "fit", "port": "data"},
+            },
+            {
+                "source": {"block": "load", "port": "data"},
+                "target": {"block": "residuals", "port": "data"},
+            },
+            {
+                "source": {"block": "fit", "port": "model"},
+                "target": {"block": "residuals", "port": "model"},
+            },
+            {
+                "source": {"block": "fit", "port": "model"},
+                "target": {"block": "importance", "port": "model"},
+            },
+            {
+                "source": {"block": "residuals", "port": "plot"},
+                "target": {"block": "export", "port": "artifact"},
+            },
+        ],
+    }
+    stored = client.post(
+        f"{project_path}/pipelines", json={"name": definition["name"], "definition": definition}
+    )
+    assert stored.status_code == 201
+    run = _run_stored_pipeline(client, stored.json()["id"], timeout=30.0)
+    outputs = {block["block"]: block["outputs"] for block in run["blocks"]}
+
+    with SessionLocal() as session:
+        plots = session.scalars(
+            select(ArtifactMetadataRecord).where(
+                ArtifactMetadataRecord.run_id == run["id"], ArtifactMetadataRecord.kind == "plot"
+            )
+        ).all()
+    assert {row.id for row in plots} == {
+        outputs["residuals"]["plot"]["id"],
+        outputs["importance"]["plot"]["id"],
+    }
+    for row in plots:
+        assert app.state.artifact_store.read(row.id).startswith(b"\x89PNG\r\n\x1a\n")
+    assert (get_paths().outputs / "residuals.png").read_bytes() == app.state.artifact_store.read(
+        outputs["residuals"]["plot"]["id"]
+    )
 
 
 def test_project_exports_keep_distinct_files_on_rerun(client: TestClient) -> None:
