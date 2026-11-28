@@ -18,6 +18,7 @@ from __future__ import annotations
 import io
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from threading import Lock
 from typing import Any, Literal, cast
 
 import matplotlib
@@ -152,6 +153,7 @@ CORRELATION_HEATMAP = BlockDefinition.from_config_model(
 # ---------------------------------------------------------------------------
 
 _ARTIFACT_KIND = "plot"
+_PLOT_LOCK = Lock()
 
 
 def _require_columns(frame: pd.DataFrame, columns: list[str]) -> None:
@@ -163,24 +165,22 @@ def _require_columns(frame: pd.DataFrame, columns: list[str]) -> None:
 
 
 @contextmanager
-def _figure(*args: Any, **kwargs: Any) -> Iterator[tuple[Figure, Axes]]:
+def plot_figure(*args: Any, **kwargs: Any) -> Iterator[tuple[Figure, Axes]]:
     """Create a figure and close it even when drawing raises."""
-    fig, ax = plt.subplots(*args, **kwargs)
-    try:
-        yield fig, cast(Axes, ax)
-    finally:
-        plt.close(fig)
+    # Independent pipeline blocks run in threads. Matplotlib shares renderer state.
+    with _PLOT_LOCK:
+        fig, ax = plt.subplots(*args, **kwargs)
+        try:
+            yield fig, cast(Axes, ax)
+        finally:
+            plt.close(fig)
 
 
-def _png_bytes(fig: Figure) -> bytes:
-    """Flush *fig* to PNG bytes."""
+def emit_plot(context: BlockContext, fig: Figure) -> ArtifactRef:
+    """Save the figure as a PNG artifact."""
     buf = io.BytesIO()
     fig.savefig(buf, format="png", bbox_inches="tight", dpi=100)
-    return buf.getvalue()
-
-
-def _emit(context: BlockContext, data: bytes) -> ArtifactRef:
-    return context.emit_artifact(data, kind=_ARTIFACT_KIND)
+    return context.emit_artifact(buf.getvalue(), kind=_ARTIFACT_KIND)
 
 
 # ---------------------------------------------------------------------------
@@ -205,7 +205,7 @@ def run_scatter(
 
     title = settings.title or f"{settings.x_col} vs {settings.y_col}"
 
-    with _figure() as (fig, ax):
+    with plot_figure() as (fig, ax):
         if settings.hue_col:
             # Filter NaN values so empty NaN groups don't create empty legend labels
             valid_hue_series = frame[settings.hue_col].dropna()
@@ -226,7 +226,7 @@ def run_scatter(
         ax.set_ylabel(settings.y_col)
         ax.set_title(title)
 
-        plot_ref = _emit(context, _png_bytes(fig))
+        plot_ref = emit_plot(context, fig)
     log(f"scatter plot: {title} ({len(frame)} points)")
     return {"plot": plot_ref}
 
@@ -244,13 +244,13 @@ def run_histogram(
     _require_columns(frame, [settings.column])
 
     title = settings.title or settings.column
-    with _figure() as (fig, ax):
+    with plot_figure() as (fig, ax):
         ax.hist(frame[settings.column].dropna(), bins=settings.bins)
         ax.set_xlabel(settings.column)
         ax.set_ylabel("Count")
         ax.set_title(title)
 
-        plot_ref = _emit(context, _png_bytes(fig))
+        plot_ref = emit_plot(context, fig)
     log(f"histogram: {settings.column} ({settings.bins} bins)")
     return {"plot": plot_ref}
 
@@ -271,7 +271,7 @@ def run_box(
     _require_columns(frame, cols)
 
     title = settings.title or settings.column
-    with _figure() as (fig, ax):
+    with plot_figure() as (fig, ax):
         if settings.group_by:
             # Coerce groups to strings to avoid TypeError on mixed types and sort stably
             valid_rows = frame.dropna(subset=[settings.column, settings.group_by])
@@ -290,7 +290,7 @@ def run_box(
         ax.set_ylabel(settings.column)
         ax.set_title(title)
 
-        plot_ref = _emit(context, _png_bytes(fig))
+        plot_ref = emit_plot(context, fig)
     log(f"box plot: {settings.column}")
     return {"plot": plot_ref}
 
@@ -314,14 +314,14 @@ def run_bar(
     x_labels = [str(k) for k in grouped.index.tolist()]
     y_heights = [float(v) for v in grouped.tolist()]
 
-    with _figure() as (fig, ax):
+    with plot_figure() as (fig, ax):
         ax.bar(x_labels, y_heights)
         ax.set_xlabel(settings.x_col)
         ax.set_ylabel(settings.y_col)
         ax.set_title(title)
         ax.tick_params(axis="x", rotation=45)
 
-        plot_ref = _emit(context, _png_bytes(fig))
+        plot_ref = emit_plot(context, fig)
     log(f"bar chart: {title} ({len(x_labels)} bars)")
     return {"plot": plot_ref}
 
@@ -339,14 +339,14 @@ def run_line(
     _require_columns(frame, [settings.x_col, settings.y_col])
 
     title = settings.title or f"{settings.y_col} over {settings.x_col}"
-    with _figure() as (fig, ax):
+    with plot_figure() as (fig, ax):
         ax.plot(frame[settings.x_col], frame[settings.y_col])
         ax.set_xlabel(settings.x_col)
         ax.set_ylabel(settings.y_col)
         ax.set_title(title)
         ax.tick_params(axis="x", rotation=45)
 
-        plot_ref = _emit(context, _png_bytes(fig))
+        plot_ref = emit_plot(context, fig)
     log(f"line chart: {title} ({len(frame)} points)")
     return {"plot": plot_ref}
 
@@ -371,7 +371,7 @@ def run_correlation_heatmap(
     corr = numeric.corr(method=settings.method)
     title = settings.title or "Correlation matrix"
 
-    with _figure(figsize=(max(4, corr.shape[1]), max(3, corr.shape[0]))) as (fig, ax):
+    with plot_figure(figsize=(max(4, corr.shape[1]), max(3, corr.shape[0]))) as (fig, ax):
         im = ax.imshow(corr.values, vmin=-1, vmax=1, cmap="coolwarm", aspect="auto")
         fig.colorbar(im, ax=ax)
         ax.set_xticks(range(len(corr.columns)))
@@ -385,7 +385,7 @@ def run_correlation_heatmap(
                 ax.text(j, i, f"{corr.iloc[i, j]:.2f}", ha="center", va="center", fontsize=8)
 
         fig.tight_layout()
-        plot_ref = _emit(context, _png_bytes(fig))
+        plot_ref = emit_plot(context, fig)
     log(f"correlation heatmap: {settings.method} ({corr.shape[1]} columns)")
     return {"plot": plot_ref}
 

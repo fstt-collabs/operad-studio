@@ -32,7 +32,7 @@ from sklearn.model_selection import cross_val_score
 
 from operad_studio.blocks.contracts import BlockDefinition, Port
 from operad_studio.blocks.types import DATASET, METRICS, MODEL
-from operad_studio.blocks.values import Metrics, Model, as_dataset
+from operad_studio.blocks.values import Metrics, as_dataset, as_model
 
 # ---------------------------------------------------------------------------
 # Config models
@@ -160,7 +160,7 @@ EVAL_BLOCKS: tuple[BlockDefinition, ...] = (
 # ---------------------------------------------------------------------------
 
 
-def _split_xy(
+def split_xy(
     frame: pd.DataFrame, target: str, features: list[str] | None = None
 ) -> tuple[pd.DataFrame, pd.Series]:
     """Return (X, y) after validating the dataset, target, and feature columns."""
@@ -186,13 +186,6 @@ def _split_xy(
     return x, cast(pd.Series, frame[target])
 
 
-def _check_model(value: Any) -> Model:
-    """Validate that the port value is a fitted Model."""
-    if not isinstance(value, Model):
-        raise TypeError(f"expected a Model for the model port, got {type(value).__name__}")
-    return value
-
-
 # ---------------------------------------------------------------------------
 # Runners
 # ---------------------------------------------------------------------------
@@ -214,10 +207,10 @@ def run_classification_metrics(
     )
 
     cfg = ClassificationMetricsConfig.model_validate(config)
-    model = _check_model(inputs["model"])
+    model = as_model(inputs["model"])
     dataset = as_dataset(inputs["data"])
 
-    X, y_true = _split_xy(dataset.frame, cfg.target, cfg.features)
+    X, y_true = split_xy(dataset.frame, cfg.target, cfg.features)
     estimator = model.estimator
 
     log(f"predicting {len(X)} samples with {type(estimator).__name__}")
@@ -267,10 +260,10 @@ def run_regression_metrics(
     from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
     cfg = RegressionMetricsConfig.model_validate(config)
-    model = _check_model(inputs["model"])
+    model = as_model(inputs["model"])
     dataset = as_dataset(inputs["data"])
 
-    X, y_true = _split_xy(dataset.frame, cfg.target, cfg.features)
+    X, y_true = split_xy(dataset.frame, cfg.target, cfg.features)
     estimator = model.estimator
 
     log(f"predicting {len(X)} samples with {type(estimator).__name__}")
@@ -304,10 +297,10 @@ def run_cross_validate(
 ) -> Mapping[str, Any]:
     """Run k-fold cross-validation and report mean ± std of the scoring metric."""
     cfg = CrossValidateConfig.model_validate(config)
-    model = _check_model(inputs["model"])
+    model = as_model(inputs["model"])
     dataset = as_dataset(inputs["data"])
 
-    X, y = _split_xy(dataset.frame, cfg.target, cfg.features)
+    X, y = split_xy(dataset.frame, cfg.target, cfg.features)
     estimator = model.estimator
 
     log(
