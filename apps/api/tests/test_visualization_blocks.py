@@ -211,3 +211,29 @@ def test_correlation_heatmap_requires_two_numeric_columns(
             context=context,
             log=lambda _: None,
         )
+
+
+def test_visualization_rejects_empty_dataset(context: BlockContext) -> None:
+    empty = Dataset(pd.DataFrame({"x": [], "y": []}))
+    with pytest.raises(ValueError, match="empty dataset"):
+        run_scatter(
+            config={"x_col": "x", "y_col": "y"},
+            inputs={"data": empty},
+            context=context,
+            log=lambda _: None,
+        )
+    with pytest.raises(ValueError, match="empty dataset"):
+        run_histogram(
+            config={"column": "x"},
+            inputs={"data": empty},
+            context=context,
+            log=lambda _: None,
+        )
+    with pytest.raises(ValueError, match="empty dataset"):
+        run_correlation_heatmap(
+            config={},
+            inputs={"data": empty},
+            context=context,
+            log=lambda _: None,
+        )
+
