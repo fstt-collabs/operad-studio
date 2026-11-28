@@ -69,7 +69,10 @@ def run_artifact_load(
 ) -> Mapping[str, Any]:
     """Resolve a persisted artifact by id and emit its ArtifactRef."""
     settings = ArtifactLoadConfig.model_validate(config)
-    metadata = context.get_artifact_metadata(settings.artifact_id)
+    artifact_id = settings.artifact_id.strip()
+    if not artifact_id:
+        raise ValueError("artifact_id cannot be blank")
+    metadata = context.get_artifact_metadata(artifact_id)
     if settings.expected_kind and metadata.kind != settings.expected_kind:
         raise ValueError(
             f"expected artifact kind {settings.expected_kind!r}, got {metadata.kind!r}"
