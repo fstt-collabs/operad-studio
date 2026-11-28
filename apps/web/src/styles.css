@@ -319,15 +319,37 @@
   display: flex;
   border-radius: 1rem;
 }
-.project-card[data-variant='stripe'] { border-left: 3px solid var(--accent); }
-.project-card[data-variant='gradient'] {
+.project-card[data-variant='stripe']::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  border-radius: 1rem 0 0 1rem;
+  background: var(--accent);
+  transition: width .2s ease;
+}
+.project-card[data-variant='stripe']:hover::before,
+.project-card[data-variant='stripe']:focus-within::before { width: 6px; }
+
+.project-card[data-variant='gradient']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
   background-image: linear-gradient(
     110deg,
     color-mix(in oklab, var(--accent) 32%, var(--card)),
     color-mix(in oklab, var(--accent) 10%, var(--card)) 60%,
     var(--card)
   );
+  opacity: .85;
+  transition: opacity .25s ease;
+  pointer-events: none;
 }
+.project-card[data-variant='gradient']:hover::before,
+.project-card[data-variant='gradient']:focus-within::before { opacity: 1; }
+
 .project-card__dot {
   display: inline-block;
   width: .5rem;
@@ -336,8 +358,16 @@
   border-radius: 9999px;
   background: var(--accent);
   vertical-align: middle;
+  transition: transform .2s ease, box-shadow .2s ease;
+}
+.project-card[data-variant='dot']:hover .project-card__dot,
+.project-card[data-variant='dot']:focus-within .project-card__dot {
+  transform: scale(1.4);
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 16%, transparent);
 }
 .project-card__link {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex: 1;
   flex-direction: column;
