@@ -276,3 +276,14 @@ def test_evaluation_feature_subset_and_validation() -> None:
             inputs={"model": Model(estimator=reg), "data": Dataset(frame=df)},
             log=lambda _: None,
         )
+
+
+def test_cross_validate_neg_scoring_strips_prefix_cleanly(regression_data: Dataset) -> None:
+    result = run_cross_validate(
+        config={"target": "target", "cv": 3, "scoring": "neg_mean_squared_error"},
+        inputs={"model": Model(estimator=LinearRegression()), "data": regression_data},
+        log=lambda _: None,
+    )
+    metrics = result["metrics"]
+    assert "mean_squared_error_mean" in metrics.values
+    assert "mean_squared_error_std" in metrics.values
