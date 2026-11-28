@@ -88,6 +88,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [name, setName] = useState('')
+  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
   const [createdPipelineId, setCreatedPipelineId] = useState<string | null>(null)
   const [nodes, setNodes, onNodesChange] = useNodesState<PipelineCanvasNode>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
@@ -128,6 +129,8 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
     () => makeDraft(name, nodes, edges),
     [name, nodes, edges],
   )
+  const hasUnsavedChanges = savedSnapshot === null || serializeDraft(draft) !== savedSnapshot
+  const isNewDraft = pipelineId === 'new' && !createdPipelineId
 
   useEffect(() => {
     let cancelled = false
@@ -152,7 +155,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
         setLogOpen(run?.status === 'failed')
         if (pipeline) {
           setName(pipeline.name)
-          setNodes(pipeline.definition.blocks.map((block, index) => {
+          const loadedNodes = pipeline.definition.blocks.map((block, index) => {
             const definition = catalog.find((item) => item.id === block.block)
             if (!definition) return null
             return createNode(
@@ -163,13 +166,17 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
               undefined,
               run?.blocks.find((result) => result.block === block.id),
             )
-          }).filter((node): node is PipelineCanvasNode => node !== null))
-          setEdges(pipeline.definition.links.map((link) => linkToEdge(link)))
+          }).filter((node): node is PipelineCanvasNode => node !== null)
+          const loadedEdges = pipeline.definition.links.map((link) => linkToEdge(link))
+          setNodes(loadedNodes)
+          setEdges(loadedEdges)
+          setSavedSnapshot(serializeDraft(makeDraft(pipeline.name, loadedNodes, loadedEdges)))
         } else {
           setName('New pipeline')
           setRunDetail(null)
           setNodes([])
           setEdges([])
+          setSavedSnapshot(serializeDraft(makeDraft('New pipeline', [], [])))
         }
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load the pipeline editor')
@@ -306,6 +313,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
     setSaving(true)
     setSaveError(null)
     setSavedMessage(null)
+    const draftSnapshot = serializeDraft(draft)
     try {
       const report = await api.pipelines.validate({
         name: draft.name,
@@ -323,6 +331,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
       const existingPipelineId = pipelineId === 'new' ? createdPipelineId : pipelineId
       if (existingPipelineId) {
         await api.pipelines.update(existingPipelineId, payload)
+        setSavedSnapshot(draftSnapshot)
         if (pipelineId === 'new' && redirectAfterCreate) {
           window.location.hash = `#/projects/${encodeURIComponent(projectId)}/pipelines/${encodeURIComponent(existingPipelineId)}`
         } else {
@@ -332,8 +341,11 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
       } else {
         const saved = await api.pipelines.create(projectId, payload)
         setCreatedPipelineId(saved.id)
+        setSavedSnapshot(draftSnapshot)
         if (redirectAfterCreate) {
           window.location.hash = `#/projects/${encodeURIComponent(projectId)}/pipelines/${encodeURIComponent(saved.id)}`
+        } else {
+          setSavedMessage('Pipeline saved.')
         }
         return saved.id
       }
@@ -394,17 +406,20 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
           <input id="pipeline-name" value={name} maxLength={100} onChange={(event) => { setName(event.target.value); setSavedMessage(null) }} className="editor-name" />
         </div>
         <div className="flex gap-2">
+          <Badge variant={isNewDraft || hasUnsavedChanges ? 'secondary' : 'default'} className="self-center whitespace-nowrap" role="status">
+            {isNewDraft ? 'Draft' : hasUnsavedChanges ? 'Unsaved changes' : 'Saved'}
+          </Badge>
           <Button size="sm" onClick={() => void startRun()} disabled={saving || startingRun || (activeRun !== null && runInProgress)}>
             <Play data-icon="inline-start" />{startingRun ? 'Starting…' : 'Save and run'}
           </Button>
-          <Button size="sm" variant="outline" onClick={() => void savePipeline()} disabled={saving || startingRun}>
+          <Button size="sm" variant="outline" onClick={() => void savePipeline()} disabled={saving || startingRun || !hasUnsavedChanges}>
             {saving ? 'Saving…' : pipelineId === 'new' && !createdPipelineId ? 'Save pipeline' : 'Save changes'}
           </Button>
         </div>
       </header>
 
       {saveError && <Alert variant="destructive"><AlertDescription>{saveError}</AlertDescription></Alert>}
-      {savedMessage && <p className="text-sm text-success" role="status">{savedMessage}</p>}
+      {savedMessage && !hasUnsavedChanges && <p className="text-sm text-success" role="status">{savedMessage}</p>}
 
       <div className="editor-board">
         <div className="board-tools" aria-label="Canvas tools">
@@ -764,6 +779,10 @@ function makeDraft(name: string, nodes: PipelineCanvasNode[], edges: Edge[]): Pi
     blocks: nodes.map((node) => ({ id: node.id, block: node.data.definition.id, config: node.data.config })),
     links,
   }
+}
+
+function serializeDraft(draft: PipelineDefinition): string {
+  return JSON.stringify(draft)
 }
 
 function isConnectionCompatible(
