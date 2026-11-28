@@ -75,6 +75,9 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   const [definitions, setDefinitions] = useState<BlockDefinition[]>([])
   const [dataFiles, setDataFiles] = useState<DataFileInfo[]>([])
   const [runDetail, setRunDetail] = useState<RunDetail | null>(null)
+  const [activeRun, setActiveRun] = useState<{ id: string; status: RunStatus } | null>(null)
+  const [logOpen, setLogOpen] = useState(false)
+  const [logError, setLogError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [name, setName] = useState('')
@@ -139,6 +142,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
         setProjectName(context.project.name)
         setDataFiles(context.data_files)
         setRunDetail(run)
+        setLogOpen(run?.status === 'failed')
         if (pipeline) {
           setName(pipeline.name)
           setNodes(pipeline.definition.blocks.map((block, index) => {
@@ -169,6 +173,35 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
     void load()
     return () => { cancelled = true }
   }, [pipelineId, projectId, removeBlock, runId, setEdges, setNodes])
+
+  useEffect(() => {
+    if (!activeRun) return
+    let cancelled = false
+    let timer: number | undefined
+
+    async function refreshRun(id: string) {
+      try {
+        const next = await api.runs.get(id)
+        if (cancelled) return
+        setRunDetail(next)
+        setLogError(null)
+        if (next.status === 'failed') setLogOpen(true)
+        if (next.status === 'pending' || next.status === 'running') {
+          timer = window.setTimeout(() => void refreshRun(id), 1000)
+        }
+      } catch {
+        if (cancelled) return
+        setLogError('Could not refresh the run log. Retrying…')
+        timer = window.setTimeout(() => void refreshRun(id), 2000)
+      }
+    }
+
+    void refreshRun(activeRun.id)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [activeRun])
 
   useEffect(() => {
     if (loading || definitions.length === 0) return
@@ -278,7 +311,9 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
       const savedPipelineId = await savePipeline(false)
       if (!savedPipelineId) return
       const started = await api.runs.start({ pipeline_id: savedPipelineId })
-      window.location.hash = `#/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(started.run_id)}`
+      setRunDetail(null)
+      setLogError(null)
+      setActiveRun({ id: started.run_id, status: started.status })
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Could not start the run')
     } finally {
@@ -305,6 +340,8 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
 
   const matches = definitions.filter(block => (block.name + ' ' + block.id).toLowerCase().includes(search.trim().toLowerCase()))
   const configSchema = selectedNode ? getConfigSchema(selectedNode.data.definition) : null
+  const logStatus = runDetail?.status ?? activeRun?.status
+  const runInProgress = logStatus === 'pending' || logStatus === 'running'
 
   return (
     <div className="editor-workspace">
@@ -315,7 +352,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
           <input id="pipeline-name" value={name} maxLength={100} onChange={(event) => { setName(event.target.value); setSavedMessage(null) }} className="editor-name" />
         </div>
         <div className="flex gap-2">
-          <Button size="sm" onClick={() => void startRun()} disabled={saving || startingRun}>
+          <Button size="sm" onClick={() => void startRun()} disabled={saving || startingRun || (activeRun !== null && runInProgress)}>
             <Play data-icon="inline-start" />{startingRun ? 'Starting…' : 'Save and run'}
           </Button>
           <Button size="sm" variant="outline" onClick={() => void savePipeline()} disabled={saving || startingRun}>
@@ -460,10 +497,13 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
           </CardContent>
         </Card>}
       </div>
-      <details className="editor-logs">
-        <summary>Run log {runDetail && <Badge variant="outline">{runDetail.status}</Badge>}</summary>
+      <details className="editor-logs" open={logOpen} onToggle={(event) => setLogOpen(event.currentTarget.open)}>
+        <summary>Run log <span aria-live="polite">{logStatus && <Badge variant={runStatusVariant(logStatus)} className="capitalize">{logStatus}</Badge>}</span></summary>
+        {logError && <p role="status">{logError}</p>}
+        {runDetail?.blocks.filter((block) => block.error).map((block) => <p key={block.block} className="text-destructive"><strong>{block.block}</strong> {block.error}</p>)}
         {runDetail?.logs.length ? <ol>{runDetail.logs.map((entry, index) => <li key={index}><strong>{entry.block}</strong> {entry.message}</li>)}</ol> :
-          <p>{runDetail ? 'No log entries for this run.' : 'Open a run and choose View on canvas to see its logs here.'}</p>}
+          <p>{runInProgress ? 'Waiting for log entries…' : logStatus ? 'No log entries for this run.' : 'Save and run this pipeline to see its logs here.'}</p>}
+        {(activeRun || runId) && <a className={buttonVariants({ variant: 'link', size: 'sm' })} href={`#/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(activeRun?.id ?? runId ?? '')}`}>View run details</a>}
       </details>
     </div>
   )
