@@ -233,3 +233,58 @@ def test_residual_plot_rejects_non_finite_targets(context: BlockContext) -> None
             context=context,
             log=lambda _: None,
         )
+
+
+@pytest.mark.parametrize(
+    ("config", "message"),
+    [
+        ({"target": "missing"}, "target column 'missing' not found"),
+        ({"target": "actual", "features": ["missing"]}, "missing feature columns"),
+        ({"target": "actual", "features": ["signal", "signal"]}, "duplicate column names"),
+    ],
+)
+def test_diagnostic_rejects_invalid_target_or_features(
+    config: dict[str, object],
+    message: str,
+    binary_inputs: dict[str, Model | Dataset],
+    context: BlockContext,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        diagnostics.run_confusion_matrix(
+            config=config, inputs=binary_inputs, context=context, log=lambda _: None
+        )
+
+
+@pytest.mark.parametrize(
+    ("frame", "message"),
+    [
+        (pd.DataFrame(columns=["signal", "actual"]), "empty dataset"),
+        (pd.DataFrame({"signal": [0], "actual": [None]}), "contains missing values"),
+        (
+            pd.DataFrame([[0, 1, "negative"]], columns=["signal", "signal", "actual"]),
+            "unique dataset",
+        ),
+    ],
+)
+def test_diagnostic_rejects_invalid_evaluation_data(
+    frame: pd.DataFrame,
+    message: str,
+    binary_inputs: dict[str, Model | Dataset],
+    context: BlockContext,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        diagnostics.run_confusion_matrix(
+            config={"target": "actual"},
+            inputs={**binary_inputs, "data": Dataset(frame)},
+            context=context,
+            log=lambda _: None,
+        )
+
+
+def test_regression_diagnostic_rejects_a_classifier(
+    binary_inputs: dict[str, Model | Dataset], context: BlockContext
+) -> None:
+    with pytest.raises(TypeError, match="require a fitted regressor"):
+        diagnostics.run_residual_plot(
+            config={"target": "actual"}, inputs=binary_inputs, context=context, log=lambda _: None
+        )
