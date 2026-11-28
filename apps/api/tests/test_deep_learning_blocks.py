@@ -298,6 +298,66 @@ def test_run_load_checkpoint_rejects_invalid_artifact(tmp_path: Any) -> None:
         )
 
 
+def test_cnn_train_handles_trailing_batch_of_one(tmp_path: Any) -> None:
+    store = ArtifactStore(tmp_path / "artifacts")
+    context = BlockContext(run_id="run-small-batch", block_id="cnn", artifacts=store)
+    data = _synthetic_regression_data(33)
+
+    result = run_cnn_train(
+        config={
+            "target": "y",
+            "task": "regression",
+            "epochs": 1,
+            "channels": [8],
+            "batch_size": 32,
+        },
+        inputs={"data": data},
+        context=context,
+        log=lambda _: None,
+    )
+    assert isinstance(result["model"], Model)
+
+
+@pytest.mark.parametrize(
+    ("train_fn", "extra_config"),
+    [(run_mlp_train, {"hidden_layers": [8]}), (run_cnn_train, {"channels": [8]})],
+)
+def test_classification_labels_survive_checkpoint_roundtrip(
+    tmp_path: Any, train_fn: Any, extra_config: dict[str, Any]
+) -> None:
+    store = ArtifactStore(tmp_path / "artifacts")
+    context = BlockContext(run_id="run-labels", block_id="train", artifacts=store)
+    data = Dataset(
+        pd.DataFrame(
+            {
+                "f1": [float(i) / 40 for i in range(40)],
+                "label": ["cat" if i % 2 else "dog" for i in range(40)],
+            }
+        )
+    )
+    trained = train_fn(
+        config={"target": "label", "task": "classification", "epochs": 2, **extra_config},
+        inputs={"data": data},
+        context=context,
+        log=lambda _: None,
+    )
+    restored = run_load_checkpoint(
+        config={},
+        inputs={"checkpoint": trained["model_file"]},
+        context=context,
+        log=lambda _: None,
+    )
+
+    for model in (trained["model"], restored["model"]):
+        result = run_mlp_predict(
+            config={"prediction_column": "prediction"},
+            inputs={"model": model, "data": data},
+            log=lambda _: None,
+        )
+        predictions = as_dataset(result["data"]).frame["prediction"]
+        assert set(predictions.unique()) <= {"cat", "dog"}
+
+
 def test_deep_learning_runners_registered() -> None:
     registry = builtin_runner_registry()
     for block_id in (
