@@ -15,6 +15,8 @@ type ProjectDetailViewProps = {
 export function ProjectDetailView({ projectId, section }: ProjectDetailViewProps) {
 
   const [query, setQuery] = useState('')
+  const [sortOrder, setSortOrder] = useState<'newest' | 'oldest' | 'name-asc' | 'name-desc' | 'largest'>('newest')
+  const [runStatus, setRunStatus] = useState('all')
   const [context, setContext] = useState<ProjectContext | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -180,7 +182,17 @@ export function ProjectDetailView({ projectId, section }: ProjectDetailViewProps
     { id: 'runs', label: 'Runs', count: context.runs.length },
     { id: 'artifacts', label: 'Artifacts', count: context.artifacts.length },
   ]
-  const pipelines = context.pipelines.filter(p => p.name.toLowerCase().includes(query.trim().toLowerCase()))
+  const normalizedQuery = query.trim().toLowerCase()
+  const pipelines = sortBy(context.pipelines.filter(p => p.name.toLowerCase().includes(normalizedQuery)), sortOrder, p => p.name, p => p.updated_at)
+  const files = sortBy(context.data_files.filter(file => file.name.toLowerCase().includes(normalizedQuery)), sortOrder, file => file.name, file => file.created_at, file => file.size)
+  const runs = sortBy(context.runs.filter(run =>
+    (runStatus === 'all' || run.status === runStatus) &&
+    `${run.pipeline} ${run.status}`.toLowerCase().includes(normalizedQuery),
+  ), sortOrder, run => run.pipeline, run => run.started_at)
+  const artifacts = sortBy(context.artifacts.filter(artifact => {
+    const run = context.runs.find(candidate => candidate.id === artifact.run_id)
+    return `${artifact.kind} ${artifact.block} ${run?.pipeline ?? ''}`.toLowerCase().includes(normalizedQuery)
+  }), sortOrder, artifact => `${artifact.kind} ${artifact.block}`, artifact => context.runs.find(run => run.id === artifact.run_id)?.started_at ?? null, artifact => artifact.size)
 
   return (
     <div className="view-container">
@@ -195,7 +207,7 @@ export function ProjectDetailView({ projectId, section }: ProjectDetailViewProps
         </div>
       </header>
       <dl className="workspace-counts">
-        {sections.map(section => <div key={section.id}><dt>{section.label}</dt><dd>{section.count}</dd></div>)}
+        {sections.map(section => <div key={section.id}><a href={`#/projects/${encodeURIComponent(projectId)}?section=${section.id}`} aria-label={`Open ${section.label}`}><dt>{section.label}</dt><dd>{section.count}</dd></a></div>)}
       </dl>
       {actionError && <Alert variant="destructive"><AlertDescription>{actionError}</AlertDescription></Alert>}
       <Tabs.Root value={section} onValueChange={value => { window.location.hash = '#/projects/' + encodeURIComponent(projectId) + '?section=' + value }}>
@@ -206,7 +218,7 @@ export function ProjectDetailView({ projectId, section }: ProjectDetailViewProps
         <Card>
           <CardHeader className="flex flex-wrap items-center justify-between gap-3">
             <CardTitle><h2>Saved pipelines</h2></CardTitle>
-            <input className="studio-search" type="search" aria-label="Search pipelines" placeholder="Search pipelines…" value={query} onChange={e => setQuery(e.target.value)} />
+            <ResourceFilters query={query} onQueryChange={setQuery} label="pipelines" sortOrder={sortOrder} onSortChange={setSortOrder} />
           </CardHeader>
           <CardContent>
             {context.pipelines.length === 0 ? (
@@ -231,20 +243,23 @@ export function ProjectDetailView({ projectId, section }: ProjectDetailViewProps
         </Tabs.Panel>
         <Tabs.Panel value="files" keepMounted>
         <Card>
-          <CardHeader>
-            <CardTitle><h2>Data files</h2></CardTitle>
-            <CardDescription>{context.data_files.length} stored</CardDescription>
+          <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+            <div><CardTitle><h2>Data files</h2></CardTitle><CardDescription>{files.length} of {context.data_files.length} shown</CardDescription></div>
+            <ResourceFilters query={query} onQueryChange={setQuery} label="files" sortOrder={sortOrder} onSortChange={setSortOrder} />
           </CardHeader>
           <CardContent>
             {context.data_files.length === 0 ? (
               <p className="text-muted-foreground">No data files yet.</p>
+            ) : files.length === 0 ? (
+              <p>No matching files.</p>
             ) : (
               <ul className="divide-y">
-                {context.data_files.map((file) => (
+                {files.map((file) => (
                   <li key={file.id} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="min-w-0 break-all font-medium">{file.name}</span>
                       <span className="text-xs text-muted-foreground">{formatBytes(file.size)}</span>
+                      <span className="text-xs text-muted-foreground">Added {formatDate(file.created_at)}</span>
                       <div className="flex items-center gap-1">
                         {isTextPreview(file.name) && (
                           <Button
@@ -307,22 +322,29 @@ export function ProjectDetailView({ projectId, section }: ProjectDetailViewProps
           <CardHeader className="grid-cols-[1fr_auto]">
             <div>
               <CardTitle><h2>Recent runs</h2></CardTitle>
-              <CardDescription>{context.runs.length} recorded</CardDescription>
+              <CardDescription>{runs.length} of {context.runs.length} shown</CardDescription>
             </div>
-            <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href={`#/projects/${encodeURIComponent(projectId)}/runs`}>
-              View runs
-            </a>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <ResourceFilters query={query} onQueryChange={setQuery} label="runs" sortOrder={sortOrder} onSortChange={setSortOrder} />
+              <label className="sr-only" htmlFor="project-run-status">Filter runs by status</label>
+              <select id="project-run-status" className="resource-select" value={runStatus} onChange={event => setRunStatus(event.target.value)}>
+                <option value="all">All statuses</option>
+                {['pending', 'running', 'succeeded', 'failed', 'cancelled', 'skipped'].map(status => <option key={status} value={status}>{status}</option>)}
+              </select>
+              <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href={`#/projects/${encodeURIComponent(projectId)}/runs`}>View runs</a>
+            </div>
           </CardHeader>
           <CardContent>
             {context.runs.length === 0 ? (
               <p className="text-muted-foreground">No runs yet.</p>
-            ) : (
+            ) : runs.length === 0 ? <p>No matching runs.</p> : (
               <ul className="divide-y">
-                {context.runs.slice(0, 5).map((run) => (
+                {runs.slice(0, 5).map((run) => (
                   <li key={run.id} className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
                     <a className="font-medium text-primary underline-offset-4 hover:underline" href={`#/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(run.id)}`}>
                       {run.pipeline}
                     </a>
+                    <span className="text-xs text-muted-foreground">{run.started_at ? formatDate(run.started_at) : 'Waiting to start'}</span>
                     <Badge variant={run.status === 'succeeded' ? 'default' : run.status === 'failed' ? 'destructive' : 'secondary'}>
                       {run.status}
                     </Badge>
@@ -335,16 +357,18 @@ export function ProjectDetailView({ projectId, section }: ProjectDetailViewProps
         </Tabs.Panel>
         <Tabs.Panel value="artifacts" keepMounted>
         <Card>
-          <CardHeader>
-            <CardTitle><h2>Artifacts</h2></CardTitle>
-            <CardDescription>{context.artifacts.length} saved</CardDescription>
+          <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+            <div><CardTitle><h2>Artifacts</h2></CardTitle><CardDescription>{artifacts.length} of {context.artifacts.length} shown</CardDescription></div>
+            <ResourceFilters query={query} onQueryChange={setQuery} label="artifacts" sortOrder={sortOrder} onSortChange={setSortOrder} />
           </CardHeader>
           <CardContent>
             {context.artifacts.length === 0 ? (
               <p className="text-muted-foreground">No artifacts yet.</p>
+            ) : artifacts.length === 0 ? (
+              <p>No matching artifacts.</p>
             ) : (
               <ul className="divide-y">
-                {context.artifacts.map((artifact) => (
+                {artifacts.map((artifact) => (
                   <li key={artifact.id} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="min-w-0">
@@ -368,7 +392,13 @@ export function ProjectDetailView({ projectId, section }: ProjectDetailViewProps
                         </a>
                       </div>
                     </div>
-                    <span className="text-xs text-muted-foreground">{formatBytes(artifact.size)}</span>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                      <span>{formatBytes(artifact.size)}</span>
+                      {artifact.run_id && context.runs.find(run => run.id === artifact.run_id) && (() => {
+                        const run = context.runs.find(candidate => candidate.id === artifact.run_id)
+                        return run ? <a className="text-primary underline-offset-4 hover:underline" href={`#/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(run.id)}`}>Run: {run.pipeline} · {run.status}</a> : null
+                      })()}
+                    </div>
                     {artifactPreview?.id === artifact.id && (
                       <img className="max-h-80 max-w-full rounded-md border object-contain" src={artifactPreview.dataUrl} alt={`${artifactPreview.kind} artifact produced by ${artifactPreview.block}`} />
                     )}
@@ -389,6 +419,44 @@ function formatBytes(size: number): string {
   if (size < 1024) return `${size} B`
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
   return `${(size / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function formatDate(value: string): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? 'Unknown date' : date.toLocaleString()
+}
+
+function sortBy<T>(items: T[], order: 'newest' | 'oldest' | 'name-asc' | 'name-desc' | 'largest', name: (item: T) => string, date: (item: T) => string | null, size?: (item: T) => number): T[] {
+  return [...items].sort((left, right) => {
+    if (order === 'name-asc' || order === 'name-desc') {
+      const comparison = name(left).localeCompare(name(right))
+      return order === 'name-asc' ? comparison : -comparison
+    }
+    if (order === 'largest' && size) return size(right) - size(left)
+    const leftDate = date(left) ? new Date(date(left) as string).getTime() : 0
+    const rightDate = date(right) ? new Date(date(right) as string).getTime() : 0
+    return order === 'oldest' ? leftDate - rightDate : rightDate - leftDate
+  })
+}
+
+function ResourceFilters({ query, onQueryChange, label, sortOrder, onSortChange }: {
+  query: string
+  onQueryChange: (value: string) => void
+  label: string
+  sortOrder: 'newest' | 'oldest' | 'name-asc' | 'name-desc' | 'largest'
+  onSortChange: (value: 'newest' | 'oldest' | 'name-asc' | 'name-desc' | 'largest') => void
+}) {
+  return <div className="flex flex-wrap items-center gap-2">
+    <input className="studio-search" type="search" aria-label={`Search ${label}`} placeholder={`Search ${label}…`} value={query} onChange={event => onQueryChange(event.target.value)} />
+    <label className="sr-only" htmlFor={`sort-${label}`}>Sort {label}</label>
+    <select id={`sort-${label}`} className="resource-select" value={sortOrder} onChange={event => onSortChange(event.target.value as typeof sortOrder)}>
+      <option value="newest">Newest first</option>
+      <option value="oldest">Oldest first</option>
+      <option value="name-asc">Name A–Z</option>
+      <option value="name-desc">Name Z–A</option>
+      {label === 'files' || label === 'artifacts' ? <option value="largest">Largest first</option> : null}
+    </select>
+  </div>
 }
 
 function isTextPreview(name: string): boolean {
