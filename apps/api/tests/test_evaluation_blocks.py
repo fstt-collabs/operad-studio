@@ -145,6 +145,24 @@ def test_classification_metrics_wrong_model_type(classification_data: Dataset) -
         )
 
 
+def test_regression_and_cv_wrong_model_type(
+    regression_data: Dataset, classification_data: Dataset
+) -> None:
+    with pytest.raises(TypeError, match="expected a Model"):
+        run_regression_metrics(
+            config={"target": "target"},
+            inputs={"model": 123, "data": regression_data},
+            log=lambda _: None,
+        )
+    with pytest.raises(TypeError, match="expected a Model"):
+        run_cross_validate(
+            config={"target": "target"},
+            inputs={"model": None, "data": classification_data},
+            log=lambda _: None,
+        )
+
+
+
 def test_regression_metrics(regression_data: Dataset) -> None:
     reg = LinearRegression()
     df = regression_data.frame
