@@ -18,6 +18,7 @@ from __future__ import annotations
 import io
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from threading import Lock
 from typing import Any, Literal, cast
 
 import matplotlib
@@ -152,6 +153,7 @@ CORRELATION_HEATMAP = BlockDefinition.from_config_model(
 # ---------------------------------------------------------------------------
 
 _ARTIFACT_KIND = "plot"
+_PLOT_LOCK = Lock()
 
 
 def _require_columns(frame: pd.DataFrame, columns: list[str]) -> None:
@@ -165,11 +167,13 @@ def _require_columns(frame: pd.DataFrame, columns: list[str]) -> None:
 @contextmanager
 def plot_figure(*args: Any, **kwargs: Any) -> Iterator[tuple[Figure, Axes]]:
     """Create a figure and close it even when drawing raises."""
-    fig, ax = plt.subplots(*args, **kwargs)
-    try:
-        yield fig, cast(Axes, ax)
-    finally:
-        plt.close(fig)
+    # Independent pipeline blocks run in threads. Matplotlib shares renderer state.
+    with _PLOT_LOCK:
+        fig, ax = plt.subplots(*args, **kwargs)
+        try:
+            yield fig, cast(Axes, ax)
+        finally:
+            plt.close(fig)
 
 
 def emit_plot(context: BlockContext, fig: Figure) -> ArtifactRef:
