@@ -408,7 +408,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
         </div>
         <div className="flex gap-2">
           <Badge variant={isNewDraft || hasUnsavedChanges ? 'secondary' : 'default'} className="self-center whitespace-nowrap" role="status">
-            {isNewDraft ? 'Draft' : hasUnsavedChanges ? 'Unsaved changes' : 'Saved'}
+            {isNewDraft && !hasUnsavedChanges ? 'Draft' : hasUnsavedChanges ? 'Unsaved changes' : 'Saved'}
           </Badge>
           <Button size="sm" onClick={() => void startRun()} disabled={saving || startingRun || (activeRun !== null && runInProgress)}>
             <Play data-icon="inline-start" />{startingRun ? 'Starting…' : 'Save and run'}
