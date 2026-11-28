@@ -288,7 +288,7 @@ def run_cross_validate(
     std_score = float(np.std(cv_scores))
     log(f"{cfg.scoring}: mean={mean_score:.4f} std={std_score:.4f}")
 
-    metric_name = cfg.scoring.lstrip("neg_")
+    metric_name = cfg.scoring.removeprefix("neg_")
     scores: dict[str, float | None] = {
         f"{metric_name}_mean": mean_score,
         f"{metric_name}_std": std_score,
