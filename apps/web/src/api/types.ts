@@ -87,6 +87,7 @@ export type DataTypeKind =
   | 'list'
   | 'map'
   | 'dataset'
+  | 'tensor_dataset'
   | 'model'
   | 'artifact'
   | 'metrics'
