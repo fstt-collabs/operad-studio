@@ -9,6 +9,7 @@ from typing import Any, Literal
 import pandas as pd
 from pydantic import BaseModel, Field
 from sklearn.cluster import DBSCAN, AgglomerativeClustering, KMeans
+from sklearn.mixture import GaussianMixture
 
 from operad_studio.artifacts.models import ArtifactRef
 from operad_studio.blocks.context import BlockContext
@@ -70,6 +71,15 @@ class AgglomerativeConfig(_UnsupervisedTrainConfig):
     )
 
 
+class GaussianMixtureConfig(_UnsupervisedTrainConfig):
+    n_components: int = Field(default=1, ge=1, description="Number of mixture components.")
+    covariance_type: Literal["full", "tied", "diag", "spherical"] = Field(
+        default="full", description="Type of covariance parameters to use."
+    )
+    max_iter: int = Field(default=100, ge=1, description="Number of EM iterations to perform.")
+    random_state: int | None = Field(default=None, description="Random seed for reproducibility.")
+
+
 KMEANS = BlockDefinition.from_config_model(
     id="model.kmeans",
     name="K-Means",
@@ -96,6 +106,16 @@ AGGLOMERATIVE_CLUSTERING = BlockDefinition.from_config_model(
     version="0.1.0",
     description="Fit a hierarchical agglomerative clustering model and emit it as an artifact.",
     config_model=AgglomerativeConfig,
+    inputs=_MODEL_INPUTS,
+    outputs=_MODEL_OUTPUTS,
+)
+
+GAUSSIAN_MIXTURE = BlockDefinition.from_config_model(
+    id="model.gaussian_mixture",
+    name="Gaussian Mixture",
+    version="0.1.0",
+    description="Fit a Gaussian Mixture Model and emit it as a model artifact.",
+    config_model=GaussianMixtureConfig,
     inputs=_MODEL_INPUTS,
     outputs=_MODEL_OUTPUTS,
 )
@@ -202,13 +222,34 @@ def run_agglomerative_clustering(
     )
 
 
+def run_gaussian_mixture(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any], context: BlockContext, log: LogSink
+) -> Mapping[str, Any]:
+    """Fit a GaussianMixture model and emit it as a model artifact."""
+    return _fit_unsupervised(
+        config=config,
+        inputs=inputs,
+        context=context,
+        log=log,
+        config_type=GaussianMixtureConfig,
+        build_estimator=lambda s: GaussianMixture(
+            n_components=s.n_components,
+            covariance_type=s.covariance_type,
+            max_iter=s.max_iter,
+            random_state=s.random_state,
+        ),
+    )
+
+
 UNSUPERVISED_BLOCKS: tuple[BlockDefinition, ...] = (
     KMEANS,
     DBSCAN_BLOCK,
     AGGLOMERATIVE_CLUSTERING,
+    GAUSSIAN_MIXTURE,
 )
 UNSUPERVISED_RUNNERS: dict[str, BlockRunnerLike] = {
     "model.kmeans": run_kmeans,
     "model.dbscan": run_dbscan,
     "model.agglomerative_clustering": run_agglomerative_clustering,
+    "model.gaussian_mixture": run_gaussian_mixture,
 }
