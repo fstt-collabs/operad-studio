@@ -38,6 +38,7 @@ export function AppShell({ currentRoute, children }: AppShellProps) {
     }
   }, [])
 
+  const projectUrl = 'projectId' in currentRoute ? '#/projects/' + encodeURIComponent(currentRoute.projectId) : null
   const activeSection =
     currentRoute.name === 'projects' || currentRoute.name === 'project-detail'
       ? 'projects'
@@ -48,8 +49,8 @@ export function AppShell({ currentRoute, children }: AppShellProps) {
           : null
 
   return (
-    <div className="grid min-h-svh min-[901px]:grid-cols-[280px_minmax(0,1fr)]">
-      <aside className="flex min-w-0 flex-col gap-4 border-b bg-card p-4 min-[901px]:sticky min-[901px]:top-0 min-[901px]:h-svh min-[901px]:overflow-y-auto min-[901px]:border-r min-[901px]:border-b-0">
+    <div className="studio-shell">
+      <aside className="studio-sidebar">
         <div className="flex items-center gap-3 px-1 py-1 text-primary">
           <svg className="size-10 shrink-0" viewBox="0 0 64 64" aria-hidden="true">
             <rect width="64" height="64" rx="16" fill="currentColor" opacity="0.12" />
@@ -82,29 +83,13 @@ export function AppShell({ currentRoute, children }: AppShellProps) {
             <LayersIcon />
             Projects
           </a>
-          <span
-            className="flex h-9 items-center gap-2 rounded-md px-3 text-sm text-muted-foreground data-[active=true]:bg-secondary data-[active=true]:text-secondary-foreground"
-            aria-disabled="true"
-            data-active={activeSection === 'pipelines'}
-          >
-            <GraphIcon />
-            Pipelines
-          </span>
-          <span
-            className="flex h-9 items-center gap-2 rounded-md px-3 text-sm text-muted-foreground data-[active=true]:bg-secondary data-[active=true]:text-secondary-foreground"
-            aria-disabled="true"
-            data-active={activeSection === 'runs'}
-          >
-            <DatabaseIcon />
-            Runs
-          </span>
+          {projectUrl && <>
+            <a className={buttonVariants({ variant: activeSection === 'pipelines' ? 'secondary' : 'ghost', className: 'justify-start' })} href={projectUrl}><GraphIcon />Pipelines</a>
+            <a className={buttonVariants({ variant: activeSection === 'runs' ? 'secondary' : 'ghost', className: 'justify-start' })} href={projectUrl + '/runs'}><DatabaseIcon />Runs</a>
+          </>}
         </nav>
 
-        <p className="hidden text-xs text-muted-foreground min-[901px]:block">
-          Operad Studio stores all data, definitions, and artifacts on this machine.
-        </p>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 min-[901px]:mt-auto">
+        <div className="studio-footer">
           <HealthBadge health={health} offline={offline} />
           <a
             href="/api/docs"
@@ -117,7 +102,7 @@ export function AppShell({ currentRoute, children }: AppShellProps) {
         </div>
       </aside>
 
-      <main className="mx-auto w-full max-w-[1080px] min-w-0 p-[clamp(1.1rem,3.2vw,3rem)]" id="main-content">
+      <main className={currentRoute.name === 'pipeline-editor' ? 'studio-editor-main' : 'studio-main'} id="main-content">
         {children}
       </main>
     </div>

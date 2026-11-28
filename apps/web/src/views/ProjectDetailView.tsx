@@ -1,3 +1,4 @@
+import { Tabs } from '@base-ui/react/tabs'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -8,9 +9,12 @@ import type { ProjectContext } from '../api/types'
 
 type ProjectDetailViewProps = {
   projectId: string
+  section: string
 }
 
-export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
+export function ProjectDetailView({ projectId, section }: ProjectDetailViewProps) {
+
+  const [query, setQuery] = useState('')
   const [context, setContext] = useState<ProjectContext | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -170,43 +174,46 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
     )
   }
 
+  const sections = [
+    { id: 'pipelines', label: 'Pipelines', count: context.pipelines.length },
+    { id: 'files', label: 'Data files', count: context.data_files.length },
+    { id: 'runs', label: 'Runs', count: context.runs.length },
+    { id: 'artifacts', label: 'Artifacts', count: context.artifacts.length },
+  ]
+  const pipelines = context.pipelines.filter(p => p.name.toLowerCase().includes(query.trim().toLowerCase()))
+
   return (
     <div className="view-container">
-      <header className="page-header">
-        <a
-          href="#/projects"
-          className={buttonVariants({ variant: 'link', size: 'sm', className: 'px-0' })}
-        >
-          &larr; Back to projects
-        </a>
-        <h1>{context.project.name}</h1>
-        <p className="lede">Project workspace for managing pipelines, data, runs, and artifacts.</p>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="page-header">
+          <a href="#/projects" className="text-sm text-muted-foreground">← Projects</a>
+          <h1>{context.project.name}</h1>
+        </div>
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={() => setRefreshKey(current => current + 1)}>Refresh</Button>
+          <a className={buttonVariants({ size: 'sm' })} href={'#/projects/' + encodeURIComponent(projectId) + '/pipelines/new'}>+ New pipeline</a>
+        </div>
       </header>
-
-      <div className="flex justify-end">
-        <Button variant="outline" onClick={() => setRefreshKey((current) => current + 1)} disabled={loading}>
-          Refresh workspace
-        </Button>
-      </div>
+      <dl className="workspace-counts">
+        {sections.map(section => <div key={section.id}><dt>{section.label}</dt><dd>{section.count}</dd></div>)}
+      </dl>
       {actionError && <Alert variant="destructive"><AlertDescription>{actionError}</AlertDescription></Alert>}
-
-      <div className="grid gap-4 xl:grid-cols-2">
+      <Tabs.Root value={section} onValueChange={value => { window.location.hash = '#/projects/' + encodeURIComponent(projectId) + '?section=' + value }}>
+        <Tabs.List className="workspace-tabs" aria-label="Project resources">
+          {sections.map(section => <Tabs.Tab key={section.id} value={section.id}>{section.label}</Tabs.Tab>)}
+        </Tabs.List>
+        <Tabs.Panel value="pipelines">
         <Card>
-          <CardHeader className="grid-cols-[1fr_auto]">
-            <div>
-              <CardTitle><h2>Pipelines</h2></CardTitle>
-              <CardDescription>{context.pipelines.length} saved</CardDescription>
-            </div>
-            <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href={`#/projects/${encodeURIComponent(projectId)}/pipelines/new`}>
-              New pipeline
-            </a>
+          <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle><h2>Saved pipelines</h2></CardTitle>
+            <input className="studio-search" type="search" aria-label="Search pipelines" placeholder="Search pipelines…" value={query} onChange={e => setQuery(e.target.value)} />
           </CardHeader>
           <CardContent>
             {context.pipelines.length === 0 ? (
               <p className="text-muted-foreground">No pipelines yet.</p>
-            ) : (
+            ) : pipelines.length === 0 ? <p>No matching pipelines.</p> : (
               <ul className="divide-y">
-                {context.pipelines.map((pipeline) => (
+                {pipelines.map((pipeline) => (
                   <li key={pipeline.id} className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
                     <a className="font-medium text-primary underline-offset-4 hover:underline" href={`#/projects/${encodeURIComponent(projectId)}/pipelines/${encodeURIComponent(pipeline.id)}`}>
                       {pipeline.name}
@@ -221,7 +228,8 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
             )}
           </CardContent>
         </Card>
-
+        </Tabs.Panel>
+        <Tabs.Panel value="files" keepMounted>
         <Card>
           <CardHeader>
             <CardTitle><h2>Data files</h2></CardTitle>
@@ -293,7 +301,8 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
             )}
           </CardContent>
         </Card>
-
+        </Tabs.Panel>
+        <Tabs.Panel value="runs" keepMounted>
         <Card>
           <CardHeader className="grid-cols-[1fr_auto]">
             <div>
@@ -323,7 +332,8 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
             )}
           </CardContent>
         </Card>
-
+        </Tabs.Panel>
+        <Tabs.Panel value="artifacts" keepMounted>
         <Card>
           <CardHeader>
             <CardTitle><h2>Artifacts</h2></CardTitle>
@@ -369,7 +379,8 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
             {artifactPreviewError && <p className="text-sm text-destructive" role="alert">{artifactPreviewError}</p>}
           </CardContent>
         </Card>
-      </div>
+        </Tabs.Panel>
+      </Tabs.Root>
     </div>
   )
 }
