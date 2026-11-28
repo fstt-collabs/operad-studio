@@ -178,6 +178,26 @@ def test_load_csv_reads_a_project_file(tmp_path: Any) -> None:
     assert logs == [f"loaded 6 rows from {saved.id}"]
 
 
+def test_load_csv_preserves_selected_text_columns(tmp_path: Path) -> None:
+    project_id = ProjectStore().create("Text CSV").id
+    data_files = DataFileStore(root=tmp_path)
+    saved = data_files.save(project_id, "text.csv", b'code,text,score\n00123,"NA",10\n00456,"",\n')
+    context = BlockContext(run_id="text-csv", project_id=project_id, data_files=data_files)
+
+    result = run_load_csv(
+        config={"file_id": saved.id, "text_columns": ["text", "code"]},
+        inputs={},
+        context=context,
+        log=lambda _: None,
+    )
+
+    frame = as_dataset(result["data"]).frame
+    assert frame["code"].tolist() == ["00123", "00456"]
+    assert frame["text"].tolist() == ["NA", ""]
+    assert frame["score"].dropna().tolist() == [10.0]
+    assert frame["score"].isna().tolist() == [False, True]
+
+
 def test_load_csv_rejects_another_projects_file(tmp_path: Any) -> None:
     project_id = ProjectStore().create("Source").id
     other_id = ProjectStore().create("Other").id
