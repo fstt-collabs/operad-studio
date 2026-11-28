@@ -13,6 +13,7 @@ from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.registry import builtin_registry, builtin_runner_registry
 from operad_studio.blocks.types import ARTIFACT, DATASET
 from operad_studio.blocks.values import Dataset
+from operad_studio.pipelines import PipelineManager
 from operad_studio.blocks.visualization import (
     VIZ_BLOCKS,
     VIZ_RUNNERS,
@@ -236,4 +237,47 @@ def test_visualization_rejects_empty_dataset(context: BlockContext) -> None:
             context=context,
             log=lambda _: None,
         )
+
+
+def test_visualization_pipeline_wiring() -> None:
+    manager = PipelineManager(builtin_registry())
+    pipeline = manager.parse(
+        {
+            "name": "viz_pipeline",
+            "blocks": [
+                {
+                    "id": "src",
+                    "block": "data.load_csv",
+                    "config": {"path": "data.csv"},
+                },
+                {
+                    "id": "scatter_plot",
+                    "block": "viz.scatter",
+                    "config": {"x_col": "x", "y_col": "y"},
+                },
+                {
+                    "id": "export_plot",
+                    "block": "export.file",
+                    "config": {"path": "scatter.png"},
+                },
+            ],
+            "links": [
+                {
+                    "source": {"block": "src", "port": "data"},
+                    "target": {"block": "scatter_plot", "port": "data"},
+                },
+                {
+                    "source": {"block": "scatter_plot", "port": "plot"},
+                    "target": {"block": "export_plot", "port": "artifact"},
+                },
+            ],
+        }
+    )
+    assert len(pipeline.steps) == 3
+    assert [step.id for step in pipeline.steps] == [
+        "src",
+        "scatter_plot",
+        "export_plot",
+    ]
+
 
