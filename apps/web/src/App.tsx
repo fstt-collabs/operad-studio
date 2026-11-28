@@ -2,6 +2,7 @@ import { useRoute } from './router'
 import { AppShell } from './components/AppShell'
 import { ProjectsView } from './views/ProjectsView'
 import { ProjectDetailView } from './views/ProjectDetailView'
+import { PipelineEditorView } from './views/PipelineEditorView'
 import { PlaceholderView } from './views/PlaceholderView'
 
 export default function App() {
@@ -16,13 +17,7 @@ export default function App() {
       content = <ProjectDetailView projectId={route.projectId} />
       break
     case 'pipeline-editor':
-      content = (
-        <PlaceholderView
-          title="Pipeline Canvas"
-          description={`Editing pipeline ${route.pipelineId} in project ${route.projectId}`}
-          backHref={`#/projects/${route.projectId}`}
-        />
-      )
+      content = <PipelineEditorView projectId={route.projectId} pipelineId={route.pipelineId} />
       break
     case 'runs':
       content = (

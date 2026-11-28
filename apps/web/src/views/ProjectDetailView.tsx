@@ -130,9 +130,14 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
 
       <div className="grid gap-4 xl:grid-cols-2">
         <Card>
-          <CardHeader>
-            <CardTitle><h2>Pipelines</h2></CardTitle>
-            <CardDescription>{context.pipelines.length} saved</CardDescription>
+          <CardHeader className="grid-cols-[1fr_auto]">
+            <div>
+              <CardTitle><h2>Pipelines</h2></CardTitle>
+              <CardDescription>{context.pipelines.length} saved</CardDescription>
+            </div>
+            <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href={`#/projects/${encodeURIComponent(projectId)}/pipelines/new`}>
+              New pipeline
+            </a>
           </CardHeader>
           <CardContent>
             {context.pipelines.length === 0 ? (

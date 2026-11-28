@@ -90,6 +90,11 @@ export const api = {
       request<PipelineInfo[]>(`/projects/${encodeURIComponent(projectId)}/pipelines`),
     get: (pipelineId: string) =>
       request<PipelineDetail>(`/pipelines/${encodeURIComponent(pipelineId)}`),
+    update: (pipelineId: string, data: CreatePipelineRequest) =>
+      request<PipelineDetail>(`/pipelines/${encodeURIComponent(pipelineId)}`, {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }),
   },
 
   blocks: {
