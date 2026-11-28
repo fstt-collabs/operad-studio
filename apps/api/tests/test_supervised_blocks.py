@@ -366,6 +366,7 @@ def test_supervised_pipeline_executes_end_to_end(tmp_path: Path) -> None:
                         "random_state": 0,
                     },
                 },
+                {"id": "predict", "block": "model.predict"},
             ],
             "links": [
                 {
@@ -375,6 +376,14 @@ def test_supervised_pipeline_executes_end_to_end(tmp_path: Path) -> None:
                 {
                     "source": {"block": "scale", "port": "data"},
                     "target": {"block": "fit", "port": "data"},
+                },
+                {
+                    "source": {"block": "fit", "port": "model"},
+                    "target": {"block": "predict", "port": "model"},
+                },
+                {
+                    "source": {"block": "scale", "port": "data"},
+                    "target": {"block": "predict", "port": "data"},
                 },
             ],
         }
@@ -393,4 +402,10 @@ def test_supervised_pipeline_executes_end_to_end(tmp_path: Path) -> None:
     assert isinstance(fit_outputs["model"].estimator, RandomForestClassifier)
     ref = as_artifact(fit_outputs["model_file"])
     assert artifacts.get_metadata(ref).block == "fit"
+    predictions = result.results[3].outputs["data"]
+    assert isinstance(predictions, Dataset)
+    assert (
+        predictions.frame["prediction"].tolist()
+        == fit_outputs["model"].estimator.predict(predictions.frame[["x1", "x2"]]).tolist()
+    )
     assert set(SUPERVISED_RUNNERS) == {block.id for block in SUPERVISED_BLOCKS}
