@@ -18,11 +18,11 @@ export function AppShell({ currentRoute, children }: AppShellProps) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('operad.editorSidebarCollapsed') === 'true')
   const inEditor = currentRoute.name === 'pipeline-editor'
   const collapsed = inEditor && sidebarCollapsed
-  const [width, setWidth] = useState(() => Math.max(180, Math.min(400, Number(localStorage.getItem('operad.sidebarWidth')) || 220)))
+  const [width, setWidth] = useState(() => Math.max(240, Math.min(400, Number(localStorage.getItem('operad.sidebarWidth')) || 260)))
 
   function resizeSidebar(next: number) {
-    const narrow = next < 120
-    const expandedWidth = Math.max(180, Math.min(400, next))
+    const narrow = next < 180
+    const expandedWidth = Math.max(240, Math.min(400, next))
     setSidebarCollapsed(narrow)
     localStorage.setItem('operad.editorSidebarCollapsed', String(narrow))
     if (!narrow) {
@@ -86,11 +86,11 @@ export function AppShell({ currentRoute, children }: AppShellProps) {
             event.preventDefault()
             if (event.key === 'Home') resizeSidebar(60)
             else if (event.key === 'End') resizeSidebar(400)
-            else if (event.key === 'ArrowRight') resizeSidebar(collapsed ? 180 : width + 20)
-            else resizeSidebar(width <= 180 || collapsed ? 60 : width - 20)
+            else if (event.key === 'ArrowRight') resizeSidebar(collapsed ? 240 : width + 20)
+            else resizeSidebar(width <= 240 || collapsed ? 60 : width - 20)
           }}
         />}
-        <div className="flex items-center gap-3 px-1 py-1 text-primary">
+        <div className="studio-brand px-1 py-1 text-primary">
           <svg className="size-10 shrink-0" viewBox="0 0 64 64" aria-hidden="true">
             <rect width="64" height="64" rx="16" fill="currentColor" opacity="0.12" />
             <path
@@ -108,13 +108,12 @@ export function AppShell({ currentRoute, children }: AppShellProps) {
             <strong className="block text-foreground">Operad Studio</strong>
             <span className="block text-xs text-muted-foreground">local data pipelines</span>
           </div>
+          {inEditor && (
+            <Button className="sidebar-toggle shrink-0" variant="ghost" size="icon-sm" aria-controls="studio-navigation" aria-expanded={!collapsed} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={toggleSidebar}>
+              {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+            </Button>
+          )}
         </div>
-
-        {inEditor && (
-          <Button className="sidebar-toggle" variant="ghost" size="icon-sm" aria-controls="studio-navigation" aria-expanded={!collapsed} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={toggleSidebar}>
-            {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
-          </Button>
-        )}
         <nav id="studio-navigation" className="flex flex-wrap gap-1 min-[901px]:flex-col" aria-label="Main Navigation">
           <a
             href="#/projects"
