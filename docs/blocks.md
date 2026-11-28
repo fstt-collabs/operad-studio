@@ -37,8 +37,13 @@ A dataset is always copied before a block changes it, so upstream values are nev
 | --- | --- |
 | `artifact.load` | References a persisted artifact from an earlier run as an `ArtifactRef`. |
 | `data.load_csv` | Reads a project data file as CSV into a `Dataset`. |
-| `data.load_json` | Reads JSON or newline-delimited JSON from a project file into a `Dataset`. |
 | `data.load_excel` | Reads one sheet of a project `.xlsx` workbook into a `Dataset`. |
+| `data.load_json` | Reads JSON or newline-delimited JSON from a project file into a `Dataset`. |
+| `data.group_by` | Groups rows and computes one or more aggregations per selected column. |
+| `data.join` | Joins two datasets on shared keys or separate left and right keys. |
+| `data.k_fold_split` | Emits train and test subsets for one selected fold of a k-fold split. |
+| `data.sample` | Selects a random fraction or exact number of dataset rows. |
+| `data.train_test_split` | Splits a dataset into train and test subsets, optionally stratified by a column. |
 | `features.scale` | Standardizes numeric columns into a new `Dataset`. |
 | `model.load` | Deserializes a persisted model or fitted transformer artifact into a `Model`. |
 | `model.train` | Fits a linear regression and emits a `Model` plus a fitted model artifact. |
@@ -85,6 +90,7 @@ The supervised training blocks in `operad_studio.blocks.supervised` fit scikit-l
 
 The unsupervised training blocks in `operad_studio.blocks.unsupervised` fit scikit-learn estimators on unlabelled numeric features and emit the fitted estimator as a `Model` plus a pickled `sklearn.model` artifact. They accept an optional `features` subset (empty means all numeric columns except non-numeric ones) and reject missing values in the selected columns. Clustering blocks emit fitted estimators whose labels come from `fit_predict`, while PCA and Truncated SVD expose `transform` for downstream data.
 
+The dataset operation blocks in `operad_studio.blocks.dataset` preserve the input data and emit new `Dataset` values. `data.train_test_split` outputs `train` and `test`; `stratify_column` can preserve class proportions. `data.k_fold_split` uses the one-based `fold` setting to emit one train/test pair from `n_splits` folds. `data.sample` accepts a fraction or an optional exact `n_samples` count, `data.join` supports inner, left, right, outer, and cross joins, and `data.group_by` applies one aggregation function to selected columns and names each output `<column>_<function>`.
 The model diagnostic blocks emit a PNG on their `plot` output. Connect a fitted scikit-learn model from a training block or `model.load`. For the ROC, precision-recall, confusion matrix, and residual plots, also connect a labelled evaluation dataset to `data` and set `target` to the column with the true values. To override the model's fitted feature names, supply `features` in training order. Models without fitted names use all columns except the target by default.
 
 The ROC and precision-recall curves use `predict_proba` when available and fall back to `decision_function` with one score per class. Binary curves use the second fitted class as positive. Multiclass curves compare each class present in the dataset against the rest, and the dataset must contain at least two fitted classes.
