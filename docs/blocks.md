@@ -31,7 +31,7 @@ A dataset is always copied before a block changes it, so upstream values are nev
 
 `BlockRegistry` maps ids to definitions with `register`, `get`, `list` (sorted for stable discovery), and membership/length. Duplicate ids are rejected. It holds no global state: callers create one and pass it along, which keeps tests isolated and leaves room for plugin loading later.
 
-`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`) and twelve real blocks from `operad_studio.blocks.real` and `operad_studio.blocks.deep_learning`:
+`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`), the real blocks from `operad_studio.blocks.real`, the deep learning blocks from `operad_studio.blocks.deep_learning`, and the visualization blocks from `operad_studio.blocks.visualization`:
 
 | Block id | What it does |
 | --- | --- |
@@ -47,6 +47,12 @@ A dataset is always copied before a block changes it, so upstream values are nev
 | `deep_learning.cnn_train` | Fits a 1D CNN on tabular or sequence data and emits a `Model` plus a PyTorch checkpoint artifact. |
 | `deep_learning.transformer_train` | Fits a transformer encoder on tabular or sequence data and emits a `Model` plus a PyTorch checkpoint artifact. |
 | `deep_learning.load_checkpoint` | Restores a trained neural network `Model` from a checkpoint artifact. |
+| `viz.scatter` | Plots two numeric columns as a scatter plot artifact (`kind="plot"`). |
+| `viz.histogram` | Plots the distribution of one column as a histogram plot artifact (`kind="plot"`). |
+| `viz.box` | Summarises a numeric column as a box plot artifact (`kind="plot"`), optionally grouped. |
+| `viz.bar` | Plots mean values per category as a bar chart plot artifact (`kind="plot"`). |
+| `viz.line` | Plots one column against another as a line chart plot artifact (`kind="plot"`). |
+| `viz.correlation_heatmap` | Plots pairwise correlations of numeric columns as a heatmap plot artifact (`kind="plot"`). |
 
 The mocks keep exercising the contracts with trivial values. The real blocks use [block context](execution.md#runner-context) to read stored files and persist artifacts, and they compose into one end-to-end pipeline: `data.load_csv` → `features.scale` → `model.train` → `export.file`. `builtin_runner_registry()` carries the matching runners; a runner that declares `log` or `context` receives those services automatically.
 
