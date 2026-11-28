@@ -65,6 +65,7 @@ A `tensor_dataset` port carries a `TensorDataset` with a batch of PyTorch featur
 | `deep_learning.mlp_train` | Fits a feed-forward MLP on tabular data and emits a `Model` plus a PyTorch checkpoint artifact. |
 | `deep_learning.mlp_predict` | Runs inference with a trained neural network and appends predictions as a new column on the `Dataset`. |
 | `deep_learning.cnn_train` | Fits a 1D CNN on tabular or sequence data and emits a `Model` plus a PyTorch checkpoint artifact. |
+| `deep_learning.image_dataset` | Reads project images listed in a table and produces a resized RGB tensor dataset. |
 | `deep_learning.transformer_train` | Fits a transformer encoder on tabular or sequence data and emits a `Model` plus a PyTorch checkpoint artifact. |
 | `deep_learning.load_checkpoint` | Restores a trained neural network `Model` from a checkpoint artifact. |
 | `viz.scatter` | Plots two numeric columns as a scatter plot artifact (`kind="plot"`). |
@@ -77,6 +78,8 @@ A `tensor_dataset` port carries a `TensorDataset` with a batch of PyTorch featur
 The mocks keep exercising the contracts with trivial values. The real blocks use [block context](execution.md#runner-context) to read stored files and persist artifacts, and they compose into one end-to-end pipeline: `data.load_csv` → `features.scale` → `model.train` → `export.file`. `builtin_runner_registry()` carries the matching runners; a runner that declares `log` or `context` receives those services automatically.
 
 The deep learning blocks in `operad_studio.blocks.deep_learning` extend this with PyTorch-backed architectures: MLP, 1D CNN, and Transformer models, alongside a checkpoint restoration block and unified inference. Training blocks accept regression and classification tasks, and checkpoint artifacts carry the state dict plus the feature and label metadata; inspect them with `torch.load(..., weights_only=False)` or restore them with `deep_learning.load_checkpoint`.
+
+To prepare images, upload the image files and a CSV or JSON manifest with one row per image and a `file_id` column holding each stored project file's ID. The project data-files API returns these IDs. Connect the manifest loader to `deep_learning.image_dataset`. Set `width`, `height`, and optionally `label_column`. The block accepts single-frame images supported by Pillow and returns RGB `float32` features in `[N, 3, H, W]` order, scaled to `[0, 1]`. Images and labels follow manifest order.
 
 The supervised training blocks in `operad_studio.blocks.supervised` fit scikit-learn estimators on a labelled `Dataset` and emit the fitted estimator as a `Model` plus a pickled `sklearn.model` artifact. Each accepts a `target` column and an optional `features` subset (empty means all columns except the target); the dual-task blocks choose the classifier or regressor with the `task` config field. Their output composes directly with the evaluation blocks and with `model.load` for a later run.
 
