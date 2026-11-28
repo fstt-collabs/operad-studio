@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { BookOpen, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { BookOpen } from 'lucide-react'
+import { buttonVariants } from '@/components/ui/button'
 import type { Route } from '../router'
 import { api } from '../api/client'
 import type { Health } from '../api/types'
@@ -29,11 +29,6 @@ export function AppShell({ currentRoute, children }: AppShellProps) {
       setWidth(expandedWidth)
       localStorage.setItem('operad.sidebarWidth', String(expandedWidth))
     }
-  }
-
-  function toggleSidebar() {
-    setSidebarCollapsed(!sidebarCollapsed)
-    localStorage.setItem('operad.editorSidebarCollapsed', String(!sidebarCollapsed))
   }
 
   useEffect(() => {
@@ -108,11 +103,6 @@ export function AppShell({ currentRoute, children }: AppShellProps) {
             <strong className="block text-foreground">Operad Studio</strong>
             <span className="block text-xs text-muted-foreground">local data pipelines</span>
           </div>
-          {inEditor && (
-            <Button className="sidebar-toggle shrink-0" variant="ghost" size="icon-sm" aria-controls="studio-navigation" aria-expanded={!collapsed} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={toggleSidebar}>
-              {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
-            </Button>
-          )}
         </div>
         <nav id="studio-navigation" className="flex flex-wrap gap-1 min-[901px]:flex-col" aria-label="Main Navigation">
           <a
