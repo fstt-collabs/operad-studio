@@ -31,7 +31,7 @@ A dataset is always copied before a block changes it, so upstream values are nev
 
 `BlockRegistry` maps ids to definitions with `register`, `get`, `list` (sorted for stable discovery), and membership/length. Duplicate ids are rejected. It holds no global state: callers create one and pass it along, which keeps tests isolated and leaves room for plugin loading later.
 
-`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`) and the real blocks from `operad_studio.blocks.real`.
+`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`) and nine real blocks from `operad_studio.blocks.real` and `operad_studio.blocks.deep_learning`:
 
 | Block id | What it does |
 | --- | --- |
@@ -42,8 +42,12 @@ A dataset is always copied before a block changes it, so upstream values are nev
 | `model.train` | Fits a linear regression and emits a `Model` plus a fitted model artifact. |
 | `export.file` | Writes an artifact's bytes to app outputs or to the project. |
 | `export.dataset` | Writes a dataset as CSV, JSON, or XLSX to app outputs or to the project. |
+| `deep_learning.mlp_train` | Fits a feed-forward MLP on tabular data and emits a `Model` plus a PyTorch checkpoint artifact. |
+| `deep_learning.mlp_predict` | Runs inference with a trained MLP and appends predictions as a new column on the `Dataset`. |
 
 The mocks keep exercising the contracts with trivial values. The real blocks use [block context](execution.md#runner-context) to read stored files and persist artifacts, and they compose into one end-to-end pipeline: `data.load_csv` → `features.scale` → `model.train` → `export.file`. `builtin_runner_registry()` carries the matching runners; a runner that declares `log` or `context` receives those services automatically.
+
+The deep learning blocks in `operad_studio.blocks.deep_learning` extend this with a PyTorch-backed MLP: `data.load_csv` → `features.scale` → `deep_learning.mlp_train` → `deep_learning.mlp_predict`. The training block accepts regression and classification tasks, and its checkpoint artifact carries the state dict plus the feature and label metadata; inspect it with `torch.load(..., weights_only=False)`.
 
 These reference blocks demonstrate the contracts that new blocks can follow.
 
