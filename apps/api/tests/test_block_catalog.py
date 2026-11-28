@@ -13,6 +13,7 @@ _BUILTIN_IDS = [
     "data.load_excel",
     "data.load_json",
     "deep_learning.cnn_train",
+    "deep_learning.image_dataset",
     "deep_learning.load_checkpoint",
     "deep_learning.mlp_predict",
     "deep_learning.mlp_train",
