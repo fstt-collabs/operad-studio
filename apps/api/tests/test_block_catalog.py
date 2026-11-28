@@ -43,9 +43,14 @@ _BUILTIN_IDS = [
     "transform",
     "viz.bar",
     "viz.box",
+    "viz.confusion_matrix",
     "viz.correlation_heatmap",
+    "viz.feature_importance",
     "viz.histogram",
     "viz.line",
+    "viz.precision_recall_curve",
+    "viz.residual_plot",
+    "viz.roc_curve",
     "viz.scatter",
 ]
 
