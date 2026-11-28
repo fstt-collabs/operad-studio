@@ -43,7 +43,9 @@ class ClassificationMetricsConfig(BaseModel):
     target: str = Field(min_length=1, description="Column with the true class labels.")
     features: list[str] = Field(
         default_factory=list,
-        description="Feature columns to pass to the estimator; empty uses all columns except target.",
+        description=(
+            "Feature columns to pass to the estimator; empty uses all columns except target."
+        ),
     )
     average: Literal["macro", "micro", "weighted", "binary"] = Field(
         default="macro",
@@ -62,7 +64,9 @@ class RegressionMetricsConfig(BaseModel):
     target: str = Field(min_length=1, description="Column with the true continuous target.")
     features: list[str] = Field(
         default_factory=list,
-        description="Feature columns to pass to the estimator; empty uses all columns except target.",
+        description=(
+            "Feature columns to pass to the estimator; empty uses all columns except target."
+        ),
     )
     mape: bool = Field(
         default=False,
@@ -77,7 +81,9 @@ class CrossValidateConfig(BaseModel):
     target: str = Field(min_length=1, description="Column with the target variable.")
     features: list[str] = Field(
         default_factory=list,
-        description="Feature columns to pass to the estimator; empty uses all columns except target.",
+        description=(
+            "Feature columns to pass to the estimator; empty uses all columns except target."
+        ),
     )
     cv: int = Field(default=5, ge=2, le=20, description="Number of cross-validation folds.")
     scoring: Literal[

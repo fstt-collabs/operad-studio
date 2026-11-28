@@ -162,7 +162,6 @@ def test_regression_and_cv_wrong_model_type(
         )
 
 
-
 def test_regression_metrics(regression_data: Dataset) -> None:
     reg = LinearRegression()
     df = regression_data.frame
@@ -365,5 +364,3 @@ def test_evaluation_pipeline_wiring() -> None:
     )
     assert len(pipeline.steps) == 3
     assert [step.id for step in pipeline.steps] == ["src", "model_train", "eval_block"]
-
-
