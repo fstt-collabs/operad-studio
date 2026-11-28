@@ -183,3 +183,18 @@ def test_class_curves_reject_models_without_scores(
             context=context,
             log=lambda _: None,
         )
+
+
+def test_confusion_matrix_rows_are_actual_and_columns_are_predicted(
+    binary_inputs: dict[str, Model | Dataset], context: BlockContext, plotted_axes: list[Axes]
+) -> None:
+    diagnostics.run_confusion_matrix(
+        config={"target": "actual"}, inputs=binary_inputs, context=context, log=lambda _: None
+    )
+
+    ax = plotted_axes[0]
+    np.testing.assert_array_equal(ax.images[0].get_array(), [[2, 1], [0, 2]])
+    assert [label.get_text() for label in ax.get_yticklabels()] == ["negative", "positive"]
+    assert [label.get_text() for label in ax.get_xticklabels()] == ["negative", "positive"]
+    assert ax.get_ylabel() == "True label"
+    assert ax.get_xlabel() == "Predicted label"
