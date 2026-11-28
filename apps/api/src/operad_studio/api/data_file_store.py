@@ -15,10 +15,11 @@ from sqlalchemy.orm import Session
 
 from operad_studio.api.db import SessionLocal
 from operad_studio.api.errors import UnknownProjectError
-from operad_studio.api.models import DataFile, Project
+from operad_studio.api.models import DataFile, PipelineRun, Project
 from operad_studio.api.schemas import DataFileInfo
 from operad_studio.api.timestamps import as_utc
 from operad_studio.paths import get_paths
+from operad_studio.status import RunStatus
 
 
 class DuplicateDataFileNameError(Exception):
@@ -31,6 +32,10 @@ class DataFileNotFoundError(Exception):
 
 class DataFileIntegrityError(Exception):
     """Raised when a stored file no longer matches its recorded checksum."""
+
+
+class DataFileHasActiveRunsError(Exception):
+    """Raised when a file belongs to a project with a run in progress."""
 
 
 class DataFileStore:
@@ -133,6 +138,16 @@ class DataFileStore:
             row = session.get(DataFile, file_id)
             if row is None:
                 return False
+            active_run = session.scalar(
+                select(PipelineRun.id)
+                .where(
+                    PipelineRun.project_id == row.project_id,
+                    PipelineRun.status.in_((RunStatus.PENDING, RunStatus.RUNNING)),
+                )
+                .limit(1)
+            )
+            if active_run is not None:
+                raise DataFileHasActiveRunsError(file_id)
             path = self._path(row)
             session.delete(row)
             session.commit()
