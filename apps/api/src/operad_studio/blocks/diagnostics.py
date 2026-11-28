@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 from pydantic import BaseModel, Field
+from scipy.sparse import issparse
 from sklearn.base import is_classifier, is_regressor
 from sklearn.metrics import (
     ConfusionMatrixDisplay,
@@ -260,7 +261,7 @@ FEATURE_IMPORTANCE = BlockDefinition.from_config_model(
     id="viz.feature_importance",
     name="Feature importance",
     version="0.1.0",
-    description="Rank features by a fitted model's feature importances.",
+    description="Rank features by a fitted model's importances or absolute coefficients.",
     config_model=FeatureImportanceConfig,
     inputs=_MODEL_INPUTS,
     outputs=_PLOT_OUTPUTS,
@@ -269,9 +270,19 @@ FEATURE_IMPORTANCE = BlockDefinition.from_config_model(
 
 def _feature_importances(estimator: Any) -> tuple[NDArray[np.float64], str]:
     importances = getattr(estimator, "feature_importances_", None)
-    if importances is None:
-        raise ValueError("feature importance requires a model with feature_importances_")
-    return np.asarray(importances, dtype=float), "Feature importance"
+    if importances is not None:
+        return np.asarray(importances, dtype=float), "Feature importance"
+
+    coefficients = getattr(estimator, "coef_", None)
+    if coefficients is None:
+        raise ValueError("feature importance requires a model with feature_importances_ or coef_")
+    if issparse(coefficients):
+        coefficients = coefficients.toarray()
+
+    absolute = np.abs(np.asarray(coefficients, dtype=float))
+    if absolute.ndim == 2 and absolute.shape[0]:
+        return absolute.mean(axis=0), "Mean absolute coefficient"
+    return absolute, "Absolute coefficient"
 
 
 def run_feature_importance(
