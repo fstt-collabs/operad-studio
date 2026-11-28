@@ -1,6 +1,6 @@
 import './editor.css'
 import { Blocks, ChevronRight, ListChecks, Play, Plus, Undo2, Workflow, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   CSSProperties,
   DragEvent,
@@ -66,6 +66,16 @@ type PipelineNodeData = {
 
 type PipelineCanvasNode = Node<PipelineNodeData, 'pipelineBlock'>
 
+type RunResultsContextValue = {
+  isActive: boolean
+  blocks: ReadonlyMap<string, RunDetail['blocks'][number]>
+}
+
+const RunResultsContext = createContext<RunResultsContextValue>({
+  isActive: false,
+  blocks: new Map(),
+})
+
 type PipelineEditorViewProps = {
   projectId: string
   pipelineId: string
@@ -120,7 +130,15 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   }, [setNodes])
 
   const nodeTypes = useMemo(() => ({ pipelineBlock: PipelineBlockNode }), [])
+  const runResults = useMemo<RunResultsContextValue>(() => ({
+    isActive: activeRun !== null || runDetail !== null,
+    blocks: new Map((runDetail?.blocks ?? []).map((result) => [result.block, result])),
+  }), [activeRun, runDetail])
   const selectedNode = nodes.find((node) => node.id === selectedNodeId) ?? null
+  const selectedRunResult = selectedNode ? runResults.blocks.get(selectedNode.id) : undefined
+  const selectedRunStatus = runResults.isActive ? selectedRunResult?.status : selectedNode?.data.runStatus
+  const selectedRunError = runResults.isActive ? selectedRunResult?.error : selectedNode?.data.runError
+  const selectedRunOutputs = runResults.isActive ? selectedRunResult?.outputs : selectedNode?.data.runOutputs
   const definitionById = useMemo(
     () => new Map(definitions.map((definition) => [definition.id, definition])),
     [definitions],
@@ -152,6 +170,9 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
         setProjectName(context.project.name)
         setDataFiles(context.data_files)
         setRunDetail(run)
+        setActiveRun(run && (run.status === 'pending' || run.status === 'running')
+          ? { id: run.id, status: run.status }
+          : null)
         setLogOpen(run?.status === 'failed')
         if (pipeline) {
           setName(pipeline.name)
@@ -486,6 +507,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
         </Card>}
 
         <div className="pipeline-canvas">
+          <RunResultsContext.Provider value={runResults}>
           <ReactFlow
             nodes={nodes}
             edges={edges}
@@ -511,6 +533,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
               <ControlButton aria-label="Undo layout" title="Undo layout" disabled={!previousPositions} onClick={undoLayout}><Undo2 /></ControlButton>
             </Controls>
           </ReactFlow>
+          </RunResultsContext.Provider>
         </div>
 
         {nodes.length === 0 && !panel && <Button className="board-start" variant="outline" onClick={() => setPanel('palette')}><Blocks data-icon="inline-start" />Add first block</Button>}
@@ -538,15 +561,15 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
             {selectedNode && configSchema ? (
               <div className="flex flex-col gap-4">
                 <p className="break-all text-xs text-muted-foreground">{selectedNode.data.definition.description}</p>
-                {selectedNode.data.runStatus && (
+                {selectedRunStatus && (
                   <div className="flex flex-col gap-2 border-b pb-3">
                     <div className="flex items-center justify-between gap-2 text-sm font-medium">
                       Latest run
-                      <Badge variant={runStatusVariant(selectedNode.data.runStatus)}>{selectedNode.data.runStatus}</Badge>
+                      <Badge variant={runStatusVariant(selectedRunStatus)}>{selectedRunStatus}</Badge>
                     </div>
-                    {selectedNode.data.runError && <p className="text-sm text-destructive">{selectedNode.data.runError}</p>}
-                    {selectedNode.data.runOutputs && Object.keys(selectedNode.data.runOutputs).length > 0 && (
-                      <pre className="max-h-48 overflow-auto rounded bg-muted p-2 text-xs whitespace-pre-wrap wrap-anywhere">{JSON.stringify(selectedNode.data.runOutputs, null, 2)}</pre>
+                    {selectedRunError && <p className="text-sm text-destructive">{selectedRunError}</p>}
+                    {selectedRunOutputs && Object.keys(selectedRunOutputs).length > 0 && (
+                      <pre className="max-h-48 overflow-auto rounded bg-muted p-2 text-xs whitespace-pre-wrap wrap-anywhere">{JSON.stringify(selectedRunOutputs, null, 2)}</pre>
                     )}
                   </div>
                 )}
@@ -592,6 +615,9 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
 
 function PipelineBlockNode({ id, data, selected }: NodeProps<PipelineCanvasNode>) {
   const { definition } = data
+  const runResults = useContext(RunResultsContext)
+  const result = runResults.blocks.get(id)
+  const runStatus = runResults.isActive ? result?.status : data.runStatus
   return (
     <div className={`min-w-56 rounded-lg border bg-card shadow-sm ${selected ? 'ring-2 ring-ring' : ''}`}>
       {definition.inputs.map((port, index) => (
@@ -606,7 +632,7 @@ function PipelineBlockNode({ id, data, selected }: NodeProps<PipelineCanvasNode>
           <p className="break-all text-xs text-muted-foreground">{id} · {definition.id}</p>
         </div>
         <div className="flex items-center gap-1">
-          {data.runStatus && <Badge variant={runStatusVariant(data.runStatus)}>{data.runStatus}</Badge>}
+          {runStatus && <Badge variant={runStatusVariant(runStatus)}>{runStatus}</Badge>}
           <button type="button" className="rounded px-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Remove ${definition.name}`} onClick={() => data.onRemove(id)}>×</button>
         </div>
       </div>
