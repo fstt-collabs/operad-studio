@@ -56,6 +56,7 @@ A dataset is always copied before a block changes it, so upstream values are nev
 | `model.pca` | Fits principal component analysis and emits a `Model` plus a scikit-learn artifact. |
 | `model.truncated_svd` | Fits truncated SVD dimensionality reduction and emits a `Model` plus a scikit-learn artifact. |
 | `model.predict` | Appends one prediction per row from a fitted estimator to a new `Dataset`. |
+| `model.predict_proba` | Appends a probability column for each class from a fitted classifier. |
 | `eval.classification_metrics` | Computes classification scores (accuracy, precision, recall, F1, ROC-AUC) for a fitted model. |
 | `eval.regression_metrics` | Computes regression scores (MAE, MSE, RMSE, R², MAPE) for a fitted regressor. |
 | `eval.cross_validate` | Evaluates an estimator via k-fold cross-validation and reports mean and std. |
@@ -83,7 +84,9 @@ The unsupervised training blocks in `operad_studio.blocks.unsupervised` fit scik
 
 These reference blocks demonstrate the contracts that new blocks can follow.
 
-Connect a trained or reloaded `Model` and an input `Dataset` to `model.predict`. It uses the fitted feature names in their training order when available, so the dataset can include extra columns. Set `features` to select columns explicitly in training order, especially for estimators fitted without column names. If the estimator has no fitted feature names and `features` is empty, it uses all input columns. The output keeps the input rows and columns and appends `prediction` or the configured `prediction_column`. Choose an unused output column name.
+Connect a trained or reloaded `Model` and an input `Dataset` to `model.predict` or `model.predict_proba`. Both use the fitted feature names in their training order when available, so the dataset can include extra columns. Set `features` to select columns explicitly in training order, especially for estimators fitted without column names. If the estimator has no fitted feature names and `features` is empty, the blocks use all input columns.
+
+`model.predict` keeps the input rows and columns and appends `prediction` or the configured `prediction_column`. `model.predict_proba` keeps the same rows and columns and appends one column per class, using `probability_prefix` (default `probability_`) followed by the class label. The classifier must expose `predict_proba`. Both blocks reject output names that already exist in the dataset.
 
 ## Adding a block
 

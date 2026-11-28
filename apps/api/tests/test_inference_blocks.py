@@ -1,22 +1,31 @@
 """Tests for applying fitted models to tabular datasets."""
 
+import numpy as np
 import pandas as pd
 import pytest
-from sklearn.linear_model import LinearRegression
+from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.preprocessing import StandardScaler
 
-from operad_studio.blocks.inference import PREDICT, run_predict
+from operad_studio.blocks.contracts import BlockDefinition
+from operad_studio.blocks.inference import PREDICT, PREDICT_PROBA, run_predict, run_predict_proba
 from operad_studio.blocks.types import DATASET, MODEL
 from operad_studio.blocks.values import Dataset, Model, as_dataset
 
 
-def test_predict_definition() -> None:
-    assert [(port.name, port.data_type) for port in PREDICT.inputs] == [
+@pytest.mark.parametrize(
+    ("definition", "config_fields"),
+    [
+        (PREDICT, {"features", "prediction_column"}),
+        (PREDICT_PROBA, {"features", "probability_prefix"}),
+    ],
+)
+def test_inference_definition(definition: BlockDefinition, config_fields: set[str]) -> None:
+    assert [(port.name, port.data_type) for port in definition.inputs] == [
         ("data", DATASET),
         ("model", MODEL),
     ]
-    assert [(port.name, port.data_type) for port in PREDICT.outputs] == [("data", DATASET)]
-    assert set(PREDICT.config_schema["properties"]) == {"features", "prediction_column"}
+    assert [(port.name, port.data_type) for port in definition.outputs] == [("data", DATASET)]
+    assert set(definition.config_schema["properties"]) == config_fields
 
 
 def test_predict_uses_fitted_feature_order_and_preserves_input() -> None:
@@ -60,4 +69,43 @@ def test_predict_reports_incompatible_inputs() -> None:
         run_predict(
             config={"prediction_column": "estimate"},
             inputs={"data": Dataset(frame), "model": Model(StandardScaler().fit(frame[["x"]]))},
+        )
+
+
+def test_predict_proba_appends_columns_in_class_order() -> None:
+    training = pd.DataFrame({"x": [1, 2, 3, 4, 5, 6]})
+    estimator = LogisticRegression().fit(training, ["z", "z", "a", "a", "m", "m"])
+    frame = pd.DataFrame({"id": ["a", "b"], "x": [4, 1]}, index=[7, 2])
+    original = frame.copy()
+    columns = ["p_a", "p_m", "p_z"]
+
+    result = run_predict_proba(
+        config={"probability_prefix": "p_"},
+        inputs={"data": Dataset(frame), "model": Model(estimator)},
+    )
+
+    output = as_dataset(result["data"]).frame
+    assert list(output.columns) == ["id", "x", *columns]
+    np.testing.assert_allclose(output[columns], estimator.predict_proba(frame[["x"]]))
+    pd.testing.assert_frame_equal(output.drop(columns=columns), original)
+    pd.testing.assert_frame_equal(frame, original)
+
+
+def test_predict_proba_reports_incompatible_inputs() -> None:
+    frame = pd.DataFrame({"x": [1, 2], "probability_a": [0.5, 0.5]})
+    with pytest.raises(ValueError, match="probability columns already exist: probability_a"):
+        run_predict_proba(
+            config={},
+            inputs={
+                "data": Dataset(frame),
+                "model": Model(LogisticRegression().fit(frame[["x"]], ["a", "b"])),
+            },
+        )
+    with pytest.raises(TypeError, match="LinearRegression does not support predict_proba"):
+        run_predict_proba(
+            config={},
+            inputs={
+                "data": Dataset(frame),
+                "model": Model(LinearRegression().fit(frame[["x"]], [2, 4])),
+            },
         )
