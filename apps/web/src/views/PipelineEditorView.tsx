@@ -1,7 +1,12 @@
 import './editor.css'
 import { Blocks, ChevronRight, ListChecks, Play, Plus, Undo2, Workflow, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { DragEvent } from 'react'
+import type {
+  CSSProperties,
+  DragEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+} from 'react'
 import {
   addEdge,
   Background,
@@ -69,6 +74,8 @@ type PipelineEditorViewProps = {
 
 export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEditorViewProps) {
   const [panel, setPanel] = useState<'palette' | 'inspector' | null>(null)
+  const [panelWidth, setPanelWidth] = useState(320)
+  const panelResize = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
   const [search, setSearch] = useState('')
   const paletteTrigger = useRef<HTMLButtonElement>(null)
   const [projectName, setProjectName] = useState('')
@@ -204,6 +211,14 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   }, [activeRun])
 
   useEffect(() => {
+    if (!flowInstance || nodes.length === 0) return
+    const timer = window.setTimeout(() => {
+      void flowInstance.fitView({ duration: 180, padding: '8%' })
+    }, 180)
+    return () => window.clearTimeout(timer)
+  }, [flowInstance, nodes.length, panel, panelWidth])
+
+  useEffect(() => {
     if (loading || definitions.length === 0) return
     const timer = window.setTimeout(() => {
       setValidating(true)
@@ -249,6 +264,33 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
     setNodes((current) => current.map((node) => ({ ...node, position: previousPositions.get(node.id) ?? node.position })))
     setPreviousPositions(null)
     void flowInstance?.fitView({ duration: 180 })
+  }
+
+  function beginPanelResize(event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    panelResize.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: panelWidth }
+  }
+
+  function updatePanelResize(event: ReactPointerEvent<HTMLDivElement>) {
+    const start = panelResize.current
+    if (!start || start.pointerId !== event.pointerId) return
+    const maxWidth = Math.min(480, Math.max(240, window.innerWidth * 0.42))
+    setPanelWidth(Math.max(240, Math.min(maxWidth, start.startWidth + start.startX - event.clientX)))
+  }
+
+  function finishPanelResize(event: ReactPointerEvent<HTMLDivElement>) {
+    if (panelResize.current?.pointerId !== event.pointerId) return
+    panelResize.current = null
+    event.currentTarget.releasePointerCapture(event.pointerId)
+  }
+
+  function handlePanelResizeKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    const delta = event.key === 'ArrowLeft' ? 16 : -16
+    const maxWidth = Math.min(480, Math.max(240, window.innerWidth * 0.42))
+    setPanelWidth((current) => Math.max(240, Math.min(maxWidth, current + delta)))
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
@@ -369,7 +411,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
           <Button ref={paletteTrigger} size="sm" variant="outline" aria-expanded={panel === 'palette'} onClick={() => setPanel(panel === 'palette' ? null : 'palette')}><Plus data-icon="inline-start" />Add block</Button>
           <Button size="icon-sm" variant="outline" aria-label="Show validation" title="Validation" aria-expanded={panel === 'inspector' && !selectedNode} onClick={() => { setSelectedNodeId(null); setPanel('inspector') }}><ListChecks /></Button>
         </div>
-        {panel === 'palette' && <Card className="board-panel" onKeyDown={(event) => {
+        {panel === 'palette' && <Card className="board-panel" style={{ '--board-panel-width': `${panelWidth}px` } as CSSProperties} onKeyDown={(event) => {
           const input = event.currentTarget.querySelector<HTMLInputElement>('input[type="search"]')
           if (event.key === 'Escape') {
             event.preventDefault()
@@ -448,7 +490,22 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
         </div>
 
         {nodes.length === 0 && !panel && <Button className="board-start" variant="outline" onClick={() => setPanel('palette')}><Blocks data-icon="inline-start" />Add first block</Button>}
-        {panel === 'inspector' && <Card className="board-panel">
+        {panel && <div
+          role="separator"
+          aria-label="Resize editor panel"
+          aria-orientation="vertical"
+          aria-valuemin={240}
+          aria-valuemax={480}
+          aria-valuenow={panelWidth}
+          tabIndex={0}
+          className="board-panel-resizer"
+          onPointerDown={beginPanelResize}
+          onPointerMove={updatePanelResize}
+          onPointerUp={finishPanelResize}
+          onPointerCancel={finishPanelResize}
+          onKeyDown={handlePanelResizeKeyDown}
+        />}
+        {panel === 'inspector' && <Card className="board-panel" style={{ '--board-panel-width': `${panelWidth}px` } as CSSProperties}>
           <CardHeader>
             <div className="panel-heading"><CardTitle><h2>{selectedNode ? 'Block settings' : 'Validation'}</h2></CardTitle><Button size="icon-sm" variant="ghost" aria-label="Close panel" onClick={() => setPanel(null)}><X /></Button></div>
             <CardDescription>{selectedNode ? selectedNode.data.definition.name : validating ? 'Checking pipeline…' : validation?.valid ? 'Pipeline is ready to save.' : 'Review issues before saving.'}</CardDescription>
