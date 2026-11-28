@@ -154,15 +154,30 @@ EVAL_BLOCKS: tuple[BlockDefinition, ...] = (
 # ---------------------------------------------------------------------------
 
 
-def _split_xy(frame: pd.DataFrame, target: str) -> tuple[pd.DataFrame, pd.Series]:
-    """Return (X, y) after validating the dataset and target column."""
+def _split_xy(
+    frame: pd.DataFrame, target: str, features: list[str] | None = None
+) -> tuple[pd.DataFrame, pd.Series]:
+    """Return (X, y) after validating the dataset, target, and feature columns."""
     if frame.empty:
         raise ValueError("cannot evaluate on an empty dataset")
     if target not in frame.columns:
         raise ValueError(
             f"target column {target!r} not found; available columns: {list(frame.columns)}"
         )
-    return frame.drop(columns=[target]), cast(pd.Series, frame[target])
+    if features:
+        if len(set(features)) != len(features):
+            raise ValueError("features contain duplicate column names")
+        if target in features:
+            raise ValueError(f"target column {target!r} cannot also be a feature")
+        missing = [col for col in features if col not in frame.columns]
+        if missing:
+            raise ValueError(f"missing feature columns: {', '.join(missing)}")
+        x = cast(pd.DataFrame, frame[features])
+    else:
+        x = frame.drop(columns=[target])
+    if x.empty or len(x.columns) == 0:
+        raise ValueError("at least one feature column is required")
+    return x, cast(pd.Series, frame[target])
 
 
 def _check_model(value: Any) -> Model:
@@ -196,7 +211,7 @@ def run_classification_metrics(
     model = _check_model(inputs["model"])
     dataset = as_dataset(inputs["data"])
 
-    X, y_true = _split_xy(dataset.frame, cfg.target)
+    X, y_true = _split_xy(dataset.frame, cfg.target, cfg.features)
     estimator = model.estimator
 
     log(f"predicting {len(X)} samples with {type(estimator).__name__}")
@@ -249,7 +264,7 @@ def run_regression_metrics(
     model = _check_model(inputs["model"])
     dataset = as_dataset(inputs["data"])
 
-    X, y_true = _split_xy(dataset.frame, cfg.target)
+    X, y_true = _split_xy(dataset.frame, cfg.target, cfg.features)
     estimator = model.estimator
 
     log(f"predicting {len(X)} samples with {type(estimator).__name__}")
@@ -286,7 +301,7 @@ def run_cross_validate(
     model = _check_model(inputs["model"])
     dataset = as_dataset(inputs["data"])
 
-    X, y = _split_xy(dataset.frame, cfg.target)
+    X, y = _split_xy(dataset.frame, cfg.target, cfg.features)
     estimator = model.estimator
 
     log(
