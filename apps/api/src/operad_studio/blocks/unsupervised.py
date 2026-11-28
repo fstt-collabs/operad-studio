@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import pickle
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, Literal
 
 import pandas as pd
 from pydantic import BaseModel, Field
+from sklearn.cluster import KMeans
 
 from operad_studio.artifacts.models import ArtifactRef
 from operad_studio.blocks.context import BlockContext
@@ -29,6 +30,31 @@ class _UnsupervisedTrainConfig(BaseModel):
         default_factory=list,
         description="Feature columns to fit on; empty uses all numeric columns.",
     )
+
+
+class KMeansConfig(_UnsupervisedTrainConfig):
+    n_clusters: int = Field(default=8, ge=1, description="Number of clusters to form.")
+    init: Literal["k-means++", "random"] = Field(
+        default="k-means++", description="Method for initialization."
+    )
+    n_init: int | Literal["auto"] = Field(
+        default="auto", description="Number of times k-means runs with different centroid seeds."
+    )
+    max_iter: int = Field(
+        default=300, ge=1, description="Maximum number of iterations for a single run."
+    )
+    random_state: int | None = Field(default=None, description="Random seed for reproducibility.")
+
+
+KMEANS = BlockDefinition.from_config_model(
+    id="model.kmeans",
+    name="K-Means",
+    version="0.1.0",
+    description="Fit a K-Means clustering model and emit it as a model artifact.",
+    config_model=KMeansConfig,
+    inputs=_MODEL_INPUTS,
+    outputs=_MODEL_OUTPUTS,
+)
 
 
 def _resolve_features(frame: pd.DataFrame, *, features: list[str]) -> pd.DataFrame:
@@ -76,5 +102,25 @@ def _fit_unsupervised(
     return {"model": Model(estimator, artifact=ref), "model_file": ref}
 
 
-UNSUPERVISED_BLOCKS: tuple[BlockDefinition, ...] = ()
-UNSUPERVISED_RUNNERS: dict[str, BlockRunnerLike] = {}
+def run_kmeans(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any], context: BlockContext, log: LogSink
+) -> Mapping[str, Any]:
+    """Fit a KMeans clustering model and emit it as a model artifact."""
+    return _fit_unsupervised(
+        config=config,
+        inputs=inputs,
+        context=context,
+        log=log,
+        config_type=KMeansConfig,
+        build_estimator=lambda s: KMeans(
+            n_clusters=s.n_clusters,
+            init=s.init,
+            n_init=s.n_init,
+            max_iter=s.max_iter,
+            random_state=s.random_state,
+        ),
+    )
+
+
+UNSUPERVISED_BLOCKS: tuple[BlockDefinition, ...] = (KMEANS,)
+UNSUPERVISED_RUNNERS: dict[str, BlockRunnerLike] = {"model.kmeans": run_kmeans}
