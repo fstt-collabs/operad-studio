@@ -114,6 +114,10 @@ export const api = {
     getContentUrl: (fileId: string) => `/api/data-files/${encodeURIComponent(fileId)}/content`,
   },
 
+  artifacts: {
+    getContentUrl: (artifactId: string) => `/api/artifacts/${encodeURIComponent(artifactId)}/content`,
+  },
+
   runs: {
     start: (data: StartRunRequest) =>
       request<StartedRun>('/runs', {
