@@ -7,6 +7,8 @@ import pandas as pd
 import pytest
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from sklearn.ensemble import VotingClassifier
+from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
 
 from operad_studio.artifacts.models import ArtifactRef
@@ -149,4 +151,35 @@ def test_class_curves_reject_undefined_label_sets(
     with pytest.raises(ValueError, match=message):
         diagnostics.run_roc_curve(
             config={"target": "actual"}, inputs=inputs, context=context, log=lambda _: None
+        )
+
+
+def test_roc_supports_svm_decision_scores(context: BlockContext, plotted_axes: list[Axes]) -> None:
+    x = pd.DataFrame({"signal": [-2, -1, 1, 2]})
+    actual = ["negative", "negative", "positive", "positive"]
+    estimator = SVC(kernel="linear").fit(x, actual)
+
+    diagnostics.run_roc_curve(
+        config={"target": "actual"},
+        inputs={"model": Model(estimator), "data": Dataset(x.assign(actual=actual))},
+        context=context,
+        log=lambda _: None,
+    )
+
+    assert plotted_axes[0].lines[0].get_label() == "positive (AUC = 1.000)"
+
+
+def test_class_curves_reject_models_without_scores(
+    binary_inputs: dict[str, Model | Dataset], context: BlockContext
+) -> None:
+    x = pd.DataFrame({"signal": [0, 1, 2, 3]})
+    classifier = VotingClassifier(estimators=[("tree", DecisionTreeClassifier())])
+    classifier.fit(x, ["negative", "negative", "positive", "positive"])
+
+    with pytest.raises(ValueError, match="require predict_proba or decision_function"):
+        diagnostics.run_precision_recall_curve(
+            config={"target": "actual"},
+            inputs={**binary_inputs, "model": Model(classifier)},
+            context=context,
+            log=lambda _: None,
         )
