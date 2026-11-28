@@ -17,6 +17,7 @@ from operad_studio.api.main import app
 from operad_studio.artifacts.models import ArtifactRef
 from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.blocks.context import BlockContext
+from operad_studio.blocks.deep_learning import run_load_checkpoint
 from operad_studio.blocks.deep_learning_data import (
     run_fit_vocabulary,
     run_image_dataset,
@@ -166,7 +167,7 @@ def test_image_dataset_rejects_foreign_files_and_invalid_images(client: TestClie
         )
 
 
-def test_text_dataset_reuses_fitted_vocabulary_in_a_later_run(client: TestClient) -> None:
+def test_text_pipeline_trains_a_transformer_with_a_saved_vocabulary(client: TestClient) -> None:
     project_id = _create_project(client, "text preparation")
     training = _upload(client, project_id, "train.csv", b"body\nFox fox hedgehog\nzebra bear\n")
     outputs = _run_pipeline(
@@ -195,7 +196,7 @@ def test_text_dataset_reuses_fitted_vocabulary_in_a_later_run(client: TestClient
         "lowercase": True,
     }
 
-    frame = pd.DataFrame({"text": ["FOX new", "hedgehog, bear fox", ""], "label": [4, 9, 3]})
+    frame = pd.DataFrame({"text": ["FOX new", "bear, bear fox", ""], "label": [4, 9, 3]})
     config = {"label_column": "label"}
     value = run_text_dataset(
         config=config,
@@ -203,32 +204,50 @@ def test_text_dataset_reuses_fitted_vocabulary_in_a_later_run(client: TestClient
         context=BlockContext(run_id="text-test", project_id=project_id, artifacts=store),
     )["data"]
     assert value.labels == (4, 9, 3)
-    torch.testing.assert_close(value.features, torch.tensor([[2, 1, 0], [4, 1, 3], [0, 0, 0]]))
+    assert value.vocabulary_size == 5
+    torch.testing.assert_close(value.features, torch.tensor([[2, 1, 0], [3, 1, 3], [0, 0, 0]]))
     assert value.attention_mask is not None
     torch.testing.assert_close(
         value.attention_mask,
         torch.tensor([[True, True, False], [True, True, True], [False, False, False]]),
     )
 
-    records = json.dumps(frame.to_dict(orient="records")).encode()
-    held_out = _upload(client, project_id, "held-out.json", records)
+    records = frame.to_csv(index=False).encode()
+    held_out = _upload(client, project_id, "held-out.csv", records)
     outputs = _run_pipeline(
         client,
         project_id,
         {
-            "name": "Encode held-out text",
+            "name": "Train a Transformer with a saved vocabulary",
             "blocks": [
-                {"id": "load", "block": "data.load_json", "config": {"file_id": held_out}},
+                {
+                    "id": "load",
+                    "block": "data.load_csv",
+                    "config": {"file_id": held_out, "text_columns": ["text"]},
+                },
                 {
                     "id": "vocabulary",
                     "block": "artifact.load",
                     "config": {"artifact_id": ref.id, "expected_kind": "text.vocabulary"},
                 },
                 {"id": "encode", "block": "deep_learning.text_dataset", "config": config},
+                {
+                    "id": "train",
+                    "block": "deep_learning.transformer_train",
+                    "config": {
+                        "task": "classification",
+                        "epochs": 1,
+                        "d_model": 8,
+                        "nhead": 2,
+                        "num_layers": 1,
+                        "dim_feedforward": 8,
+                    },
+                },
             ],
             "links": [
                 _link("load", "encode"),
                 _link("vocabulary", "encode", source_port="artifact", target_port="vocabulary"),
+                _link("encode", "train"),
             ],
         },
     )
@@ -238,7 +257,28 @@ def test_text_dataset_reuses_fitted_vocabulary_in_a_later_run(client: TestClient
         "features": {"shape": [3, 3], "dtype": "torch.int64"},
         "attention_mask": {"shape": [3, 3], "dtype": "torch.bool"},
         "labeled": True,
+        "vocabulary_size": 5,
     }
+    model_ref = ArtifactRef.model_validate(outputs["train"]["model_file"])
+    checkpoint = torch.load(io.BytesIO(store.read(model_ref)), weights_only=True)
+    assert checkpoint["classes"] == [3, 4, 9]
+    assert checkpoint["vocabulary_size"] == 5
+    assert checkpoint["state_dict"]["embedding.weight"].shape == (5, 8)
+
+    restored = run_load_checkpoint(
+        config={},
+        inputs={"checkpoint": model_ref},
+        context=BlockContext(run_id="text-test", project_id=project_id, artifacts=store),
+        log=lambda _: None,
+    )["model"].estimator
+    with torch.no_grad():
+        logits = restored(value.features, attention_mask=value.attention_mask)
+        changed_padding = value.features.masked_fill(~value.attention_mask, 4)
+        torch.testing.assert_close(
+            restored(changed_padding, attention_mask=value.attention_mask), logits
+        )
+    assert logits.shape == (3, 3)
+    assert torch.isfinite(logits).all()
 
 
 def test_text_blocks_reject_invalid_text_and_vocabulary(tmp_path: Path) -> None:
