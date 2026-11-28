@@ -76,3 +76,24 @@ def get_pipeline(pipeline_id: str, store: PipelineStoreDep) -> PipelineDetail:
     if pipeline is None:
         raise HTTPException(status_code=404, detail=f"unknown pipeline {pipeline_id!r}")
     return pipeline
+
+
+@router.put("/pipelines/{pipeline_id}")
+def update_pipeline(
+    pipeline_id: str, body: CreatePipelineRequest, store: PipelineStoreDep
+) -> PipelineDetail:
+    """Replace a pipeline's stored name and definition."""
+    try:
+        pipeline = store.update(pipeline_id, body.name, body.definition)
+    except DuplicatePipelineNameError as error:
+        raise HTTPException(status_code=409, detail="pipeline name is already in use") from error
+    if pipeline is None:
+        raise HTTPException(status_code=404, detail=f"unknown pipeline {pipeline_id!r}")
+    return pipeline
+
+
+@router.delete("/pipelines/{pipeline_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_pipeline(pipeline_id: str, store: PipelineStoreDep) -> None:
+    """Delete one saved pipeline."""
+    if not store.delete(pipeline_id):
+        raise HTTPException(status_code=404, detail=f"unknown pipeline {pipeline_id!r}")
