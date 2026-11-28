@@ -663,7 +663,9 @@ function PipelineBlockNode({ id, data, selected }: NodeProps<PipelineCanvasNode>
         </div>
       </div>
       <div className="flex justify-between gap-4 px-3 py-2 text-xs text-muted-foreground">
-        <div>{definition.inputs.map((port) => <p key={port.name}>{port.name}: {port.data_type.kind}</p>)}</div>
+        <div>{definition.inputs.map((port) => (
+          <p key={port.name}>{port.name}: {[port.data_type, ...(port.alternative_types ?? [])].map((type) => type.kind).join(' or ')}</p>
+        ))}</div>
         <div className="text-right">{definition.outputs.map((port) => <p key={port.name}>{port.name}: {port.data_type.kind}</p>)}</div>
       </div>
     </div>
@@ -877,7 +879,9 @@ function isConnectionCompatible(
   const targetName = connection.targetHandle.replace(/^in:/, '')
   const sourcePort = definitions.get(sourceNode.data.definition.id)?.outputs.find((port) => port.name === sourceName)
   const targetPort = definitions.get(targetNode.data.definition.id)?.inputs.find((port) => port.name === targetName)
-  return sourcePort !== undefined && targetPort !== undefined && areTypesCompatible(sourcePort.data_type, targetPort.data_type)
+  if (sourcePort === undefined || targetPort === undefined) return false
+  return [targetPort.data_type, ...(targetPort.alternative_types ?? [])]
+    .some((type) => areTypesCompatible(sourcePort.data_type, type))
 }
 
 function areTypesCompatible(source: BlockDefinition['inputs'][number]['data_type'], target: BlockDefinition['inputs'][number]['data_type']): boolean {

@@ -11,7 +11,7 @@ A `BlockDefinition` is immutable metadata:
 - `inputs`, `outputs` — ordered `Port` tuples; names are unique within each side.
 - `config_schema` — JSON Schema for the block's configuration. Build it from a Pydantic model with `BlockDefinition.from_config_model(...)` so validation and documentation come from one place.
 
-A `Port` has a `name` (lowercase identifier), a `data_type`, and a `required` flag (default `true`). `required` is meant for inputs; pipeline validation will reject a definition that leaves a required input unconnected.
+A `Port` has a `name` (lowercase identifier), a `data_type`, and a `required` flag (default `true`). Input ports can declare `alternative_types` when a runner accepts multiple types on the same port. Pipeline validation rejects definitions that leave a required input unconnected.
 
 ## Data types
 
@@ -64,7 +64,7 @@ A `tensor_dataset` port carries a `TensorDataset` with a batch of PyTorch featur
 | `export.dataset` | Writes a dataset as CSV, JSON, or XLSX to app outputs or to the project. |
 | `deep_learning.mlp_train` | Fits a feed-forward MLP on tabular data and emits a `Model` plus a PyTorch checkpoint artifact. |
 | `deep_learning.mlp_predict` | Runs inference with a trained neural network and appends predictions as a new column on the `Dataset`. |
-| `deep_learning.cnn_train` | Fits a 1D CNN on tabular or sequence data and emits a `Model` plus a PyTorch checkpoint artifact. |
+| `deep_learning.cnn_train` | Fits a 1D CNN on tabular data or a 2D CNN on labeled images and emits a `Model` plus a PyTorch checkpoint artifact. |
 | `deep_learning.image_dataset` | Reads project images listed in a table and produces a resized RGB tensor dataset. |
 | `deep_learning.fit_vocabulary` | Fits a reusable text vocabulary artifact from a training column. |
 | `deep_learning.text_dataset` | Encodes a text column into padded token IDs and an attention mask. |
@@ -79,11 +79,11 @@ A `tensor_dataset` port carries a `TensorDataset` with a batch of PyTorch featur
 
 The mocks keep exercising the contracts with trivial values. The real blocks use [block context](execution.md#runner-context) to read stored files and persist artifacts, and they compose into one end-to-end pipeline: `data.load_csv` → `features.scale` → `model.train` → `export.file`. `builtin_runner_registry()` carries the matching runners; a runner that declares `log` or `context` receives those services automatically.
 
-The deep learning blocks in `operad_studio.blocks.deep_learning` provide PyTorch-backed MLP, 1D CNN, and Transformer models, alongside a checkpoint restoration block and unified inference. Training blocks take numeric features from a tabular `Dataset` and support regression and classification. Checkpoint artifacts carry the state dict and feature and label metadata. Inspect them with `torch.load(..., weights_only=False)` or restore them with `deep_learning.load_checkpoint`.
+The deep learning blocks in `operad_studio.blocks.deep_learning` provide PyTorch-backed MLP, CNN, and Transformer models for regression and classification. The trainers accept tabular data with numeric features. The CNN also accepts labeled image tensors. Checkpoint artifacts carry the state dict and feature and label metadata. Restore a model with `deep_learning.load_checkpoint`. Use `deep_learning.mlp_predict` with models trained on tabular data.
 
 The preparation blocks in `operad_studio.blocks.deep_learning_data` produce `TensorDataset` values for image and text pipelines.
 
-To prepare images, upload the image files and a CSV or JSON manifest with one row per image and a `file_id` column holding each stored project file's ID. The project data-files API returns these IDs. Connect the manifest loader to `deep_learning.image_dataset`. Set `width`, `height`, and optionally `label_column`. The block accepts single-frame images supported by Pillow and returns RGB `float32` features in `[N, 3, H, W]` order, scaled to `[0, 1]`. Images and labels follow manifest order.
+To prepare images, upload the image files and a CSV or JSON manifest with one row per image and a `file_id` column holding each stored project file's ID. The project data-files API returns these IDs. Connect the manifest loader to `deep_learning.image_dataset`. Set `width`, `height`, and optionally `label_column`. The block accepts single-frame images supported by Pillow and returns RGB `float32` features in `[N, 3, H, W]` order, scaled to `[0, 1]`. Images and labels follow manifest order. Set `label_column` and connect the output to `deep_learning.cnn_train` to train a 2D CNN on the images.
 
 To prepare text, load a table with one string per row and connect the training data to `deep_learning.fit_vocabulary`. The tokenizer splits words and punctuation and case-folds by default. The vocabulary orders tokens by frequency, with alphabetical ordering for ties. Connect the resulting `text.vocabulary` artifact and a data table to `deep_learning.text_dataset`. Use `artifact.load` to reuse the training vocabulary in later runs. The block truncates or pads to the stored `max_length` and emits `int64` features and a boolean attention mask, both shaped `[N, max_length]`. Padding is ID `0` and is masked out. Unknown tokens are ID `1` and remain visible to attention. Set `label_column` to carry labels in row order.
 

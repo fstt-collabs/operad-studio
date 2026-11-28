@@ -101,6 +101,7 @@ export type PortDefinition = {
   name: string
   data_type: DataType
   required: boolean
+  alternative_types?: DataType[]
 }
 
 export type BlockDefinition = {

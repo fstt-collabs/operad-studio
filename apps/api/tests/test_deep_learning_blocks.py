@@ -14,6 +14,7 @@ from operad_studio.blocks import (
     ARTIFACT,
     DATASET,
     MODEL,
+    TENSOR_DATASET,
     Port,
     builtin_runner_registry,
 )
@@ -65,7 +66,9 @@ def _synthetic_classification_data(n: int = 40) -> Dataset:
 
 def test_cnn_block_definition() -> None:
     assert CNN_TRAIN.id == "deep_learning.cnn_train"
-    assert CNN_TRAIN.inputs == (Port(name="data", data_type=DATASET),)
+    assert CNN_TRAIN.inputs == (
+        Port(name="data", data_type=DATASET, alternative_types=(TENSOR_DATASET,)),
+    )
     assert CNN_TRAIN.outputs == (
         Port(name="model", data_type=MODEL),
         Port(name="model_file", data_type=ARTIFACT),
