@@ -58,6 +58,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiError(response.status, message, detail)
   }
 
+  if (response.status === 204) return undefined as T
   return (await response.json()) as T
 }
 
@@ -71,6 +72,8 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(data),
       }),
+    delete: (projectId: string) =>
+      request<void>(`/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' }),
     getContext: (projectId: string) =>
       request<ProjectContext>(`/projects/${encodeURIComponent(projectId)}/context`),
   },
@@ -95,6 +98,8 @@ export const api = {
         method: 'PUT',
         body: JSON.stringify(data),
       }),
+    delete: (pipelineId: string) =>
+      request<void>(`/pipelines/${encodeURIComponent(pipelineId)}`, { method: 'DELETE' }),
   },
 
   blocks: {
@@ -108,6 +113,8 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(data),
       }),
+    delete: (fileId: string) =>
+      request<void>(`/data-files/${encodeURIComponent(fileId)}`, { method: 'DELETE' }),
     list: (projectId: string) =>
       request<DataFileInfo[]>(`/projects/${encodeURIComponent(projectId)}/data-files`),
     get: (fileId: string) => request<DataFileInfo>(`/data-files/${encodeURIComponent(fileId)}`),

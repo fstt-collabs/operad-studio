@@ -13,6 +13,8 @@ export function ProjectsView() {
   const [projectName, setProjectName] = useState('')
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
+  const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -53,6 +55,20 @@ export function ProjectsView() {
       setCreateError(err instanceof Error ? err.message : 'Failed to create project')
     } finally {
       setCreating(false)
+    }
+  }
+
+  async function handleDeleteProject(projectId: string, projectName: string) {
+    if (!window.confirm(`Delete project “${projectName}” and its files and artifacts? This cannot be undone.`)) return
+    setDeletingProjectId(projectId)
+    setDeleteError(null)
+    try {
+      await api.projects.delete(projectId)
+      setProjects((current) => current.filter((project) => project.id !== projectId))
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Could not delete project')
+    } finally {
+      setDeletingProjectId(null)
     }
   }
 
@@ -114,6 +130,13 @@ export function ProjectsView() {
         </Alert>
       )}
 
+      {deleteError && (
+        <Alert variant="destructive">
+          <AlertTitle><h2>Could not delete project</h2></AlertTitle>
+          <AlertDescription className="wrap-anywhere">{deleteError}</AlertDescription>
+        </Alert>
+      )}
+
       {!loading && !error && projects.length === 0 && (
         <Card className="py-12 text-center">
           <CardHeader className="justify-items-center gap-3">
@@ -129,14 +152,28 @@ export function ProjectsView() {
       {!loading && !error && projects.length > 0 && (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
           {projects.map((p) => (
-            <a key={p.id} href={`#/projects/${p.id}`} className="group rounded-xl">
-              <Card className="h-full transition-colors group-hover:border-ring">
-                <CardHeader className="wrap-anywhere">
-                  <CardTitle><h2>{p.name}</h2></CardTitle>
+            <Card key={p.id} className="h-full">
+              <CardHeader className="grid-cols-[1fr_auto] wrap-anywhere">
+                <div>
+                  <CardTitle>
+                    <a className="text-primary underline-offset-4 hover:underline" href={`#/projects/${encodeURIComponent(p.id)}`}>
+                      <h2>{p.name}</h2>
+                    </a>
+                  </CardTitle>
                   <CardDescription>Created {new Date(p.created_at).toLocaleDateString()}</CardDescription>
-                </CardHeader>
-              </Card>
-            </a>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="text-destructive"
+                  onClick={() => void handleDeleteProject(p.id, p.name)}
+                  disabled={deletingProjectId === p.id}
+                >
+                  {deletingProjectId === p.id ? 'Deleting…' : 'Delete'}
+                </Button>
+              </CardHeader>
+            </Card>
           ))}
         </div>
       )}

@@ -23,6 +23,7 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
   const [artifactPreview, setArtifactPreview] = useState<{ id: string; dataUrl: string; kind: string; block: string } | null>(null)
   const [artifactPreviewLoading, setArtifactPreviewLoading] = useState<string | null>(null)
   const [artifactPreviewError, setArtifactPreviewError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
 
   useEffect(() => {
@@ -115,6 +116,35 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
     }
   }
 
+  async function deletePipeline(pipelineId: string, pipelineName: string) {
+    if (!window.confirm(`Delete pipeline “${pipelineName}”? This cannot be undone.`)) return
+    setActionError(null)
+    try {
+      await api.pipelines.delete(pipelineId)
+      setContext((current) => current ? {
+        ...current,
+        pipelines: current.pipelines.filter((pipeline) => pipeline.id !== pipelineId),
+      } : current)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not delete pipeline')
+    }
+  }
+
+  async function deleteDataFile(fileId: string, fileName: string) {
+    if (!window.confirm(`Delete “${fileName}” and its stored bytes? This cannot be undone.`)) return
+    setActionError(null)
+    try {
+      await api.dataFiles.delete(fileId)
+      setContext((current) => current ? {
+        ...current,
+        data_files: current.data_files.filter((file) => file.id !== fileId),
+      } : current)
+      if (preview?.fileId === fileId) setPreview(null)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not delete data file')
+    }
+  }
+
   if (loading) {
     return (
       <Card role="status">
@@ -158,6 +188,7 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
           Refresh workspace
         </Button>
       </div>
+      {actionError && <Alert variant="destructive"><AlertDescription>{actionError}</AlertDescription></Alert>}
 
       <div className="grid gap-4 xl:grid-cols-2">
         <Card>
@@ -181,6 +212,9 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
                       {pipeline.name}
                     </a>
                     <span className="text-xs text-muted-foreground">Updated {new Date(pipeline.updated_at).toLocaleDateString()}</span>
+                    <Button type="button" variant="ghost" size="sm" className="text-destructive" onClick={() => void deletePipeline(pipeline.id, pipeline.name)}>
+                      Delete
+                    </Button>
                   </li>
                 ))}
               </ul>
@@ -218,6 +252,9 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
                         <a className={buttonVariants({ variant: 'link', size: 'sm' })} href={api.dataFiles.getContentUrl(file.id)} download={file.name}>
                           Download
                         </a>
+                        <Button type="button" variant="ghost" size="sm" className="text-destructive" onClick={() => void deleteDataFile(file.id, file.name)}>
+                          Delete
+                        </Button>
                       </div>
                     </div>
                     {preview?.fileId === file.id && (
