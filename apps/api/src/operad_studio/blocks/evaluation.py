@@ -60,6 +60,10 @@ class ClassificationMetricsConfig(BaseModel):
 
 class RegressionMetricsConfig(BaseModel):
     target: str = Field(min_length=1, description="Column with the true continuous target.")
+    features: list[str] = Field(
+        default_factory=list,
+        description="Feature columns to pass to the estimator; empty uses all columns except target.",
+    )
     mape: bool = Field(
         default=False,
         description=(
