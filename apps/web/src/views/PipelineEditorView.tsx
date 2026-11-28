@@ -392,7 +392,8 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
     )
   }
 
-  const matches = definitions.filter(block => (block.name + ' ' + block.id).toLowerCase().includes(search.trim().toLowerCase()))
+  const matches = definitions.filter(block => (block.name + ' ' + block.id + ' ' + block.description).toLowerCase().includes(search.trim().toLowerCase()))
+  const groupedMatches = groupBlocks(matches)
   const configSchema = selectedNode ? getConfigSchema(selectedNode.data.definition) : null
   const logStatus = runDetail?.status ?? activeRun?.status
   const runInProgress = logStatus === 'pending' || logStatus === 'running'
@@ -451,28 +452,36 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
           </CardHeader>
           <CardContent>
             {matches.length === 0 && <p className="text-sm text-muted-foreground">No matching blocks.</p>}
-            <ul className="flex flex-col gap-2">
-              {matches.map((definition) => (
-                <li key={definition.id}>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    draggable
-                    className="h-auto w-full justify-start whitespace-normal py-2 text-left"
-                    onClick={() => addBlock(definition)}
-                    onDragStart={(event) => {
-                      event.dataTransfer.setData('application/operad-block', definition.id)
-                      event.dataTransfer.effectAllowed = 'move'
-                    }}
-                  >
-                    <span>
-                      <span className="block">{definition.name}</span>
-                      <span className="block text-xs font-normal text-muted-foreground">{definition.id}</span>
-                    </span>
-                  </Button>
-                </li>
+            <div className="flex flex-col gap-4">
+              {groupedMatches.map((group) => (
+                <section key={group.label} aria-label={group.label}>
+                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.label}</h3>
+                  <ul className="flex flex-col gap-2">
+                    {group.blocks.map((definition) => (
+                      <li key={definition.id}>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          draggable
+                          className="h-auto w-full justify-start whitespace-normal py-2 text-left"
+                          onClick={() => addBlock(definition)}
+                          onDragStart={(event) => {
+                            event.dataTransfer.setData('application/operad-block', definition.id)
+                            event.dataTransfer.effectAllowed = 'move'
+                          }}
+                        >
+                          <span className="min-w-0">
+                            <span className="block">{definition.name}</span>
+                            <span className="block text-xs font-normal text-muted-foreground">{definition.id}</span>
+                            {definition.description && <span className="mt-1 block text-xs font-normal leading-snug text-muted-foreground">{definition.description}</span>}
+                          </span>
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               ))}
-            </ul>
+            </div>
           </CardContent>
         </Card>}
 
@@ -783,6 +792,22 @@ function makeDraft(name: string, nodes: PipelineCanvasNode[], edges: Edge[]): Pi
 
 function serializeDraft(draft: PipelineDefinition): string {
   return JSON.stringify(draft)
+}
+
+function groupBlocks(blocks: BlockDefinition[]): Array<{ label: string; blocks: BlockDefinition[] }> {
+  const groups = new Map<string, BlockDefinition[]>()
+  for (const block of blocks) {
+    const prefix = block.id.split('.')[0]
+    const label = prefix === 'data' || prefix === 'source' ? 'Data input'
+      : prefix === 'features' || prefix === 'transform' ? 'Transform'
+        : prefix === 'model' ? 'Models'
+          : prefix === 'export' || prefix === 'sink' ? 'Outputs'
+            : 'Other'
+    const group = groups.get(label) ?? []
+    group.push(block)
+    groups.set(label, group)
+  }
+  return Array.from(groups, ([label, groupBlocks]) => ({ label, blocks: groupBlocks }))
 }
 
 function isConnectionCompatible(
