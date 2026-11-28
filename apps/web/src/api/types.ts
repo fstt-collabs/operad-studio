@@ -13,6 +13,14 @@ export type ProjectInfo = {
   created_at: string
 }
 
+export type ProjectSummary = ProjectInfo & {
+  pipeline_count: number
+  data_file_count: number
+  run_count: number
+  modified_at: string
+  last_activity_at: string
+}
+
 export type CreateProjectRequest = {
   name: string
 }

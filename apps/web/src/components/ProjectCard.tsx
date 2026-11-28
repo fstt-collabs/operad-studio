@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { LoaderCircle, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { Activity, FileText, LoaderCircle, MoreHorizontal, Pencil, Trash2, Workflow } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -8,7 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import type { ProjectInfo } from '../api/types'
+import type { ProjectSummary } from '../api/types'
 import { LayersIcon } from './icons'
 
 const palette = ['#6b70a8', '#4c8d84', '#a9824f', '#7c74a6', '#a06b78', '#5b7fa8']
@@ -22,29 +22,76 @@ function accentFor(id: string): string {
   return palette[(hash >>> 8) % palette.length]!
 }
 
+function relativeDate(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'recently'
+  const days = Math.floor((Date.now() - date.getTime()) / 86_400_000)
+  if (days <= 0) return 'today'
+  if (days === 1) return 'yesterday'
+  if (days < 7) return `${days} days ago`
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+function absoluteDate(value: string): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime())
+    ? 'unknown'
+    : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+function dateTitle(value: string): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime())
+    ? 'Date unavailable'
+    : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+function plural(count: number, noun: string): string {
+  return `${noun}${count === 1 ? '' : 's'}`
+}
+
 type ProjectCardProps = {
-  project: ProjectInfo
+  project: ProjectSummary
   deleting?: boolean
-  onRename: (project: ProjectInfo) => void
-  onDelete: (project: ProjectInfo) => void
+  onRename: (project: ProjectSummary) => void
+  onDelete: (project: ProjectSummary) => void
 }
 
 export function ProjectCard({ project, deleting = false, onRename, onDelete }: ProjectCardProps) {
-  const created = new Date(project.created_at).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })
 
   return (
     <li className="project-card surface" style={{ '--accent': accentFor(project.id) } as CSSProperties}>
       <a className="project-card__link" href={`#/projects/${encodeURIComponent(project.id)}`}>
-        <span className="project-art" aria-hidden="true">
-          <LayersIcon size={18} />
+        <span className="project-card__head">
+          <span className="project-art" aria-hidden="true">
+            <LayersIcon size={20} />
+          </span>
+          <span className="project-card__heading">
+            <span className="project-card__title">{project.name}</span>
+            <span className="project-card__dates">
+              <time dateTime={project.created_at} title={dateTitle(project.created_at)}>
+                Created {absoluteDate(project.created_at)}
+              </time>
+              <time dateTime={project.modified_at} title={dateTitle(project.modified_at)}>
+                Modified {relativeDate(project.modified_at)}
+              </time>
+            </span>
+          </span>
         </span>
-        <span className="project-card__body">
-          <span className="project-card__title">{project.name}</span>
-          <span className="project-card__meta">Created {created}</span>
+
+        <span className="project-card__stats">
+          <span className="project-card__stat">
+            <Workflow size={13} aria-hidden />
+            <strong>{project.pipeline_count}</strong> {plural(project.pipeline_count, 'pipeline')}
+          </span>
+          <span className="project-card__stat">
+            <FileText size={13} aria-hidden />
+            <strong>{project.data_file_count}</strong> {plural(project.data_file_count, 'file')}
+          </span>
+          <span className="project-card__stat">
+            <Activity size={13} aria-hidden />
+            <strong>{project.run_count}</strong> {plural(project.run_count, 'run')}
+          </span>
         </span>
       </a>
 

@@ -9,6 +9,7 @@ import type {
   PipelineInfo,
   ProjectContext,
   ProjectInfo,
+  ProjectSummary,
   RunDetail,
   RunEvent,
   RunSummary,
@@ -66,7 +67,7 @@ export const api = {
   health: () => request<Health>('/health'),
 
   projects: {
-    list: () => request<ProjectInfo[]>('/projects'),
+    list: () => request<ProjectSummary[]>('/projects'),
     create: (data: CreateProjectRequest) =>
       request<ProjectInfo>('/projects', {
         method: 'POST',
