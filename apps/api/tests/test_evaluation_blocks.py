@@ -8,12 +8,14 @@ from sklearn.datasets import make_classification, make_regression
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.tree import DecisionTreeClassifier
 
+from operad_studio.blocks import builtin_registry
 from operad_studio.blocks.evaluation import (
     run_classification_metrics,
     run_cross_validate,
     run_regression_metrics,
 )
 from operad_studio.blocks.values import Dataset, Metrics, Model
+from operad_studio.pipelines import PipelineManager
 
 
 @pytest.fixture
@@ -300,3 +302,50 @@ def test_cross_validate_neg_scoring_strips_prefix_cleanly(regression_data: Datas
     metrics = result["metrics"]
     assert "mean_squared_error_mean" in metrics.values
     assert "mean_squared_error_std" in metrics.values
+
+
+def test_evaluation_pipeline_wiring() -> None:
+    manager = PipelineManager(builtin_registry())
+    pipeline = manager.parse(
+        {
+            "name": "eval_test",
+            "blocks": [
+                {
+                    "id": "src",
+                    "block": "data.load_csv",
+                    "config": {"path": "data.csv"},
+                },
+                {
+                    "id": "model_train",
+                    "block": "model.train",
+                    "config": {
+                        "target": "target",
+                        "model_type": "linear_regression",
+                    },
+                },
+                {
+                    "id": "eval_block",
+                    "block": "eval.regression_metrics",
+                    "config": {"target": "target"},
+                },
+            ],
+            "links": [
+                {
+                    "source": {"block": "src", "port": "data"},
+                    "target": {"block": "model_train", "port": "data"},
+                },
+                {
+                    "source": {"block": "model_train", "port": "model"},
+                    "target": {"block": "eval_block", "port": "model"},
+                },
+                {
+                    "source": {"block": "src", "port": "data"},
+                    "target": {"block": "eval_block", "port": "data"},
+                },
+            ],
+        }
+    )
+    assert len(pipeline.steps) == 3
+    assert [step.id for step in pipeline.steps] == ["src", "model_train", "eval_block"]
+
+
