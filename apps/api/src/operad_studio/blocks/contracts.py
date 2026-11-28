@@ -21,7 +21,8 @@ class Port(BaseModel):
     """One input or output of a block.
 
     ``required`` is what pipeline validation will check for inputs; every port
-    carries it so definitions stay uniform.
+    carries it so definitions stay uniform. Input ports can accept additional
+    types without changing the type of any output.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -29,6 +30,11 @@ class Port(BaseModel):
     name: str = Field(pattern=_PORT_NAME.pattern)
     data_type: DataType
     required: bool = True
+    alternative_types: tuple[DataType, ...] = ()
+
+    @property
+    def accepted_types(self) -> tuple[DataType, ...]:
+        return (self.data_type, *self.alternative_types)
 
 
 class BlockDefinition(BaseModel):

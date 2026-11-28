@@ -209,11 +209,15 @@ class PipelineManager:
                 )
                 continue
 
-            if not is_compatible(source_port.data_type, target_port.data_type):
+            if not any(
+                is_compatible(source_port.data_type, target_type)
+                for target_type in target_port.accepted_types
+            ):
+                expected_types = " or ".join(map(str, target_port.accepted_types))
                 message = (
                     f"output {source_id}.{source_port.name} ({source_port.data_type}) is "
                     f"incompatible with input {target_id}.{target_port.name} "
-                    f"({target_port.data_type})"
+                    f"({expected_types})"
                 )
                 _problem(
                     issues=issues,

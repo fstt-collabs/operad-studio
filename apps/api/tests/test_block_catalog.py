@@ -83,7 +83,12 @@ def test_catalog_entry_describes_ports_and_config(client: TestClient) -> None:
     assert source["description"] == "Load a dataset from a file."
     assert source["inputs"] == []
     assert source["outputs"] == [
-        {"name": "data", "data_type": {"kind": "dataset", "parameters": []}, "required": True}
+        {
+            "name": "data",
+            "data_type": {"kind": "dataset", "parameters": []},
+            "required": True,
+            "alternative_types": [],
+        }
     ]
     assert source["config_schema"]["properties"]["path"]["type"] == "string"
 
@@ -94,6 +99,8 @@ def test_catalog_detail_returns_one_block_or_404(client: TestClient) -> None:
     assert response.status_code == 200
     assert response.json()["id"] == "transform"
     assert [port["name"] for port in response.json()["inputs"]] == ["data"]
+    cnn = client.get("/api/blocks/deep_learning.cnn_train").json()
+    assert cnn["inputs"][0]["alternative_types"] == [{"kind": "tensor_dataset", "parameters": []}]
     assert client.get("/api/blocks/missing").status_code == 404
 
 
