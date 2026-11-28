@@ -256,7 +256,7 @@ class Cnn1dNet(nn.Module):
         in_c = 1
         for out_c in channels:
             layers.append(nn.Conv1d(in_c, out_c, kernel_size=kernel_size, padding=kernel_size // 2))
-            layers.append(nn.BatchNorm1d(out_c))
+            layers.append(nn.GroupNorm(1, out_c))
             layers.append(act_cls())
             in_c = out_c
         self.conv = nn.Sequential(*layers)
@@ -305,6 +305,20 @@ class TransformerNet(nn.Module):
         out = self.transformer_encoder(h)
         pooled = out.mean(dim=1)
         return self.fc(pooled)
+
+
+def _attach_inference_metadata(
+    net: nn.Module,
+    *,
+    feature_cols: list[str],
+    classes: list[Any],
+    task: str,
+) -> None:
+    """Carry training metadata on the net so inference restores the original labels."""
+    if feature_cols:
+        net.__dict__["_mlp_feature_cols"] = feature_cols
+    net.__dict__["_mlp_classes"] = classes
+    net.__dict__["_mlp_task"] = task
 
 
 def _check_finite(arr: Any, label: str) -> None:
@@ -394,9 +408,7 @@ def run_mlp_train(
             log(f"epoch {epoch + 1}/{settings.epochs} loss={avg:.4f}")
 
     # Carry training metadata on the net object so inference can read it.
-    net.__dict__["_mlp_feature_cols"] = feature_cols
-    net.__dict__["_mlp_classes"] = classes
-    net.__dict__["_mlp_task"] = settings.task
+    _attach_inference_metadata(net, feature_cols=feature_cols, classes=classes, task=settings.task)
 
     # Serialise checkpoint.
     checkpoint: dict[str, Any] = {
@@ -486,6 +498,7 @@ def run_cnn_train(
         if (epoch + 1) % max(1, settings.epochs // 5) == 0 or epoch == settings.epochs - 1:
             log(f"epoch {epoch + 1}/{settings.epochs} loss={epoch_loss / n_batches:.4f}")
 
+    _attach_inference_metadata(net, feature_cols=feature_cols, classes=classes, task=settings.task)
     checkpoint: dict[str, Any] = {
         "model_type": "cnn",
         "state_dict": net.state_dict(),
@@ -576,6 +589,7 @@ def run_transformer_train(
         if (epoch + 1) % max(1, settings.epochs // 5) == 0 or epoch == settings.epochs - 1:
             log(f"epoch {epoch + 1}/{settings.epochs} loss={epoch_loss / n_batches:.4f}")
 
+    _attach_inference_metadata(net, feature_cols=feature_cols, classes=classes, task=settings.task)
     checkpoint: dict[str, Any] = {
         "model_type": "transformer",
         "state_dict": net.state_dict(),
@@ -643,6 +657,12 @@ def run_load_checkpoint(
         )
 
     net.__dict__["n_features"] = checkpoint.get("n_inputs", len(checkpoint.get("feature_cols", [])))
+    _attach_inference_metadata(
+        net,
+        feature_cols=checkpoint.get("feature_cols", []),
+        classes=checkpoint.get("classes", []),
+        task=checkpoint.get("task", ""),
+    )
     net.load_state_dict(checkpoint["state_dict"])
     net.eval()
     log(f"restored {model_type} model from checkpoint {ref.id}")
