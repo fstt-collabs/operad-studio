@@ -72,15 +72,21 @@ def test_builtin_registry_is_populated() -> None:
         "export.dataset",
         "export.file",
         "features.scale",
+        "model.agglomerative_clustering",
+        "model.dbscan",
         "model.decision_tree",
+        "model.gaussian_mixture",
         "model.gradient_boosting",
+        "model.kmeans",
         "model.knn",
         "model.linear_regression",
         "model.load",
         "model.logistic_regression",
+        "model.pca",
         "model.random_forest",
         "model.svm",
         "model.train",
+        "model.truncated_svd",
         "sink",
         "source",
         "transform",
@@ -150,9 +156,15 @@ def test_builtin_runner_registry_is_populated() -> None:
             "model.gradient_boosting",
             "model.svm",
             "model.knn",
+            "model.kmeans",
+            "model.dbscan",
+            "model.agglomerative_clustering",
+            "model.gaussian_mixture",
+            "model.pca",
+            "model.truncated_svd",
         )
     )
-    assert len(registry) == 33
+    assert len(registry) == 39
     assert not any(registry.accepts_log(block_id) for block_id in ("source", "transform", "sink"))
 
 
