@@ -71,6 +71,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [name, setName] = useState('')
+  const [createdPipelineId, setCreatedPipelineId] = useState<string | null>(null)
   const [nodes, setNodes, onNodesChange] = useNodesState<PipelineCanvasNode>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [flowInstance, setFlowInstance] = useState<ReactFlowInstance<PipelineCanvasNode, Edge> | null>(null)
@@ -215,16 +216,22 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
         return null
       }
       const payload = { name: draft.name, definition: draft }
-      if (pipelineId === 'new') {
+      const existingPipelineId = pipelineId === 'new' ? createdPipelineId : pipelineId
+      if (existingPipelineId) {
+        await api.pipelines.update(existingPipelineId, payload)
+        if (pipelineId === 'new' && redirectAfterCreate) {
+          window.location.hash = `#/projects/${encodeURIComponent(projectId)}/pipelines/${encodeURIComponent(existingPipelineId)}`
+        } else {
+          setSavedMessage('Pipeline saved.')
+        }
+        return existingPipelineId
+      } else {
         const saved = await api.pipelines.create(projectId, payload)
+        setCreatedPipelineId(saved.id)
         if (redirectAfterCreate) {
           window.location.hash = `#/projects/${encodeURIComponent(projectId)}/pipelines/${encodeURIComponent(saved.id)}`
         }
         return saved.id
-      } else {
-        await api.pipelines.update(pipelineId, payload)
-        setSavedMessage('Pipeline saved.')
-        return pipelineId
       }
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Could not save the pipeline')
@@ -289,7 +296,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
             {startingRun ? 'Starting…' : 'Save and run'}
           </Button>
           <Button onClick={() => void savePipeline()} disabled={saving || startingRun}>
-            {saving ? 'Saving…' : pipelineId === 'new' ? 'Save pipeline' : 'Save changes'}
+            {saving ? 'Saving…' : pipelineId === 'new' && !createdPipelineId ? 'Save pipeline' : 'Save changes'}
           </Button>
         </div>
       </div>
