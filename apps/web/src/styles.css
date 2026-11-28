@@ -310,88 +310,50 @@
 
 .project-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr));
-  gap: 1.1rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: .85rem;
 }
 .project-card {
   --accent: var(--primary);
   position: relative;
   display: flex;
   border-radius: 1rem;
+  transition: box-shadow .15s ease;
 }
-.project-card[data-variant='stripe']::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 3px;
-  border-radius: 1rem 0 0 1rem;
-  background: var(--accent);
-  transition: width .2s ease;
-}
-.project-card[data-variant='stripe']:hover::before,
-.project-card[data-variant='stripe']:focus-within::before { width: 6px; }
-
-.project-card[data-variant='gradient']::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  border-radius: inherit;
-  background-image: linear-gradient(
-    110deg,
-    color-mix(in oklab, var(--accent) 32%, var(--card)),
-    color-mix(in oklab, var(--accent) 10%, var(--card)) 60%,
-    var(--card)
-  );
-  opacity: .85;
-  transition: opacity .25s ease;
-  pointer-events: none;
-}
-.project-card[data-variant='gradient']:hover::before,
-.project-card[data-variant='gradient']:focus-within::before { opacity: 1; }
-
-.project-card__dot {
-  display: inline-block;
-  width: .5rem;
-  height: .5rem;
-  margin-right: .45rem;
-  border-radius: 9999px;
-  background: var(--accent);
-  vertical-align: middle;
-  transition: transform .2s ease, box-shadow .2s ease;
-}
-.project-card[data-variant='dot']:hover .project-card__dot,
-.project-card[data-variant='dot']:focus-within .project-card__dot {
-  transform: scale(1.4);
-  box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 16%, transparent);
-}
+.project-card:hover { box-shadow: var(--shadow-raised-sm), 0 0 0 1px color-mix(in oklab, var(--primary) 28%, transparent); }
 .project-card__link {
-  position: relative;
-  z-index: 1;
   display: flex;
   flex: 1;
-  flex-direction: column;
+  align-items: center;
+  gap: .8rem;
+  min-width: 0;
+  padding: .85rem 2.85rem .85rem .9rem;
   border-radius: inherit;
   outline-offset: 3px;
 }
-.project-card__body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: .35rem;
-  padding: 1rem 1.15rem;
+.project-card__icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: .6rem;
+  color: color-mix(in oklab, var(--accent) 72%, var(--foreground));
+  background: color-mix(in oklab, var(--accent) 14%, var(--card));
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / .6);
 }
+.project-card__text { display: flex; flex: 1; flex-direction: column; gap: .15rem; min-width: 0; }
 .project-card__title {
-  font-size: 1rem;
+  font-size: .9375rem;
   font-weight: 550;
-  letter-spacing: -.02em;
+  letter-spacing: -.015em;
   overflow-wrap: anywhere;
 }
-.project-card__meta { font-size: .78rem; color: var(--muted-foreground); }
+.project-card__meta { font-size: .75rem; color: var(--muted-foreground); }
 .project-card__menu {
   position: absolute;
-  top: .7rem;
-  right: .7rem;
+  top: .65rem;
+  right: .65rem;
   z-index: 2;
   opacity: 0;
   transition: opacity .15s ease;

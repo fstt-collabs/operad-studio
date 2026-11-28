@@ -15,18 +15,10 @@ import { Input } from '@/components/ui/input'
 import { api } from '../api/client'
 import type { ProjectInfo } from '../api/types'
 import { useLandingActions } from '../components/landing-actions'
-import { ProjectCard, type CardVariant } from '../components/ProjectCard'
+import { ProjectCard } from '../components/ProjectCard'
 import { RenameProjectDialog } from '../components/RenameProjectDialog'
 
-const variants: CardVariant[] = ['stripe', 'gradient', 'dot', 'plain']
-const sampleProject: ProjectInfo = {
-  id: 'sample',
-  name: 'Customer churn',
-  created_at: '2026-01-01T00:00:00Z',
-}
-
 export function ProjectsView() {
-  const showcase = new URLSearchParams(window.location.hash.split('?')[1] ?? '').has('showcase')
   const { openCreate } = useLandingActions()
   const [projects, setProjects] = useState<ProjectInfo[]>([])
   const [loading, setLoading] = useState(true)
@@ -65,8 +57,6 @@ export function ProjectsView() {
   const visible = projects.filter((project) =>
     project.name.toLowerCase().includes(query.trim().toLowerCase()),
   )
-  const sample: ProjectInfo = projects[0] ?? sampleProject
-
   async function confirmDelete() {
     const target = deleteTarget
     if (!target || deletingProjectId) return
@@ -129,27 +119,6 @@ export function ProjectsView() {
             </Button>
           </AlertAction>
         </Alert>
-      )}
-
-      {showcase && !loading && !error && (
-        <section className="flex flex-col gap-3" aria-label="Card variants">
-          <h2 className="text-sm font-medium">Card variants</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {variants.map((variant) => (
-              <div key={variant} className="flex min-w-0 flex-col gap-1.5">
-                <span className="text-xs text-muted-foreground">{variant}</span>
-                <ul className="project-grid">
-                  <ProjectCard
-                    project={sample}
-                    variant={variant}
-                    onRename={() => undefined}
-                    onDelete={() => undefined}
-                  />
-                </ul>
-              </div>
-            ))}
-          </div>
-        </section>
       )}
 
       {loading && (

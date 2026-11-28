@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import type { ProjectInfo } from '../api/types'
+import { LayersIcon } from './icons'
 
 const accents = ['#6b70a8', '#4c8d84', '#a9824f', '#7c74a6']
 
@@ -18,23 +19,14 @@ function accentFor(id: string): string {
   return accents[hash % accents.length]!
 }
 
-export type CardVariant = 'stripe' | 'gradient' | 'dot' | 'plain'
-
 type ProjectCardProps = {
   project: ProjectInfo
-  variant?: CardVariant
   deleting?: boolean
   onRename: (project: ProjectInfo) => void
   onDelete: (project: ProjectInfo) => void
 }
 
-export function ProjectCard({
-  project,
-  variant = 'stripe',
-  deleting = false,
-  onRename,
-  onDelete,
-}: ProjectCardProps) {
+export function ProjectCard({ project, deleting = false, onRename, onDelete }: ProjectCardProps) {
   const created = new Date(project.created_at).toLocaleDateString(undefined, {
     month: 'short',
     day: 'numeric',
@@ -42,19 +34,15 @@ export function ProjectCard({
   })
 
   return (
-    <li
-      className="project-card surface"
-      data-variant={variant}
-      style={{ '--accent': accentFor(project.id) } as CSSProperties}
-    >
+    <li className="project-card surface" style={{ '--accent': accentFor(project.id) } as CSSProperties}>
       <a className="project-card__link" href={`#/projects/${encodeURIComponent(project.id)}`}>
-        <div className="project-card__body">
-          <span className="project-card__title">
-            {variant === 'dot' && <span className="project-card__dot" aria-hidden="true" />}
-            {project.name}
-          </span>
+        <span className="project-card__icon" aria-hidden="true">
+          <LayersIcon size={16} />
+        </span>
+        <span className="project-card__text">
+          <span className="project-card__title">{project.name}</span>
           <span className="project-card__meta">Created {created}</span>
-        </div>
+        </span>
       </a>
 
       <DropdownMenu>
