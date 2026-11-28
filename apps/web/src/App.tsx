@@ -1,5 +1,6 @@
 import { useRoute } from './router'
 import { AppShell } from './components/AppShell'
+import { LandingShell } from './components/LandingShell'
 import { ProjectsView } from './views/ProjectsView'
 import { ProjectDetailView } from './views/ProjectDetailView'
 import { PipelineEditorView } from './views/PipelineEditorView'
@@ -38,5 +39,6 @@ export default function App() {
       break
   }
 
+  if (route.name === 'projects') return <LandingShell>{content}</LandingShell>
   return <AppShell currentRoute={route}>{content}</AppShell>
 }

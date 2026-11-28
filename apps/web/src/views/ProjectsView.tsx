@@ -1,19 +1,31 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
+import { LoaderCircle, Plus, RefreshCw } from 'lucide-react'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { api } from '../api/client'
 import type { ProjectInfo } from '../api/types'
-import { LayersIcon } from '../components/icons'
+import { NewProjectDialog } from '../components/NewProjectDialog'
+import { ProjectArt } from '../components/ProjectArt'
+import { ProjectCard } from '../components/ProjectCard'
+
+const accents = ['#6b70a8', '#4c8d84', '#a9824f', '#7c74a6']
 
 export function ProjectsView() {
   const [projects, setProjects] = useState<ProjectInfo[]>([])
   const [loading, setLoading] = useState(true)
   const [reloadKey, setReloadKey] = useState(0)
   const [error, setError] = useState<string | null>(null)
-  const [projectName, setProjectName] = useState('')
-  const [creating, setCreating] = useState(false)
-  const [createError, setCreateError] = useState<string | null>(null)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<ProjectInfo | null>(null)
   const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
 
@@ -41,92 +53,59 @@ export function ProjectsView() {
     }
   }, [reloadKey])
 
-  async function handleCreateProject(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const name = projectName.trim()
-    if (!name || creating) return
-
-    setCreating(true)
-    setCreateError(null)
-    try {
-      const project = await api.projects.create({ name })
-      setProjects((current) => [...current, project])
-      window.location.hash = `#/projects/${encodeURIComponent(project.id)}`
-    } catch (err) {
-      setCreateError(err instanceof Error ? err.message : 'Failed to create project')
-    } finally {
-      setCreating(false)
-    }
+  function handleCreated(project: ProjectInfo) {
+    setProjects((current) => [...current, project])
+    window.location.hash = `#/projects/${encodeURIComponent(project.id)}`
   }
 
-  async function handleDeleteProject(projectId: string, projectName: string) {
-    if (!window.confirm(`Delete project “${projectName}” and its files and artifacts? This cannot be undone.`)) return
-    setDeletingProjectId(projectId)
+  async function confirmDelete() {
+    const target = deleteTarget
+    if (!target || deletingProjectId) return
+
+    setDeletingProjectId(target.id)
     setDeleteError(null)
     try {
-      await api.projects.delete(projectId)
-      setProjects((current) => current.filter((project) => project.id !== projectId))
+      await api.projects.delete(target.id)
+      setProjects((current) => current.filter((project) => project.id !== target.id))
+      setDeleteTarget(null)
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : 'Could not delete project')
+      setDeleteError(err instanceof Error ? err.message : 'Could not delete the project')
     } finally {
       setDeletingProjectId(null)
     }
   }
 
   return (
-    <div className="view-container">
-      <header className="page-header">
-        <h1>Projects</h1>
-        <p className="lede">
-          Create and open local projects. Each project holds data files, pipelines, runs, and fitted
-          model artifacts.
-        </p>
-      </header>
-
-      <Card>
-        <CardHeader>
-          <CardTitle><h2>Create a project</h2></CardTitle>
-          <CardDescription>Start a workspace for your data and pipelines.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleCreateProject} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <label htmlFor="project-name" className="text-sm font-medium">Project name</label>
-              <input
-                id="project-name"
-                name="name"
-                value={projectName}
-                onChange={(event) => setProjectName(event.target.value)}
-                maxLength={100}
-                autoComplete="off"
-                required
-                aria-describedby={createError ? 'project-create-error' : undefined}
-                aria-invalid={Boolean(createError)}
-                className="h-9 w-full min-w-0 rounded-md border bg-background px-3 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-                placeholder="e.g. Customer churn analysis"
-              />
-            </div>
-            <Button type="submit" disabled={creating || !projectName.trim()}>
-              {creating ? 'Creating…' : 'Create project'}
-            </Button>
-          </form>
-          {createError && (
-            <p id="project-create-error" className="text-sm text-destructive" role="alert">
-              {createError}
+    <div className="flex flex-col gap-8">
+      <section className="landing-hero">
+        <p className="landing-kicker">local workspace</p>
+        <div className="landing-hero-row">
+          <div>
+            <h1 className="landing-title">Projects</h1>
+            <p className="landing-lede">
+              Build data pipelines on your machine. Each project keeps its files, runs and fitted
+              models in one place — nothing leaves this computer.
             </p>
-          )}
-        </CardContent>
-      </Card>
-
-      {loading && (
-        <Card role="status">
-          <CardContent className="text-sm text-muted-foreground">Loading projects...</CardContent>
-        </Card>
-      )}
+          </div>
+          <Button type="button" size="lg" onClick={() => setCreateOpen(true)}>
+            <Plus aria-hidden />
+            New project
+          </Button>
+        </div>
+        <p className="landing-meta">
+          <span>
+            {loading
+              ? 'Loading projects…'
+              : `${projects.length} ${projects.length === 1 ? 'project' : 'projects'}`}
+          </span>
+          <span className="landing-meta__dot" aria-hidden="true" />
+          <span>stored locally</span>
+        </p>
+      </section>
 
       {error && (
         <Alert variant="destructive">
-          <AlertTitle><h2>Could not load projects</h2></AlertTitle>
+          <AlertTitle>Could not load projects</AlertTitle>
           <AlertDescription className="wrap-anywhere">{error}</AlertDescription>
           <AlertAction>
             <Button
@@ -136,59 +115,101 @@ export function ProjectsView() {
               onClick={() => setReloadKey((current) => current + 1)}
               disabled={loading}
             >
+              <RefreshCw aria-hidden className="size-3.5" />
               {loading ? 'Retrying…' : 'Retry'}
             </Button>
           </AlertAction>
         </Alert>
       )}
 
-      {deleteError && (
-        <Alert variant="destructive">
-          <AlertTitle><h2>Could not delete project</h2></AlertTitle>
-          <AlertDescription className="wrap-anywhere">{deleteError}</AlertDescription>
-        </Alert>
-      )}
-
-      {!loading && !error && projects.length === 0 && (
-        <Card className="py-12 text-center">
-          <CardHeader className="justify-items-center gap-3">
-            <span className="grid size-12 place-items-center rounded-lg bg-accent text-accent-foreground">
-              <LayersIcon />
-            </span>
-            <CardTitle><h2>No projects yet</h2></CardTitle>
-            <CardDescription>Your new project will appear here.</CardDescription>
-          </CardHeader>
-        </Card>
-      )}
-
-      {!loading && !error && projects.length > 0 && (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
-          {projects.map((p) => (
-            <Card key={p.id} className="h-full">
-              <CardHeader className="grid-cols-[1fr_auto] wrap-anywhere">
-                <div>
-                  <CardTitle>
-                    <a className="text-primary underline-offset-4 hover:underline" href={`#/projects/${encodeURIComponent(p.id)}`}>
-                      <h2>{p.name}</h2>
-                    </a>
-                  </CardTitle>
-                  <CardDescription>Created {new Date(p.created_at).toLocaleDateString()}</CardDescription>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="text-destructive"
-                  onClick={() => void handleDeleteProject(p.id, p.name)}
-                  disabled={deletingProjectId === p.id}
-                >
-                  {deletingProjectId === p.id ? 'Deleting…' : 'Delete'}
-                </Button>
-              </CardHeader>
-            </Card>
+      {loading && (
+        <div className="project-grid" role="status" aria-label="Loading projects">
+          {[0, 1, 2].map((index) => (
+            <div key={index} className="surface h-[15.5rem] animate-pulse" aria-hidden="true">
+              <div className="h-[8.75rem] border-b border-border bg-muted/60" />
+              <div className="flex flex-col gap-3 p-4">
+                <div className="h-3.5 w-2/3 rounded-full bg-muted" />
+                <div className="h-2.5 w-1/2 rounded-full bg-muted/70" />
+              </div>
+            </div>
           ))}
         </div>
       )}
+
+      {!loading && !error && projects.length === 0 && (
+        <div className="empty-panel">
+          <ProjectArt className="h-24 w-full" />
+          <p className="empty-panel__title">No projects yet</p>
+          <p className="empty-panel__text">
+            Create a project to start adding data files and building your first pipeline.
+          </p>
+          <Button type="button" onClick={() => setCreateOpen(true)}>
+            <Plus aria-hidden />
+            Create your first project
+          </Button>
+        </div>
+      )}
+
+      {!loading && !error && projects.length > 0 && (
+        <ul className="project-grid" aria-label="Projects">
+          {projects.map((project, index) => (
+            <ProjectCard
+              key={project.id}
+              project={project}
+              accent={accents[index % accents.length]!}
+              deleting={deletingProjectId === project.id}
+              onDelete={setDeleteTarget}
+            />
+          ))}
+        </ul>
+      )}
+
+      <footer className="landing-footer">
+        <span>operad studio · local by design</span>
+        <span>data files · pipelines · runs · artifacts</span>
+      </footer>
+
+      <NewProjectDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={handleCreated} />
+
+      <Dialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleteTarget(null)
+            setDeleteError(null)
+          }
+        }}
+      >
+        <DialogContent aria-label="Delete project">
+          <DialogHeader>
+            <DialogTitle>Delete this project?</DialogTitle>
+            <DialogDescription>
+              &ldquo;{deleteTarget?.name}&rdquo; and all of its files, pipelines, runs and artifacts
+              will be removed from this machine. This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          {deleteError && (
+            <p role="alert" className="text-sm text-destructive">
+              {deleteError}
+            </p>
+          )}
+          <DialogFooter>
+            <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => void confirmDelete()}
+              disabled={deletingProjectId !== null}
+              aria-busy={deletingProjectId !== null}
+            >
+              {deletingProjectId !== null && (
+                <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
+              )}
+              {deletingProjectId !== null ? 'Deleting…' : 'Delete project'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

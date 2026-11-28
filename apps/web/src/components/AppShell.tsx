@@ -1,9 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { BookOpen } from 'lucide-react'
 import { buttonVariants } from '@/components/ui/button'
 import type { Route } from '../router'
-import { api } from '../api/client'
-import type { Health } from '../api/types'
+import { useHealth } from '../hooks/useHealth'
+import { BrandMark } from './BrandMark'
 import { HealthBadge } from './HealthBadge'
 import { DatabaseIcon, GraphIcon, LayersIcon } from './icons'
 
@@ -13,8 +13,7 @@ type AppShellProps = {
 }
 
 export function AppShell({ currentRoute, children }: AppShellProps) {
-  const [health, setHealth] = useState<Health | null>(null)
-  const [offline, setOffline] = useState(false)
+  const { health, offline } = useHealth()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('operad.editorSidebarCollapsed') === 'true')
   const inEditor = currentRoute.name === 'pipeline-editor'
   const collapsed = inEditor && sidebarCollapsed
@@ -30,29 +29,6 @@ export function AppShell({ currentRoute, children }: AppShellProps) {
       localStorage.setItem('operad.sidebarWidth', String(expandedWidth))
     }
   }
-
-  useEffect(() => {
-    let cancelled = false
-
-    async function check() {
-      try {
-        const next = await api.health()
-        if (!cancelled) {
-          setHealth(next)
-          setOffline(false)
-        }
-      } catch {
-        if (!cancelled) setOffline(true)
-      }
-    }
-
-    void check()
-    const interval = window.setInterval(() => void check(), 30_000)
-    return () => {
-      cancelled = true
-      window.clearInterval(interval)
-    }
-  }, [])
 
   const projectUrl = 'projectId' in currentRoute ? '#/projects/' + encodeURIComponent(currentRoute.projectId) : null
   const activeSection =
@@ -86,19 +62,7 @@ export function AppShell({ currentRoute, children }: AppShellProps) {
           }}
         />}
         <div className="studio-brand px-1 py-1 text-primary">
-          <svg className="size-10 shrink-0" viewBox="0 0 64 64" aria-hidden="true">
-            <rect width="64" height="64" rx="16" fill="currentColor" opacity="0.12" />
-            <path
-              d="M18 24h14M18 40h14M46 24H32M46 40H32M32 24v16"
-              stroke="currentColor"
-              strokeWidth="4"
-              strokeLinecap="round"
-            />
-            <circle cx="18" cy="24" r="5" fill="currentColor" />
-            <circle cx="18" cy="40" r="5" fill="currentColor" />
-            <circle cx="46" cy="24" r="5" fill="currentColor" opacity="0.6" />
-            <circle cx="46" cy="40" r="5" fill="currentColor" opacity="0.6" />
-          </svg>
+          <BrandMark className="size-10 shrink-0" />
           <div className="sidebar-label">
             <strong className="block text-foreground">Operad Studio</strong>
             <span className="block text-xs text-muted-foreground">local data pipelines</span>
