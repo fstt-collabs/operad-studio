@@ -100,6 +100,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   const [validating, setValidating] = useState(false)
   const [saving, setSaving] = useState(false)
   const [startingRun, setStartingRun] = useState(false)
+  const [cancellingRun, setCancellingRun] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [savedMessage, setSavedMessage] = useState<string | null>(null)
   const validationRequest = useRef(0)
@@ -404,6 +405,22 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
     }
   }
 
+  async function cancelRun() {
+    if (!activeRun || cancellingRun) return
+    setCancellingRun(true)
+    setSaveError(null)
+    try {
+      await api.runs.cancel(activeRun.id)
+      const detail = await api.runs.get(activeRun.id)
+      setRunDetail(detail)
+      setActiveRun({ id: detail.id, status: detail.status })
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Could not cancel the run')
+    } finally {
+      setCancellingRun(false)
+    }
+  }
+
   if (loading) {
     return <Card role="status"><CardContent className="text-sm text-muted-foreground">Loading pipeline editor…</CardContent></Card>
   }
@@ -442,6 +459,11 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
           <Button size="sm" onClick={() => void startRun()} disabled={saving || startingRun || (activeRun !== null && runInProgress)}>
             <Play data-icon="inline-start" />{startingRun ? 'Starting…' : 'Save and run'}
           </Button>
+          {activeRun && runInProgress && (
+            <Button size="sm" variant="destructive" onClick={() => void cancelRun()} disabled={cancellingRun}>
+              {cancellingRun ? 'Cancelling…' : 'Cancel run'}
+            </Button>
+          )}
           <Button size="sm" variant="outline" onClick={() => void savePipeline()} disabled={saving || startingRun || !hasUnsavedChanges}>
             {saving ? 'Saving…' : pipelineId === 'new' && !createdPipelineId ? 'Save pipeline' : 'Save changes'}
           </Button>
@@ -621,6 +643,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
 
 function PipelineBlockNode({ id, data, selected }: NodeProps<PipelineCanvasNode>) {
   const { definition } = data
+  const runStatus = data.runStatus
   return (
     <div className={`min-w-56 rounded-lg border bg-card shadow-sm ${selected ? 'ring-2 ring-ring' : ''}`}>
       {definition.inputs.map((port, index) => (
@@ -635,7 +658,7 @@ function PipelineBlockNode({ id, data, selected }: NodeProps<PipelineCanvasNode>
           <p className="break-all text-xs text-muted-foreground">{id} · {definition.id}</p>
         </div>
         <div className="flex items-center gap-1">
-          {data.runStatus && <Badge variant={runStatusVariant(data.runStatus)}>{data.runStatus}</Badge>}
+          {runStatus && <Badge variant={runStatusVariant(runStatus)}>{runStatus}</Badge>}
           <button type="button" className="rounded px-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Remove ${definition.name}`} onClick={() => data.onRemove(id)}>×</button>
         </div>
       </div>
