@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 from pydantic import BaseModel, Field
-from sklearn.base import is_classifier
+from sklearn.base import is_classifier, is_regressor
 from sklearn.metrics import (
     ConfusionMatrixDisplay,
     auc,
@@ -208,4 +208,45 @@ def run_confusion_matrix(
         ax.set_title(settings.title or "Confusion matrix")
         plot = emit_plot(context, fig)
     log(f"confusion matrix: {len(labels)} classes across {len(actual)} rows")
+    return {"plot": plot}
+
+
+RESIDUAL_PLOT = BlockDefinition.from_config_model(
+    id="viz.residual_plot",
+    name="Residual plot",
+    version="0.1.0",
+    description="Plot observed minus predicted values against predictions from a fitted regressor.",
+    config_model=TargetPlotConfig,
+    inputs=_DATA_INPUTS,
+    outputs=_PLOT_OUTPUTS,
+)
+
+
+def run_residual_plot(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any], context: BlockContext, log: LogSink
+) -> Mapping[str, Any]:
+    settings = TargetPlotConfig.model_validate(config)
+    estimator, x, actual = _prediction_inputs(inputs, settings)
+    if not is_regressor(estimator):
+        raise TypeError("residual plots require a fitted regressor")
+
+    actual_values = np.asarray(actual, dtype=float)
+    predicted = np.asarray(estimator.predict(x), dtype=float)
+    if predicted.shape != actual_values.shape:
+        raise ValueError("residual plots require one prediction per row")
+    with np.errstate(over="ignore", invalid="ignore"):
+        residuals = actual_values - predicted
+    if not np.isfinite(residuals).all():
+        raise ValueError("residual plots require finite target, prediction, and residual values")
+
+    with plot_figure() as (fig, ax):
+        ax.scatter(predicted, residuals)
+        ax.axhline(0, linestyle="--", color="gray")
+        ax.set(
+            xlabel="Predicted value",
+            ylabel="Residual (actual − predicted)",
+            title=settings.title or "Residual plot",
+        )
+        plot = emit_plot(context, fig)
+    log(f"residual plot: {len(actual)} rows")
     return {"plot": plot}
