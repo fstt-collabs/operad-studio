@@ -9,6 +9,7 @@ from typing import Any, Literal
 import pandas as pd
 from pydantic import BaseModel, Field
 from sklearn.cluster import DBSCAN, AgglomerativeClustering, KMeans
+from sklearn.decomposition import PCA
 from sklearn.mixture import GaussianMixture
 
 from operad_studio.artifacts.models import ArtifactRef
@@ -80,6 +81,16 @@ class GaussianMixtureConfig(_UnsupervisedTrainConfig):
     random_state: int | None = Field(default=None, description="Random seed for reproducibility.")
 
 
+class PcaConfig(_UnsupervisedTrainConfig):
+    n_components: int | None = Field(
+        default=None, ge=1, description="Number of components to keep; null keeps all."
+    )
+    whiten: bool = Field(
+        default=False, description="Scale components to unit variance after projection."
+    )
+    random_state: int | None = Field(default=None, description="Random seed for reproducibility.")
+
+
 KMEANS = BlockDefinition.from_config_model(
     id="model.kmeans",
     name="K-Means",
@@ -116,6 +127,16 @@ GAUSSIAN_MIXTURE = BlockDefinition.from_config_model(
     version="0.1.0",
     description="Fit a Gaussian Mixture Model and emit it as a model artifact.",
     config_model=GaussianMixtureConfig,
+    inputs=_MODEL_INPUTS,
+    outputs=_MODEL_OUTPUTS,
+)
+
+PCA_BLOCK = BlockDefinition.from_config_model(
+    id="model.pca",
+    name="PCA",
+    version="0.1.0",
+    description="Fit a Principal Component Analysis model and emit it as a model artifact.",
+    config_model=PcaConfig,
     inputs=_MODEL_INPUTS,
     outputs=_MODEL_OUTPUTS,
 )
@@ -241,15 +262,35 @@ def run_gaussian_mixture(
     )
 
 
+def run_pca(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any], context: BlockContext, log: LogSink
+) -> Mapping[str, Any]:
+    """Fit a PCA dimensionality-reduction model and emit it as a model artifact."""
+    return _fit_unsupervised(
+        config=config,
+        inputs=inputs,
+        context=context,
+        log=log,
+        config_type=PcaConfig,
+        build_estimator=lambda s: PCA(
+            n_components=s.n_components,
+            whiten=s.whiten,
+            random_state=s.random_state,
+        ),
+    )
+
+
 UNSUPERVISED_BLOCKS: tuple[BlockDefinition, ...] = (
     KMEANS,
     DBSCAN_BLOCK,
     AGGLOMERATIVE_CLUSTERING,
     GAUSSIAN_MIXTURE,
+    PCA_BLOCK,
 )
 UNSUPERVISED_RUNNERS: dict[str, BlockRunnerLike] = {
     "model.kmeans": run_kmeans,
     "model.dbscan": run_dbscan,
     "model.agglomerative_clustering": run_agglomerative_clustering,
     "model.gaussian_mixture": run_gaussian_mixture,
+    "model.pca": run_pca,
 }
