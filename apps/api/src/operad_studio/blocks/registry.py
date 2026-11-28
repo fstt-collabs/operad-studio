@@ -5,6 +5,7 @@ from __future__ import annotations
 import inspect
 from inspect import Parameter
 
+from operad_studio.blocks.artifacts import ARTIFACT_BLOCKS, ARTIFACT_RUNNERS
 from operad_studio.blocks.builtins import BUILTIN_BLOCKS, BUILTIN_RUNNERS
 from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike
 from operad_studio.blocks.deep_learning import DEEP_LEARNING_BLOCKS, DEEP_LEARNING_RUNNERS
@@ -58,7 +59,13 @@ class BlockRegistry:
 def builtin_registry() -> BlockRegistry:
     """Create a registry with the mock and real built-in blocks."""
     registry = BlockRegistry()
-    for block in (*BUILTIN_BLOCKS, *REAL_BLOCKS, *DEEP_LEARNING_BLOCKS, *VIZ_BLOCKS):
+    for block in (
+        *BUILTIN_BLOCKS,
+        *REAL_BLOCKS,
+        *DEEP_LEARNING_BLOCKS,
+        *VIZ_BLOCKS,
+        *ARTIFACT_BLOCKS,
+    ):
         registry.register(block)
     return registry
 
@@ -129,6 +136,7 @@ def builtin_runner_registry() -> BlockRunnerRegistry:
         **REAL_RUNNERS,
         **DEEP_LEARNING_RUNNERS,
         **VIZ_RUNNERS,
+        **ARTIFACT_RUNNERS,
     }.items():
         registry.register(block_id, runner)
     return registry

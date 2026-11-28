@@ -57,6 +57,7 @@ def test_builtin_registry_is_populated() -> None:
     registry = builtin_registry()
 
     assert [block.id for block in registry.list()] == [
+        "artifact.load",
         "data.load_csv",
         "data.load_excel",
         "data.load_json",
@@ -68,6 +69,7 @@ def test_builtin_registry_is_populated() -> None:
         "export.dataset",
         "export.file",
         "features.scale",
+        "model.load",
         "model.train",
         "sink",
         "source",
@@ -108,11 +110,13 @@ def test_builtin_runner_registry_is_populated() -> None:
             "source",
             "transform",
             "sink",
+            "artifact.load",
             "data.load_csv",
             "data.load_json",
             "data.load_excel",
             "export.dataset",
             "features.scale",
+            "model.load",
             "model.train",
             "export.file",
             "deep_learning.mlp_train",
@@ -128,7 +132,7 @@ def test_builtin_runner_registry_is_populated() -> None:
             "viz.correlation_heatmap",
         )
     )
-    assert len(registry) == 21
+    assert len(registry) == 23
     assert not any(registry.accepts_log(block_id) for block_id in ("source", "transform", "sink"))
 
 
