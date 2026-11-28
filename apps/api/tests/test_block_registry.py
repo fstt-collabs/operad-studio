@@ -84,6 +84,7 @@ def test_builtin_registry_is_populated() -> None:
         "model.logistic_regression",
         "model.pca",
         "model.predict",
+        "model.predict_proba",
         "model.random_forest",
         "model.svm",
         "model.train",
@@ -164,9 +165,10 @@ def test_builtin_runner_registry_is_populated() -> None:
             "model.pca",
             "model.truncated_svd",
             "model.predict",
+            "model.predict_proba",
         )
     )
-    assert len(registry) == 40
+    assert len(registry) == 41
     assert not any(registry.accepts_log(block_id) for block_id in ("source", "transform", "sink"))
 
 
