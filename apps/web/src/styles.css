@@ -335,39 +335,59 @@
   border-radius: 1rem 1rem 0 0;
   background: var(--muted);
 }
-.iso-scene { display: flex; align-items: flex-end; justify-content: center; gap: .4rem; height: 5.5rem; }
-.iso-object { position: relative; width: 2.6rem; height: 3.4rem; perspective: 400px; }
-.iso-object--1 { height: 4rem; }
-.iso-object--2 { height: 3.2rem; }
+.iso-scene { display: grid; place-items: center; height: 5.5rem; }
+.iso-shape {
+  --c-top: color-mix(in oklab, var(--accent) 24%, var(--card));
+  --c-left: color-mix(in oklab, var(--accent) 52%, var(--card));
+  --c-right: color-mix(in oklab, var(--accent) 76%, var(--foreground));
+  position: relative;
+  width: 4.5rem;
+  height: 4rem;
+}
+.iso-shape--stack { perspective: 400px; }
 .iso-stack {
   position: absolute;
   inset: 0;
   margin: auto;
-  width: 2.2rem;
-  height: 2.2rem;
+  width: 3.2rem;
+  height: 3.2rem;
   transform-style: preserve-3d;
   transform: rotateX(56deg) rotateZ(-45deg);
 }
-.iso-object--0 .iso-stack { transform: rotateX(56deg) rotateZ(-45deg) scale(.85); }
-.iso-object--1 .iso-stack { transform: rotateX(56deg) rotateZ(-45deg) scale(1.1); }
-.iso-object--2 .iso-stack { transform: rotateX(56deg) rotateZ(-45deg) scale(.95); }
 .iso-slab {
   position: absolute;
   inset: 0;
-  border-radius: .45rem;
+  border-radius: .55rem;
   box-shadow: 0 2px 6px color-mix(in oklab, var(--foreground) 14%, transparent);
 }
-.iso-slab--base {
-  background: color-mix(in oklab, var(--accent) 62%, var(--foreground));
-  transform: translateZ(-.55rem);
+.iso-slab--base { background: var(--c-right); transform: translateZ(-.65rem); }
+.iso-slab--mid { background: var(--c-left); transform: translateZ(0); }
+.iso-slab--top { background: var(--c-top); transform: translateZ(.65rem); }
+
+.iso-face { position: absolute; inset: 0; }
+.iso-shape--cube .iso-face--top {
+  background: var(--c-top);
+  clip-path: polygon(50% 3%, 98% 27%, 50% 51%, 2% 27%);
 }
-.iso-slab--mid {
-  background: color-mix(in oklab, var(--accent) 42%, var(--card));
-  transform: translateZ(0);
+.iso-shape--cube .iso-face--left {
+  background: var(--c-left);
+  clip-path: polygon(2% 27%, 50% 51%, 50% 97%, 2% 73%);
 }
-.iso-slab--top {
-  background: color-mix(in oklab, var(--accent) 18%, var(--card));
-  transform: translateZ(.55rem);
+.iso-shape--cube .iso-face--right {
+  background: var(--c-right);
+  clip-path: polygon(50% 51%, 98% 27%, 98% 73%, 50% 97%);
+}
+.iso-shape--tile .iso-face--top {
+  background: var(--c-top);
+  clip-path: polygon(50% 16%, 98% 40%, 50% 64%, 2% 40%);
+}
+.iso-shape--tile .iso-face--left {
+  background: var(--c-left);
+  clip-path: polygon(2% 40%, 50% 64%, 50% 79%, 2% 55%);
+}
+.iso-shape--tile .iso-face--right {
+  background: var(--c-right);
+  clip-path: polygon(50% 64%, 98% 40%, 98% 55%, 50% 79%);
 }
 .project-card__menu {
   position: absolute;
