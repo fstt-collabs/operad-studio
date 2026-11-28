@@ -86,6 +86,13 @@ def as_dataset(value: Any) -> Dataset:
     raise TypeError(f"expected a Dataset for a dataset port, got {type(value).__name__}")
 
 
+def as_model(value: Any) -> Model:
+    """Return a model value from a model port."""
+    if isinstance(value, Model):
+        return value
+    raise TypeError(f"expected a Model for the model port, got {type(value).__name__}")
+
+
 def as_artifact(value: Any) -> ArtifactRef:
     """Return an artifact value, rejecting anything but a stored reference."""
     if isinstance(value, ArtifactRef):
