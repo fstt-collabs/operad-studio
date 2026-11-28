@@ -8,19 +8,22 @@ the block context. All six blocks follow the same pattern:
 1. Validate config with a Pydantic model.
 2. Extract the pandas DataFrame from the ``data`` input.
 3. Draw with matplotlib (non-interactive backend).
-4. Flush the figure to PNG bytes, close the figure, and store the bytes.
+4. Flush the figure to PNG bytes and store them, closing the figure even when
+   drawing fails.
 5. Emit the returned :class:`~operad_studio.artifacts.models.ArtifactRef` on the ``plot`` output.
 """
 
 from __future__ import annotations
 
 import io
-from collections.abc import Callable, Mapping
-from typing import Any, Literal
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from typing import Any, Literal, cast
 
 import matplotlib
 import matplotlib.pyplot as plt
 import pandas as pd
+from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from pydantic import BaseModel, Field
 
@@ -159,11 +162,20 @@ def _require_columns(frame: pd.DataFrame, columns: list[str]) -> None:
         raise ValueError(f"missing columns: {', '.join(missing)}")
 
 
+@contextmanager
+def _figure(*args: Any, **kwargs: Any) -> Iterator[tuple[Figure, Axes]]:
+    """Create a figure and close it even when drawing raises."""
+    fig, ax = plt.subplots(*args, **kwargs)
+    try:
+        yield fig, cast(Axes, ax)
+    finally:
+        plt.close(fig)
+
+
 def _png_bytes(fig: Figure) -> bytes:
-    """Flush *fig* to PNG bytes, close it, and return the bytes."""
+    """Flush *fig* to PNG bytes."""
     buf = io.BytesIO()
     fig.savefig(buf, format="png", bbox_inches="tight", dpi=100)
-    plt.close(fig)
     return buf.getvalue()
 
 
@@ -192,29 +204,29 @@ def run_scatter(
     _require_columns(frame, cols)
 
     title = settings.title or f"{settings.x_col} vs {settings.y_col}"
-    fig, ax = plt.subplots()
 
-    if settings.hue_col:
-        # Filter NaN values so empty NaN groups don't create empty legend labels
-        valid_hue_series = frame[settings.hue_col].dropna()
-        groups = sorted(valid_hue_series.astype(str).unique())
-        for group in groups:
-            mask = frame[settings.hue_col].astype(str) == group
-            ax.scatter(
-                frame.loc[mask, settings.x_col],
-                frame.loc[mask, settings.y_col],
-                label=str(group),
-            )
-        if groups:
-            ax.legend(title=settings.hue_col)
-    else:
-        ax.scatter(frame[settings.x_col], frame[settings.y_col])
+    with _figure() as (fig, ax):
+        if settings.hue_col:
+            # Filter NaN values so empty NaN groups don't create empty legend labels
+            valid_hue_series = frame[settings.hue_col].dropna()
+            groups = sorted(valid_hue_series.astype(str).unique())
+            for group in groups:
+                mask = frame[settings.hue_col].astype(str) == group
+                ax.scatter(
+                    frame.loc[mask, settings.x_col],
+                    frame.loc[mask, settings.y_col],
+                    label=str(group),
+                )
+            if groups:
+                ax.legend(title=settings.hue_col)
+        else:
+            ax.scatter(frame[settings.x_col], frame[settings.y_col])
 
-    ax.set_xlabel(settings.x_col)
-    ax.set_ylabel(settings.y_col)
-    ax.set_title(title)
+        ax.set_xlabel(settings.x_col)
+        ax.set_ylabel(settings.y_col)
+        ax.set_title(title)
 
-    plot_ref = _emit(context, _png_bytes(fig))
+        plot_ref = _emit(context, _png_bytes(fig))
     log(f"scatter plot: {title} ({len(frame)} points)")
     return {"plot": plot_ref}
 
@@ -232,13 +244,13 @@ def run_histogram(
     _require_columns(frame, [settings.column])
 
     title = settings.title or settings.column
-    fig, ax = plt.subplots()
-    ax.hist(frame[settings.column].dropna(), bins=settings.bins)
-    ax.set_xlabel(settings.column)
-    ax.set_ylabel("Count")
-    ax.set_title(title)
+    with _figure() as (fig, ax):
+        ax.hist(frame[settings.column].dropna(), bins=settings.bins)
+        ax.set_xlabel(settings.column)
+        ax.set_ylabel("Count")
+        ax.set_title(title)
 
-    plot_ref = _emit(context, _png_bytes(fig))
+        plot_ref = _emit(context, _png_bytes(fig))
     log(f"histogram: {settings.column} ({settings.bins} bins)")
     return {"plot": plot_ref}
 
@@ -259,25 +271,26 @@ def run_box(
     _require_columns(frame, cols)
 
     title = settings.title or settings.column
-    fig, ax = plt.subplots()
+    with _figure() as (fig, ax):
+        if settings.group_by:
+            # Coerce groups to strings to avoid TypeError on mixed types and sort stably
+            valid_rows = frame.dropna(subset=[settings.column, settings.group_by])
+            if valid_rows.empty:
+                raise ValueError("box plot needs rows with both a value and a group")
+            group_strings = valid_rows[settings.group_by].astype(str)
+            groups = sorted(group_strings.unique())
+            data_per_group = [
+                valid_rows.loc[group_strings == g, settings.column].tolist() for g in groups
+            ]
+            ax.boxplot(data_per_group, tick_labels=groups)
+            ax.set_xlabel(settings.group_by)
+        else:
+            ax.boxplot(frame[settings.column].dropna().tolist(), tick_labels=[settings.column])
 
-    if settings.group_by:
-        # Coerce groups to strings to avoid TypeError on mixed types and sort stably
-        valid_rows = frame.dropna(subset=[settings.column, settings.group_by])
-        group_strings = valid_rows[settings.group_by].astype(str)
-        groups = sorted(group_strings.unique())
-        data_per_group = [
-            valid_rows.loc[group_strings == g, settings.column].tolist() for g in groups
-        ]
-        ax.boxplot(data_per_group, tick_labels=groups)
-        ax.set_xlabel(settings.group_by)
-    else:
-        ax.boxplot(frame[settings.column].dropna().tolist(), tick_labels=[settings.column])
+        ax.set_ylabel(settings.column)
+        ax.set_title(title)
 
-    ax.set_ylabel(settings.column)
-    ax.set_title(title)
-
-    plot_ref = _emit(context, _png_bytes(fig))
+        plot_ref = _emit(context, _png_bytes(fig))
     log(f"box plot: {settings.column}")
     return {"plot": plot_ref}
 
@@ -301,14 +314,14 @@ def run_bar(
     x_labels = [str(k) for k in grouped.index.tolist()]
     y_heights = [float(v) for v in grouped.tolist()]
 
-    fig, ax = plt.subplots()
-    ax.bar(x_labels, y_heights)
-    ax.set_xlabel(settings.x_col)
-    ax.set_ylabel(settings.y_col)
-    ax.set_title(title)
-    ax.tick_params(axis="x", rotation=45)
+    with _figure() as (fig, ax):
+        ax.bar(x_labels, y_heights)
+        ax.set_xlabel(settings.x_col)
+        ax.set_ylabel(settings.y_col)
+        ax.set_title(title)
+        ax.tick_params(axis="x", rotation=45)
 
-    plot_ref = _emit(context, _png_bytes(fig))
+        plot_ref = _emit(context, _png_bytes(fig))
     log(f"bar chart: {title} ({len(x_labels)} bars)")
     return {"plot": plot_ref}
 
@@ -326,14 +339,14 @@ def run_line(
     _require_columns(frame, [settings.x_col, settings.y_col])
 
     title = settings.title or f"{settings.y_col} over {settings.x_col}"
-    fig, ax = plt.subplots()
-    ax.plot(frame[settings.x_col], frame[settings.y_col])
-    ax.set_xlabel(settings.x_col)
-    ax.set_ylabel(settings.y_col)
-    ax.set_title(title)
-    ax.tick_params(axis="x", rotation=45)
+    with _figure() as (fig, ax):
+        ax.plot(frame[settings.x_col], frame[settings.y_col])
+        ax.set_xlabel(settings.x_col)
+        ax.set_ylabel(settings.y_col)
+        ax.set_title(title)
+        ax.tick_params(axis="x", rotation=45)
 
-    plot_ref = _emit(context, _png_bytes(fig))
+        plot_ref = _emit(context, _png_bytes(fig))
     log(f"line chart: {title} ({len(frame)} points)")
     return {"plot": plot_ref}
 
@@ -358,21 +371,21 @@ def run_correlation_heatmap(
     corr = numeric.corr(method=settings.method)
     title = settings.title or "Correlation matrix"
 
-    fig, ax = plt.subplots(figsize=(max(4, corr.shape[1]), max(3, corr.shape[0])))
-    im = ax.imshow(corr.values, vmin=-1, vmax=1, cmap="coolwarm", aspect="auto")
-    fig.colorbar(im, ax=ax)
-    ax.set_xticks(range(len(corr.columns)))
-    ax.set_yticks(range(len(corr.columns)))
-    ax.set_xticklabels(list(corr.columns), rotation=45, ha="right")
-    ax.set_yticklabels(list(corr.columns))
-    ax.set_title(title)
+    with _figure(figsize=(max(4, corr.shape[1]), max(3, corr.shape[0]))) as (fig, ax):
+        im = ax.imshow(corr.values, vmin=-1, vmax=1, cmap="coolwarm", aspect="auto")
+        fig.colorbar(im, ax=ax)
+        ax.set_xticks(range(len(corr.columns)))
+        ax.set_yticks(range(len(corr.columns)))
+        ax.set_xticklabels(list(corr.columns), rotation=45, ha="right")
+        ax.set_yticklabels(list(corr.columns))
+        ax.set_title(title)
 
-    for i in range(corr.shape[0]):
-        for j in range(corr.shape[1]):
-            ax.text(j, i, f"{corr.iloc[i, j]:.2f}", ha="center", va="center", fontsize=8)
+        for i in range(corr.shape[0]):
+            for j in range(corr.shape[1]):
+                ax.text(j, i, f"{corr.iloc[i, j]:.2f}", ha="center", va="center", fontsize=8)
 
-    fig.tight_layout()
-    plot_ref = _emit(context, _png_bytes(fig))
+        fig.tight_layout()
+        plot_ref = _emit(context, _png_bytes(fig))
     log(f"correlation heatmap: {settings.method} ({corr.shape[1]} columns)")
     return {"plot": plot_ref}
 

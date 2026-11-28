@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
 
@@ -237,6 +238,19 @@ def test_visualization_rejects_empty_dataset(context: BlockContext) -> None:
             context=context,
             log=lambda _: None,
         )
+
+
+def test_box_without_valid_grouped_rows_closes_figure(context: BlockContext) -> None:
+    no_values = Dataset(pd.DataFrame({"y": [None, None], "g": ["a", "b"]}))
+    before = len(plt.get_fignums())
+    with pytest.raises(ValueError, match="rows with both a value and a group"):
+        run_box(
+            config={"column": "y", "group_by": "g"},
+            inputs={"data": no_values},
+            context=context,
+            log=lambda _: None,
+        )
+    assert len(plt.get_fignums()) == before
 
 
 def test_visualization_pipeline_wiring() -> None:
