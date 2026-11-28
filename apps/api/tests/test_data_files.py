@@ -13,7 +13,8 @@ from operad_studio.api.data_file_store import (
 )
 from operad_studio.api.db import Base, SessionLocal, engine
 from operad_studio.api.errors import UnknownProjectError
-from operad_studio.api.models import DataFile, Project
+from operad_studio.api.main import app
+from operad_studio.api.models import DataFile, PipelineRun, Project
 from operad_studio.api.project_store import ProjectStore
 from operad_studio.migrations.runner import migrate
 
@@ -27,11 +28,13 @@ def _migrated_schema() -> None:
 def _clean_data_files() -> Iterator[None]:
     with SessionLocal() as session:
         session.execute(delete(DataFile))
+        session.execute(delete(PipelineRun))
         session.execute(delete(Project))
         session.commit()
     yield
     with SessionLocal() as session:
         session.execute(delete(DataFile))
+        session.execute(delete(PipelineRun))
         session.execute(delete(Project))
         session.commit()
 
@@ -162,6 +165,41 @@ def test_unknown_project_returns_404(client: TestClient) -> None:
 def test_unknown_data_file_returns_404(client: TestClient) -> None:
     assert client.get("/api/data-files/missing").status_code == 404
     assert client.get("/api/data-files/missing/content").status_code == 404
+
+
+def test_delete_data_file_endpoint_removes_metadata_and_bytes(
+    client: TestClient, project_id: str
+) -> None:
+    content = base64.b64encode(b"a,b\n1,2\n").decode()
+    file = client.post(
+        f"/api/projects/{project_id}/data-files",
+        json={"name": "input.csv", "content": content},
+    ).json()
+    path = app.state.data_file_store.root / project_id / file["id"]
+    assert path.is_file()
+
+    deleted = client.delete(f"/api/data-files/{file['id']}")
+
+    assert deleted.status_code == 204
+    assert not path.exists()
+    assert client.get(f"/api/data-files/{file['id']}").status_code == 404
+    assert client.get(f"/api/data-files/{file['id']}/content").status_code == 404
+    assert client.delete(f"/api/data-files/{file['id']}").status_code == 404
+
+
+def test_delete_data_file_is_rejected_while_a_run_is_active(
+    client: TestClient, project_id: str
+) -> None:
+    file = client.post(
+        f"/api/projects/{project_id}/data-files",
+        json={"name": "input.csv", "content": base64.b64encode(b"a,b\n1,2\n").decode()},
+    ).json()
+    app.state.supervisor.store.create_run("b" * 32, "running", ["step"], project_id=project_id)
+
+    response = client.delete(f"/api/data-files/{file['id']}")
+
+    assert response.status_code == 409
+    assert client.get(f"/api/data-files/{file['id']}").status_code == 200
 
 
 def test_invalid_base64_returns_422(client: TestClient, project_id: str) -> None:
