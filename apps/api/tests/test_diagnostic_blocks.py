@@ -13,6 +13,7 @@ from operad_studio.artifacts.models import ArtifactRef
 from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.blocks import Dataset, Model, diagnostics
 from operad_studio.blocks.context import BlockContext
+from operad_studio.blocks.contracts import ContextualLoggingBlockRunner
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -98,3 +99,54 @@ def test_precision_recall_uses_average_precision(
     assert curve.get_drawstyle() == "steps-post"
     np.testing.assert_allclose(np.asarray(curve.get_xdata(), dtype=float), [1, 1, 0])
     np.testing.assert_allclose(np.asarray(curve.get_ydata(), dtype=float), [2 / 5, 2 / 3, 1])
+
+
+@pytest.mark.parametrize(
+    ("runner", "metric"),
+    [
+        (diagnostics.run_roc_curve, "AUC"),
+        (diagnostics.run_precision_recall_curve, "AP"),
+    ],
+)
+def test_class_curves_use_one_vs_rest_and_skip_absent_labels(
+    runner: ContextualLoggingBlockRunner,
+    metric: str,
+    context: BlockContext,
+    plotted_axes: list[Axes],
+) -> None:
+    x = pd.DataFrame({"signal": [0, 1, 2, 3]})
+    estimator = DecisionTreeClassifier(random_state=0).fit(x, ["a", "b", "c", "d"])
+    data = Dataset(x.iloc[:3].assign(actual=["a", "b", "c"]))
+
+    runner(
+        config={"target": "actual"},
+        inputs={"model": Model(estimator), "data": data},
+        context=context,
+        log=lambda _: None,
+    )
+
+    assert plotted_axes[0].get_legend_handles_labels()[1][:3] == [
+        f"{label} ({metric} = 1.000)" for label in ("a", "b", "c")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("actual", "message"),
+    [
+        (["negative"] * 5, "at least two classes"),
+        (["unknown"] * 5, "was not trained on"),
+    ],
+)
+def test_class_curves_reject_undefined_label_sets(
+    actual: list[str],
+    message: str,
+    binary_inputs: dict[str, Model | Dataset],
+    context: BlockContext,
+) -> None:
+    data = binary_inputs["data"]
+    assert isinstance(data, Dataset)
+    inputs = {**binary_inputs, "data": Dataset(data.frame.assign(actual=actual))}
+    with pytest.raises(ValueError, match=message):
+        diagnostics.run_roc_curve(
+            config={"target": "actual"}, inputs=inputs, context=context, log=lambda _: None
+        )
