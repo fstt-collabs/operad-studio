@@ -89,6 +89,27 @@ class PipelineStore:
             row = session.get(Pipeline, pipeline_id)
             return self._detail(row) if row is not None else None
 
+    def update(
+        self, pipeline_id: str, name: str, definition: PipelineDefinition
+    ) -> PipelineDetail | None:
+        """Replace a stored pipeline's name and definition."""
+        stripped = name.strip()
+        if not stripped:
+            raise ValueError("pipeline name cannot be blank")
+        with self._sessions() as session:
+            row = session.get(Pipeline, pipeline_id)
+            if row is None:
+                return None
+            row.name = stripped
+            row.definition = definition.model_dump(mode="json")
+            row.updated_at = datetime.now(UTC)
+            try:
+                session.commit()
+            except IntegrityError as error:
+                session.rollback()
+                raise DuplicatePipelineNameError(stripped) from error
+        return self._detail(row)
+
     @staticmethod
     def _detail(row: Pipeline) -> PipelineDetail:
         try:
