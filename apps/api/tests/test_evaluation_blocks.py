@@ -238,3 +238,41 @@ def test_evaluation_rejects_empty_dataset() -> None:
             inputs={"model": Model(estimator=clf), "data": empty},
             log=lambda _: None,
         )
+
+
+def test_evaluation_feature_subset_and_validation() -> None:
+    df = pd.DataFrame(
+        {
+            "x1": [1.0, 2.0, 3.0, 4.0, 5.0],
+            "extra": [99.0, 88.0, 77.0, 66.0, 55.0],
+            "target": [2.0, 4.0, 6.0, 8.0, 10.0],
+        }
+    )
+    reg = LinearRegression().fit(df[["x1"]], df["target"])
+    result = run_regression_metrics(
+        config={"target": "target", "features": ["x1"]},
+        inputs={"model": Model(estimator=reg), "data": Dataset(frame=df)},
+        log=lambda _: None,
+    )
+    assert result["metrics"].values["r2"] == pytest.approx(1.0)
+
+    with pytest.raises(ValueError, match="duplicate column names"):
+        run_regression_metrics(
+            config={"target": "target", "features": ["x1", "x1"]},
+            inputs={"model": Model(estimator=reg), "data": Dataset(frame=df)},
+            log=lambda _: None,
+        )
+
+    with pytest.raises(ValueError, match="cannot also be a feature"):
+        run_regression_metrics(
+            config={"target": "target", "features": ["x1", "target"]},
+            inputs={"model": Model(estimator=reg), "data": Dataset(frame=df)},
+            log=lambda _: None,
+        )
+
+    with pytest.raises(ValueError, match="missing feature columns: nope"):
+        run_regression_metrics(
+            config={"target": "target", "features": ["nope"]},
+            inputs={"model": Model(estimator=reg), "data": Dataset(frame=df)},
+            log=lambda _: None,
+        )
