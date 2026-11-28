@@ -101,6 +101,15 @@ def test_artifact_load_returns_ref_and_checks_kind(
             log=lambda _: None,
         )
 
+    with pytest.raises(ValueError, match="artifact_id cannot be blank"):
+        run_artifact_load(
+            config={"artifact_id": "   "},
+            inputs={},
+            context=context,
+            log=lambda _: None,
+        )
+
+
 
 def test_model_load_rehydrates_estimator_and_transformer(
     store: ArtifactStore, context: BlockContext
