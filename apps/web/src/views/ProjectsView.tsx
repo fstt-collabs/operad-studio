@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { api } from '../api/client'
@@ -9,6 +9,7 @@ import { LayersIcon } from '../components/icons'
 export function ProjectsView() {
   const [projects, setProjects] = useState<ProjectInfo[]>([])
   const [loading, setLoading] = useState(true)
+  const [reloadKey, setReloadKey] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [projectName, setProjectName] = useState('')
   const [creating, setCreating] = useState(false)
@@ -38,7 +39,7 @@ export function ProjectsView() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [reloadKey])
 
   async function handleCreateProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -127,6 +128,17 @@ export function ProjectsView() {
         <Alert variant="destructive">
           <AlertTitle><h2>Could not load projects</h2></AlertTitle>
           <AlertDescription className="wrap-anywhere">{error}</AlertDescription>
+          <AlertAction>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setReloadKey((current) => current + 1)}
+              disabled={loading}
+            >
+              {loading ? 'Retrying…' : 'Retry'}
+            </Button>
+          </AlertAction>
         </Alert>
       )}
 
