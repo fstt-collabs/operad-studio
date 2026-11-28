@@ -5,9 +5,13 @@ from __future__ import annotations
 import inspect
 from inspect import Parameter
 
+from operad_studio.blocks.artifacts import ARTIFACT_BLOCKS, ARTIFACT_RUNNERS
 from operad_studio.blocks.builtins import BUILTIN_BLOCKS, BUILTIN_RUNNERS
 from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike
+from operad_studio.blocks.deep_learning import DEEP_LEARNING_BLOCKS, DEEP_LEARNING_RUNNERS
+from operad_studio.blocks.evaluation import EVAL_BLOCKS, EVAL_RUNNERS
 from operad_studio.blocks.real import REAL_BLOCKS, REAL_RUNNERS
+from operad_studio.blocks.visualization import VIZ_BLOCKS, VIZ_RUNNERS
 
 
 class UnknownBlockError(KeyError):
@@ -56,7 +60,14 @@ class BlockRegistry:
 def builtin_registry() -> BlockRegistry:
     """Create a registry with the mock and real built-in blocks."""
     registry = BlockRegistry()
-    for block in (*BUILTIN_BLOCKS, *REAL_BLOCKS):
+    for block in (
+        *BUILTIN_BLOCKS,
+        *REAL_BLOCKS,
+        *DEEP_LEARNING_BLOCKS,
+        *VIZ_BLOCKS,
+        *ARTIFACT_BLOCKS,
+        *EVAL_BLOCKS,
+    ):
         registry.register(block)
     return registry
 
@@ -122,7 +133,14 @@ class BlockRunnerRegistry:
 def builtin_runner_registry() -> BlockRunnerRegistry:
     """Create a registry with runners for the mock and real built-in blocks."""
     registry = BlockRunnerRegistry()
-    for block_id, runner in {**BUILTIN_RUNNERS, **REAL_RUNNERS}.items():
+    for block_id, runner in {
+        **BUILTIN_RUNNERS,
+        **REAL_RUNNERS,
+        **DEEP_LEARNING_RUNNERS,
+        **VIZ_RUNNERS,
+        **ARTIFACT_RUNNERS,
+        **EVAL_RUNNERS,
+    }.items():
         registry.register(block_id, runner)
     return registry
 

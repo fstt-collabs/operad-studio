@@ -15,12 +15,24 @@ import sys
 import time
 from importlib import import_module
 from pathlib import Path
+from typing import Protocol
 from urllib.error import URLError
-from urllib.request import urlopen
+from urllib.request import ProxyHandler, build_opener
 
 cli = import_module("operad_studio.cli.main")
 from operad_studio.migrations.runner import migrate
 from operad_studio.paths import AppPaths, find_repo_root, get_paths
+
+# The API is always on this machine; environment proxies must not intercept it.
+# An empty ProxyHandler suppresses build_opener's environment-based one.
+_health_opener = build_opener(ProxyHandler({}))
+urlopen = _health_opener.open
+
+
+class _PollableProcess(Protocol):
+    """The only process operation needed while waiting for the API."""
+
+    def poll(self) -> int | None: ...
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -244,14 +256,16 @@ def _terminate(process: subprocess.Popen) -> None:
 
 
 def _wait_for_api(
-    process: subprocess.Popen,
+    process: _PollableProcess,
     host: str,
     port: int,
     *,
     timeout: float = 30,
 ) -> bool:
     """Wait for FastAPI health before starting Vite and triggering UI requests."""
-    connect_host = "127.0.0.1" if host in {"0.0.0.0", "::"} else host
+    connect_host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
+    if ":" in connect_host:
+        connect_host = f"[{connect_host}]"
     url = f"http://{connect_host}:{port}/api/health"
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
