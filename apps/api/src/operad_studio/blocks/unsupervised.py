@@ -92,9 +92,7 @@ class PcaConfig(_UnsupervisedTrainConfig):
 
 
 class TruncatedSvdConfig(_UnsupervisedTrainConfig):
-    n_components: int = Field(
-        default=2, ge=1, description="Desired dimensionality of output data."
-    )
+    n_components: int = Field(default=2, ge=1, description="Desired dimensionality of output data.")
     n_iter: int = Field(
         default=5, ge=1, description="Number of iterations for randomized SVD solver."
     )
