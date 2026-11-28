@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 export type Route =
   | { name: 'projects' }
-  | { name: 'project-detail'; projectId: string }
+  | { name: 'project-detail'; projectId: string; section: string }
   | { name: 'pipeline-editor'; projectId: string; pipelineId: string; runId?: string }
   | { name: 'runs'; projectId: string }
   | { name: 'run-detail'; projectId: string; runId: string }
@@ -26,7 +26,8 @@ export function parseHash(hash: string): Route {
 
   // #/projects/:id
   if (parts.length === 2 && parts[0] === 'projects' && parts[1]) {
-    return { name: 'project-detail', projectId: parts[1] }
+    const section = params.get('section') ?? 'pipelines'
+    return { name: 'project-detail', projectId: parts[1], section: ['files', 'runs', 'artifacts'].includes(section) ? section : 'pipelines' }
   }
 
   // #/projects/:id/pipelines/:pipelineId
