@@ -9,7 +9,7 @@ from typing import Any, Literal
 import pandas as pd
 from pydantic import BaseModel, Field
 from sklearn.cluster import DBSCAN, AgglomerativeClustering, KMeans
-from sklearn.decomposition import PCA
+from sklearn.decomposition import PCA, TruncatedSVD
 from sklearn.mixture import GaussianMixture
 
 from operad_studio.artifacts.models import ArtifactRef
@@ -91,6 +91,16 @@ class PcaConfig(_UnsupervisedTrainConfig):
     random_state: int | None = Field(default=None, description="Random seed for reproducibility.")
 
 
+class TruncatedSvdConfig(_UnsupervisedTrainConfig):
+    n_components: int = Field(
+        default=2, ge=1, description="Desired dimensionality of output data."
+    )
+    n_iter: int = Field(
+        default=5, ge=1, description="Number of iterations for randomized SVD solver."
+    )
+    random_state: int | None = Field(default=None, description="Random seed for reproducibility.")
+
+
 KMEANS = BlockDefinition.from_config_model(
     id="model.kmeans",
     name="K-Means",
@@ -137,6 +147,16 @@ PCA_BLOCK = BlockDefinition.from_config_model(
     version="0.1.0",
     description="Fit a Principal Component Analysis model and emit it as a model artifact.",
     config_model=PcaConfig,
+    inputs=_MODEL_INPUTS,
+    outputs=_MODEL_OUTPUTS,
+)
+
+TRUNCATED_SVD = BlockDefinition.from_config_model(
+    id="model.truncated_svd",
+    name="Truncated SVD",
+    version="0.1.0",
+    description="Fit a Truncated SVD dimensionality-reduction model and emit it as an artifact.",
+    config_model=TruncatedSvdConfig,
     inputs=_MODEL_INPUTS,
     outputs=_MODEL_OUTPUTS,
 )
@@ -280,12 +300,31 @@ def run_pca(
     )
 
 
+def run_truncated_svd(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any], context: BlockContext, log: LogSink
+) -> Mapping[str, Any]:
+    """Fit a TruncatedSVD dimensionality-reduction model and emit it as a model artifact."""
+    return _fit_unsupervised(
+        config=config,
+        inputs=inputs,
+        context=context,
+        log=log,
+        config_type=TruncatedSvdConfig,
+        build_estimator=lambda s: TruncatedSVD(
+            n_components=s.n_components,
+            n_iter=s.n_iter,
+            random_state=s.random_state,
+        ),
+    )
+
+
 UNSUPERVISED_BLOCKS: tuple[BlockDefinition, ...] = (
     KMEANS,
     DBSCAN_BLOCK,
     AGGLOMERATIVE_CLUSTERING,
     GAUSSIAN_MIXTURE,
     PCA_BLOCK,
+    TRUNCATED_SVD,
 )
 UNSUPERVISED_RUNNERS: dict[str, BlockRunnerLike] = {
     "model.kmeans": run_kmeans,
@@ -293,4 +332,5 @@ UNSUPERVISED_RUNNERS: dict[str, BlockRunnerLike] = {
     "model.agglomerative_clustering": run_agglomerative_clustering,
     "model.gaussian_mixture": run_gaussian_mixture,
     "model.pca": run_pca,
+    "model.truncated_svd": run_truncated_svd,
 }
