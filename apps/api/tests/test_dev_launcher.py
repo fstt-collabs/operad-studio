@@ -5,6 +5,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import URLError
+from urllib.request import ProxyHandler
 
 from scripts import dev
 
@@ -141,3 +142,15 @@ def test_wait_for_api_uses_localhost_for_wildcard_bind_address() -> None:
         assert dev._wait_for_api(_RunningProcess(), "0.0.0.0", 8000)
 
     open_url.assert_called_once_with("http://127.0.0.1:8000/api/health", timeout=0.5)
+
+
+def test_wait_for_api_uses_ipv6_loopback_for_ipv6_wildcard() -> None:
+    with patch.object(dev, "urlopen", return_value=_HealthyResponse()) as open_url:
+        assert dev._wait_for_api(_RunningProcess(), "::", 8000)
+
+    open_url.assert_called_once_with("http://[::1]:8000/api/health", timeout=0.5)
+
+
+def test_health_check_ignores_environment_proxies() -> None:
+    handlers = vars(dev._health_opener).get("handlers", [])
+    assert not any(isinstance(handler, ProxyHandler) for handler in handlers)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -94,10 +94,12 @@ export function RunDetailView({ projectId, runId }: RunDetailViewProps) {
   const [logFilter, setLogFilter] = useState('all')
   const [pipelineId, setPipelineId] = useState<string | null>(null)
   const pipelineName = run?.pipeline
+  const runActive = useRef(true)
 
   useEffect(() => {
     let cancelled = false
     let timer: number | undefined
+    runActive.current = true
     async function load() {
       try {
         const next = await api.runs.get(runId)
@@ -105,13 +107,17 @@ export function RunDetailView({ projectId, runId }: RunDetailViewProps) {
         setRun(next)
         setError(null)
         setLoading(false)
-        if (next.status === 'pending' || next.status === 'running') {
+        runActive.current = next.status === 'pending' || next.status === 'running'
+        if (runActive.current) {
           timer = window.setTimeout(() => setRefreshKey((current) => current + 1), 2000)
         }
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : 'Could not load run details')
           setLoading(false)
+          if (runActive.current) {
+            timer = window.setTimeout(() => setRefreshKey((current) => current + 1), 2000)
+          }
         }
       }
     }
