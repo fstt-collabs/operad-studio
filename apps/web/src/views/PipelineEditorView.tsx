@@ -109,6 +109,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   const [validating, setValidating] = useState(false)
   const [saving, setSaving] = useState(false)
   const [startingRun, setStartingRun] = useState(false)
+  const [cancellingRun, setCancellingRun] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [savedMessage, setSavedMessage] = useState<string | null>(null)
 
@@ -396,6 +397,22 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
     }
   }
 
+  async function cancelRun() {
+    if (!activeRun || cancellingRun) return
+    setCancellingRun(true)
+    setSaveError(null)
+    try {
+      await api.runs.cancel(activeRun.id)
+      const detail = await api.runs.get(activeRun.id)
+      setRunDetail(detail)
+      setActiveRun({ id: detail.id, status: detail.status })
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Could not cancel the run')
+    } finally {
+      setCancellingRun(false)
+    }
+  }
+
   if (loading) {
     return <Card role="status"><CardContent className="text-sm text-muted-foreground">Loading pipeline editor…</CardContent></Card>
   }
@@ -434,6 +451,11 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
           <Button size="sm" onClick={() => void startRun()} disabled={saving || startingRun || (activeRun !== null && runInProgress)}>
             <Play data-icon="inline-start" />{startingRun ? 'Starting…' : 'Save and run'}
           </Button>
+          {activeRun && runInProgress && (
+            <Button size="sm" variant="destructive" onClick={() => void cancelRun()} disabled={cancellingRun}>
+              {cancellingRun ? 'Cancelling…' : 'Cancel run'}
+            </Button>
+          )}
           <Button size="sm" variant="outline" onClick={() => void savePipeline()} disabled={saving || startingRun || !hasUnsavedChanges}>
             {saving ? 'Saving…' : pipelineId === 'new' && !createdPipelineId ? 'Save pipeline' : 'Save changes'}
           </Button>
