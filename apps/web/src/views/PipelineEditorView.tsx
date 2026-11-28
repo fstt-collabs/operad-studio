@@ -47,6 +47,7 @@ type ConfigField = {
   description?: string
   default?: unknown
   enum?: Array<string | number | boolean>
+  anyOf?: Array<{ type?: string }>
   items?: { type?: string }
 }
 
@@ -101,6 +102,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   const [startingRun, setStartingRun] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [savedMessage, setSavedMessage] = useState<string | null>(null)
+  const validationRequest = useRef(0)
 
   const removeBlock = useCallback((id: string) => {
     setNodes((current) => current.filter((node) => node.id !== id))
@@ -120,7 +122,23 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   }, [setNodes])
 
   const nodeTypes = useMemo(() => ({ pipelineBlock: PipelineBlockNode }), [])
-  const selectedNode = nodes.find((node) => node.id === selectedNodeId) ?? null
+  const runResults = useMemo(
+    () => new Map((runDetail?.blocks ?? []).map((block) => [block.block, block])),
+    [runDetail],
+  )
+  const displayNodes = useMemo(() => nodes.map((node) => {
+    const result = runResults.get(node.id)
+    return result ? {
+      ...node,
+      data: {
+        ...node.data,
+        runStatus: result.status,
+        runError: result.error,
+        runOutputs: result.outputs,
+      },
+    } : node
+  }), [nodes, runResults])
+  const selectedNode = displayNodes.find((node) => node.id === selectedNodeId) ?? null
   const definitionById = useMemo(
     () => new Map(definitions.map((definition) => [definition.id, definition])),
     [definitions],
@@ -137,6 +155,8 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
     async function load() {
       setLoading(true)
       setError(null)
+      setActiveRun(null)
+      setCreatedPipelineId(null)
       try {
         const [catalog, context, pipeline, run] = await Promise.all([
           api.blocks.list(),
@@ -153,19 +173,17 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
         setDataFiles(context.data_files)
         setRunDetail(run)
         setLogOpen(run?.status === 'failed')
+        setActiveRun(
+          run && (run.status === 'pending' || run.status === 'running')
+            ? { id: run.id, status: run.status }
+            : null,
+        )
         if (pipeline) {
           setName(pipeline.name)
           const loadedNodes = pipeline.definition.blocks.map((block, index) => {
             const definition = catalog.find((item) => item.id === block.block)
             if (!definition) return null
-            return createNode(
-              block,
-              definition,
-              index,
-              removeBlock,
-              undefined,
-              run?.blocks.find((result) => result.block === block.id),
-            )
+            return createNode(block, definition, index, removeBlock)
           }).filter((node): node is PipelineCanvasNode => node !== null)
           const loadedEdges = pipeline.definition.links.map((link) => linkToEdge(link))
           setNodes(loadedNodes)
@@ -227,12 +245,22 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
 
   useEffect(() => {
     if (loading || definitions.length === 0) return
+    const requestId = ++validationRequest.current
     const timer = window.setTimeout(() => {
       setValidating(true)
+      setValidation(null)
       void api.pipelines.validate({ name: draft.name, blocks: draft.blocks, links: draft.links })
-        .then(setValidation)
-        .catch((err: unknown) => setSaveError(err instanceof Error ? err.message : 'Could not validate the pipeline'))
-        .finally(() => setValidating(false))
+        .then((report) => {
+          if (validationRequest.current === requestId) setValidation(report)
+        })
+        .catch((err: unknown) => {
+          if (validationRequest.current === requestId) {
+            setSaveError(err instanceof Error ? err.message : 'Could not validate the pipeline')
+          }
+        })
+        .finally(() => {
+          if (validationRequest.current === requestId) setValidating(false)
+        })
     }, 350)
     return () => window.clearTimeout(timer)
   }, [definitions.length, draft, loading])
@@ -315,6 +343,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
     setSavedMessage(null)
     const draftSnapshot = serializeDraft(draft)
     try {
+      validationRequest.current += 1
       const report = await api.pipelines.validate({
         name: draft.name,
         blocks: draft.blocks,
@@ -487,7 +516,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
 
         <div className="pipeline-canvas">
           <ReactFlow
-            nodes={nodes}
+            nodes={displayNodes}
             edges={edges}
             nodeTypes={nodeTypes}
             onNodesChange={onNodesChange}
@@ -661,6 +690,7 @@ function ConfigInput({ name, field, required, value, files, onChange }: ConfigIn
       </label>
     )
   }
+  const numericUnion = !field.type && (field.anyOf?.some((option) => option.type === 'integer' || option.type === 'number') ?? false)
   const inputType = field.type === 'integer' || field.type === 'number' ? 'number' : 'text'
   const inputValue = value === undefined || value === null ? '' : String(value)
   return (
@@ -671,7 +701,10 @@ function ConfigInput({ name, field, required, value, files, onChange }: ConfigIn
       ) : (
         <input className="h-9 rounded-md border bg-background px-3 text-sm font-normal" type={inputType} value={inputValue} onChange={(event) => {
           if (inputType === 'number') onChange(event.target.value === '' ? undefined : event.target.valueAsNumber)
-          else onChange(event.target.value)
+          else {
+            const text = event.target.value
+            onChange(numericUnion && text.trim() !== '' && Number.isFinite(Number(text)) ? Number(text) : text)
+          }
         }} />
       )}
       {field.description && <span className="text-xs font-normal text-muted-foreground">{field.description}</span>}
@@ -745,7 +778,6 @@ function createNode(
   index: number,
   onRemove: (id: string) => void,
   position?: { x: number; y: number },
-  runResult?: RunDetail['blocks'][number],
 ): PipelineCanvasNode {
   return {
     id: instance.id,
@@ -755,9 +787,6 @@ function createNode(
       definition,
       config: instance.config,
       onRemove,
-      runStatus: runResult?.status,
-      runError: runResult?.error,
-      runOutputs: runResult?.outputs,
     },
   }
 }

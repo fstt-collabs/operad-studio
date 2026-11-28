@@ -1,5 +1,5 @@
 import { Tabs } from '@base-ui/react/tabs'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -31,6 +31,13 @@ export function ProjectDetailView({ projectId, section }: ProjectDetailViewProps
   const [artifactPreviewError, setArtifactPreviewError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
+  const previewRequest = useRef(0)
+  const artifactPreviewRequest = useRef(0)
+
+  useEffect(() => () => {
+    previewRequest.current += 1
+    artifactPreviewRequest.current += 1
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -79,6 +86,7 @@ export function ProjectDetailView({ projectId, section }: ProjectDetailViewProps
   }
 
   async function handlePreview(fileId: string) {
+    const requestId = ++previewRequest.current
     if (preview?.fileId === fileId) {
       setPreview(null)
       setPreviewError(null)
@@ -92,16 +100,20 @@ export function ProjectDetailView({ projectId, section }: ProjectDetailViewProps
       const response = await fetch(api.dataFiles.getContentUrl(fileId))
       if (!response.ok) throw new Error(`Could not load file preview (${response.status})`)
       const content = await response.text()
+      if (previewRequest.current !== requestId) return
       const maxLength = 64 * 1024
       setPreview({ fileId, content: content.slice(0, maxLength), truncated: content.length > maxLength })
     } catch (err) {
-      setPreviewError(err instanceof Error ? err.message : 'Could not load file preview')
+      if (previewRequest.current === requestId) {
+        setPreviewError(err instanceof Error ? err.message : 'Could not load file preview')
+      }
     } finally {
-      setPreviewLoading(null)
+      if (previewRequest.current === requestId) setPreviewLoading(null)
     }
   }
 
   async function handleArtifactPreview(artifactId: string, kind: string, block: string) {
+    const requestId = ++artifactPreviewRequest.current
     if (artifactPreview?.id === artifactId) {
       setArtifactPreview(null)
       setArtifactPreviewError(null)
@@ -114,11 +126,15 @@ export function ProjectDetailView({ projectId, section }: ProjectDetailViewProps
       const response = await fetch(api.artifacts.getContentUrl(artifactId))
       if (!response.ok) throw new Error(`Could not load artifact (${response.status})`)
       const dataUrl = await readBlobAsDataUrl(await response.blob())
-      setArtifactPreview({ id: artifactId, dataUrl, kind, block })
+      if (artifactPreviewRequest.current === requestId) {
+        setArtifactPreview({ id: artifactId, dataUrl, kind, block })
+      }
     } catch (err) {
-      setArtifactPreviewError(err instanceof Error ? err.message : 'Could not load artifact preview')
+      if (artifactPreviewRequest.current === requestId) {
+        setArtifactPreviewError(err instanceof Error ? err.message : 'Could not load artifact preview')
+      }
     } finally {
-      setArtifactPreviewLoading(null)
+      if (artifactPreviewRequest.current === requestId) setArtifactPreviewLoading(null)
     }
   }
 
@@ -322,7 +338,7 @@ export function ProjectDetailView({ projectId, section }: ProjectDetailViewProps
           <CardHeader className="grid-cols-[1fr_auto]">
             <div>
               <CardTitle><h2>Recent runs</h2></CardTitle>
-              <CardDescription>{runs.length} of {context.runs.length} shown</CardDescription>
+              <CardDescription>{Math.min(runs.length, 5)} of {runs.length} shown</CardDescription>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
               <ResourceFilters query={query} onQueryChange={setQuery} label="runs" sortOrder={sortOrder} onSortChange={setSortOrder} />
