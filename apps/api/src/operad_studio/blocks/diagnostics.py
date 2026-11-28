@@ -245,7 +245,7 @@ def run_residual_plot(
         ax.axhline(0, linestyle="--", color="gray")
         ax.set(
             xlabel="Predicted value",
-            ylabel="Residual (actual − predicted)",
+            ylabel="Residual (actual - predicted)",
             title=settings.title or "Residual plot",
         )
         plot = emit_plot(context, fig)
