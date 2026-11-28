@@ -9,6 +9,7 @@ from operad_studio.blocks.artifacts import ARTIFACT_BLOCKS, ARTIFACT_RUNNERS
 from operad_studio.blocks.builtins import BUILTIN_BLOCKS, BUILTIN_RUNNERS
 from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike
 from operad_studio.blocks.deep_learning import DEEP_LEARNING_BLOCKS, DEEP_LEARNING_RUNNERS
+from operad_studio.blocks.evaluation import EVAL_BLOCKS, EVAL_RUNNERS
 from operad_studio.blocks.real import REAL_BLOCKS, REAL_RUNNERS
 from operad_studio.blocks.visualization import VIZ_BLOCKS, VIZ_RUNNERS
 
@@ -65,6 +66,7 @@ def builtin_registry() -> BlockRegistry:
         *DEEP_LEARNING_BLOCKS,
         *VIZ_BLOCKS,
         *ARTIFACT_BLOCKS,
+        *EVAL_BLOCKS,
     ):
         registry.register(block)
     return registry
@@ -137,6 +139,7 @@ def builtin_runner_registry() -> BlockRunnerRegistry:
         **DEEP_LEARNING_RUNNERS,
         **VIZ_RUNNERS,
         **ARTIFACT_RUNNERS,
+        **EVAL_RUNNERS,
     }.items():
         registry.register(block_id, runner)
     return registry
