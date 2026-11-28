@@ -10,7 +10,13 @@ import pandas as pd
 from numpy.typing import NDArray
 from pydantic import BaseModel, Field
 from sklearn.base import is_classifier
-from sklearn.metrics import auc, average_precision_score, precision_recall_curve, roc_curve
+from sklearn.metrics import (
+    ConfusionMatrixDisplay,
+    auc,
+    average_precision_score,
+    precision_recall_curve,
+    roc_curve,
+)
 
 from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.contracts import BlockDefinition, Port
@@ -172,4 +178,34 @@ def run_precision_recall_curve(
         ax.legend(loc="lower left")
         plot = emit_plot(context, fig)
     log(f"precision-recall curve: {len(curves)} class curve(s)")
+    return {"plot": plot}
+
+
+CONFUSION_MATRIX = BlockDefinition.from_config_model(
+    id="viz.confusion_matrix",
+    name="Confusion matrix",
+    version="0.1.0",
+    description="Show actual and predicted class counts for a fitted classifier as a heatmap.",
+    config_model=TargetPlotConfig,
+    inputs=_DATA_INPUTS,
+    outputs=_PLOT_OUTPUTS,
+)
+
+
+def run_confusion_matrix(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any], context: BlockContext, log: LogSink
+) -> Mapping[str, Any]:
+    settings = TargetPlotConfig.model_validate(config)
+    estimator, x, actual = _prediction_inputs(inputs, settings)
+    labels = _class_labels(estimator, actual)
+    predicted = estimator.predict(x)
+
+    with plot_figure() as (fig, ax):
+        ConfusionMatrixDisplay.from_predictions(
+            actual, predicted, labels=labels, cmap="Blues", values_format="d", ax=ax
+        )
+        ax.tick_params(axis="x", labelrotation=45)
+        ax.set_title(settings.title or "Confusion matrix")
+        plot = emit_plot(context, fig)
+    log(f"confusion matrix: {len(labels)} classes across {len(actual)} rows")
     return {"plot": plot}
