@@ -8,6 +8,7 @@ import pytest
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from sklearn.ensemble import VotingClassifier
+from sklearn.linear_model import LinearRegression
 from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
 
@@ -198,3 +199,37 @@ def test_confusion_matrix_rows_are_actual_and_columns_are_predicted(
     assert [label.get_text() for label in ax.get_xticklabels()] == ["negative", "positive"]
     assert ax.get_ylabel() == "True label"
     assert ax.get_xlabel() == "Predicted label"
+
+
+def test_residual_plot_uses_prediction_and_actual_minus_prediction(
+    context: BlockContext, plotted_axes: list[Axes]
+) -> None:
+    x = pd.DataFrame({"signal": [0, 1, 2]})
+    estimator = LinearRegression().fit(x, [1, 3, 5])
+    diagnostics.run_residual_plot(
+        config={"target": "actual"},
+        inputs={"model": Model(estimator), "data": Dataset(x.assign(actual=[0, 3, 7]))},
+        context=context,
+        log=lambda _: None,
+    )
+
+    ax = plotted_axes[0]
+    np.testing.assert_allclose(
+        np.asarray(ax.collections[0].get_offsets(), dtype=float),
+        [[1, -1], [3, 0], [5, 2]],
+        atol=1e-12,
+    )
+    np.testing.assert_array_equal(ax.lines[0].get_ydata(), [0, 0])
+
+
+def test_residual_plot_rejects_non_finite_targets(context: BlockContext) -> None:
+    x = pd.DataFrame({"signal": [0, 1]})
+    estimator = LinearRegression().fit(x, [1, 2])
+
+    with pytest.raises(ValueError, match="require finite target"):
+        diagnostics.run_residual_plot(
+            config={"target": "actual"},
+            inputs={"model": Model(estimator), "data": Dataset(x.assign(actual=[1, np.inf]))},
+            context=context,
+            log=lambda _: None,
+        )
