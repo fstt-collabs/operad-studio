@@ -69,6 +69,7 @@ export function PipelineEditorView({ projectId, pipelineId }: PipelineEditorView
   const [validation, setValidation] = useState<ValidationReport | null>(null)
   const [validating, setValidating] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [startingRun, setStartingRun] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [savedMessage, setSavedMessage] = useState<string | null>(null)
 
@@ -178,8 +179,8 @@ export function PipelineEditorView({ projectId, pipelineId }: PipelineEditorView
     addBlock(definition, flowInstance.screenToFlowPosition({ x: event.clientX, y: event.clientY }))
   }
 
-  async function savePipeline() {
-    if (saving) return
+  async function savePipeline(redirectAfterCreate = true): Promise<string | null> {
+    if (saving) return null
     setSaving(true)
     setSaveError(null)
     setSavedMessage(null)
@@ -192,20 +193,41 @@ export function PipelineEditorView({ projectId, pipelineId }: PipelineEditorView
       setValidation(report)
       if (!report.valid) {
         setSaveError('Fix the validation issues before saving this pipeline.')
-        return
+        return null
       }
       const payload = { name: draft.name, definition: draft }
       if (pipelineId === 'new') {
         const saved = await api.pipelines.create(projectId, payload)
-        window.location.hash = `#/projects/${encodeURIComponent(projectId)}/pipelines/${encodeURIComponent(saved.id)}`
+        if (redirectAfterCreate) {
+          window.location.hash = `#/projects/${encodeURIComponent(projectId)}/pipelines/${encodeURIComponent(saved.id)}`
+        }
+        return saved.id
       } else {
         await api.pipelines.update(pipelineId, payload)
         setSavedMessage('Pipeline saved.')
+        return pipelineId
       }
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Could not save the pipeline')
+      return null
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function startRun() {
+    if (startingRun) return
+    setStartingRun(true)
+    setSaveError(null)
+    try {
+      const savedPipelineId = await savePipeline(false)
+      if (!savedPipelineId) return
+      const started = await api.runs.start({ pipeline_id: savedPipelineId })
+      window.location.hash = `#/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(started.run_id)}`
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Could not start the run')
+    } finally {
+      setStartingRun(false)
     }
   }
 
@@ -243,9 +265,14 @@ export function PipelineEditorView({ projectId, pipelineId }: PipelineEditorView
           <label htmlFor="pipeline-name" className="text-sm font-medium">Pipeline name</label>
           <input id="pipeline-name" value={name} maxLength={100} onChange={(event) => { setName(event.target.value); setSavedMessage(null) }} className="h-9 w-full rounded-md border bg-background px-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
         </div>
-        <Button onClick={() => void savePipeline()} disabled={saving}>
-          {saving ? 'Saving…' : pipelineId === 'new' ? 'Save pipeline' : 'Save changes'}
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => void startRun()} disabled={saving || startingRun}>
+            {startingRun ? 'Starting…' : 'Save and run'}
+          </Button>
+          <Button onClick={() => void savePipeline()} disabled={saving || startingRun}>
+            {saving ? 'Saving…' : pipelineId === 'new' ? 'Save pipeline' : 'Save changes'}
+          </Button>
+        </div>
       </div>
 
       {saveError && <Alert variant="destructive"><AlertDescription>{saveError}</AlertDescription></Alert>}
