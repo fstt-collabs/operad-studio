@@ -92,6 +92,7 @@ export function RunDetailView({ projectId, runId }: RunDetailViewProps) {
   const [refreshKey, setRefreshKey] = useState(0)
   const [cancelling, setCancelling] = useState(false)
   const [logFilter, setLogFilter] = useState('all')
+  const [pipelineId, setPipelineId] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -119,6 +120,19 @@ export function RunDetailView({ projectId, runId }: RunDetailViewProps) {
       if (timer !== undefined) window.clearTimeout(timer)
     }
   }, [runId, refreshKey])
+
+  useEffect(() => {
+    if (!run) return
+    let cancelled = false
+    void api.projects.getContext(projectId).then((context) => {
+      if (!cancelled) {
+        setPipelineId(context.pipelines.find((pipeline) => pipeline.name === run.pipeline)?.id ?? null)
+      }
+    }).catch(() => {
+      if (!cancelled) setPipelineId(null)
+    })
+    return () => { cancelled = true }
+  }, [projectId, run?.pipeline])
 
   async function cancelRun() {
     if (cancelling) return
@@ -152,7 +166,10 @@ export function RunDetailView({ projectId, runId }: RunDetailViewProps) {
       </header>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Badge variant={statusVariant(run.status)}>{run.status}</Badge>
-        {active && <Button variant="destructive" onClick={() => void cancelRun()} disabled={cancelling}>{cancelling ? 'Cancelling…' : 'Cancel run'}</Button>}
+        <div className="flex flex-wrap gap-2">
+          {pipelineId && <a className={buttonVariants({ variant: 'outline' })} href={`#/projects/${encodeURIComponent(projectId)}/pipelines/${encodeURIComponent(pipelineId)}?run=${encodeURIComponent(run.id)}`}>View on canvas</a>}
+          {active && <Button variant="destructive" onClick={() => void cancelRun()} disabled={cancelling}>{cancelling ? 'Cancelling…' : 'Cancel run'}</Button>}
+        </div>
       </div>
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
 
