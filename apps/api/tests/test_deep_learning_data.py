@@ -62,7 +62,8 @@ def _run_pipeline(
         response = client.get(f"/api/runs/{run_id}")
         assert response.status_code == 200, response.text
         detail = response.json()
-        if detail["status"] == "succeeded":
+        # The run record can succeed before the worker watcher cleans up its PID file.
+        if detail["status"] == "succeeded" and run_id not in app.state.supervisor._active:
             return {block["block"]: block["outputs"] for block in detail["blocks"]}
         assert detail["status"] not in {"failed", "cancelled"}, detail["blocks"]
         if time.monotonic() >= deadline:
