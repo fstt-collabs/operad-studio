@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 import pandas as pd
 from pydantic import BaseModel, Field
-from sklearn.cluster import KMeans
+from sklearn.cluster import DBSCAN, KMeans
 
 from operad_studio.artifacts.models import ArtifactRef
 from operad_studio.blocks.context import BlockContext
@@ -46,12 +46,36 @@ class KMeansConfig(_UnsupervisedTrainConfig):
     random_state: int | None = Field(default=None, description="Random seed for reproducibility.")
 
 
+class DbscanConfig(_UnsupervisedTrainConfig):
+    eps: float = Field(
+        default=0.5,
+        gt=0.0,
+        description="Maximum distance between two samples for one to be considered a neighbor.",
+    )
+    min_samples: int = Field(
+        default=5, ge=1, description="Number of samples in a neighborhood for a core point."
+    )
+    metric: Literal["euclidean", "manhattan", "chebyshev", "minkowski"] = Field(
+        default="euclidean", description="Distance metric used to compute distances between points."
+    )
+
+
 KMEANS = BlockDefinition.from_config_model(
     id="model.kmeans",
     name="K-Means",
     version="0.1.0",
     description="Fit a K-Means clustering model and emit it as a model artifact.",
     config_model=KMeansConfig,
+    inputs=_MODEL_INPUTS,
+    outputs=_MODEL_OUTPUTS,
+)
+
+DBSCAN_BLOCK = BlockDefinition.from_config_model(
+    id="model.dbscan",
+    name="DBSCAN",
+    version="0.1.0",
+    description="Fit a DBSCAN density-based clustering model and emit it as a model artifact.",
+    config_model=DbscanConfig,
     inputs=_MODEL_INPUTS,
     outputs=_MODEL_OUTPUTS,
 )
@@ -122,5 +146,26 @@ def run_kmeans(
     )
 
 
-UNSUPERVISED_BLOCKS: tuple[BlockDefinition, ...] = (KMEANS,)
-UNSUPERVISED_RUNNERS: dict[str, BlockRunnerLike] = {"model.kmeans": run_kmeans}
+def run_dbscan(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any], context: BlockContext, log: LogSink
+) -> Mapping[str, Any]:
+    """Fit a DBSCAN clustering model and emit it as a model artifact."""
+    return _fit_unsupervised(
+        config=config,
+        inputs=inputs,
+        context=context,
+        log=log,
+        config_type=DbscanConfig,
+        build_estimator=lambda s: DBSCAN(
+            eps=s.eps,
+            min_samples=s.min_samples,
+            metric=s.metric,
+        ),
+    )
+
+
+UNSUPERVISED_BLOCKS: tuple[BlockDefinition, ...] = (KMEANS, DBSCAN_BLOCK)
+UNSUPERVISED_RUNNERS: dict[str, BlockRunnerLike] = {
+    "model.kmeans": run_kmeans,
+    "model.dbscan": run_dbscan,
+}
