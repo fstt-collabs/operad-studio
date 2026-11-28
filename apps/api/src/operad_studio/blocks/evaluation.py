@@ -41,6 +41,10 @@ from operad_studio.blocks.values import Metrics, Model, as_dataset
 
 class ClassificationMetricsConfig(BaseModel):
     target: str = Field(min_length=1, description="Column with the true class labels.")
+    features: list[str] = Field(
+        default_factory=list,
+        description="Feature columns to pass to the estimator; empty uses all columns except target.",
+    )
     average: Literal["macro", "micro", "weighted", "binary"] = Field(
         default="macro",
         description="Averaging strategy for precision, recall, and F1.",
