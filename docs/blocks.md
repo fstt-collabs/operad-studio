@@ -38,7 +38,7 @@ A `tensor_dataset` port carries a `TensorDataset` with a batch of PyTorch featur
 | Block id | What it does |
 | --- | --- |
 | `artifact.load` | References a persisted artifact from an earlier run as an `ArtifactRef`. |
-| `data.load_csv` | Reads a project data file as CSV into a `Dataset`. |
+| `data.load_csv` | Reads a project CSV into a `Dataset`. Set `text_columns` to preserve text values such as `00123`, `NA`, and empty cells in those columns. |
 | `data.load_json` | Reads JSON or newline-delimited JSON from a project file into a `Dataset`. |
 | `data.load_excel` | Reads one sheet of a project `.xlsx` workbook into a `Dataset`. |
 | `features.scale` | Standardizes numeric columns into a new `Dataset`. |
