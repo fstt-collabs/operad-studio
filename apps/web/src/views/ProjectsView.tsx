@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { api } from '../api/client'
 import type { ProjectInfo } from '../api/types'
@@ -9,6 +10,9 @@ export function ProjectsView() {
   const [projects, setProjects] = useState<ProjectInfo[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [projectName, setProjectName] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [createError, setCreateError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -34,6 +38,24 @@ export function ProjectsView() {
     }
   }, [])
 
+  async function handleCreateProject(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const name = projectName.trim()
+    if (!name || creating) return
+
+    setCreating(true)
+    setCreateError(null)
+    try {
+      const project = await api.projects.create({ name })
+      setProjects((current) => [...current, project])
+      window.location.hash = `#/projects/${encodeURIComponent(project.id)}`
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : 'Failed to create project')
+    } finally {
+      setCreating(false)
+    }
+  }
+
   return (
     <div className="view-container">
       <header className="page-header">
@@ -43,6 +65,41 @@ export function ProjectsView() {
           model artifacts.
         </p>
       </header>
+
+      <Card>
+        <CardHeader>
+          <CardTitle><h2>Create a project</h2></CardTitle>
+          <CardDescription>Start a workspace for your data and pipelines.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleCreateProject} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <label htmlFor="project-name" className="text-sm font-medium">Project name</label>
+              <input
+                id="project-name"
+                name="name"
+                value={projectName}
+                onChange={(event) => setProjectName(event.target.value)}
+                maxLength={100}
+                autoComplete="off"
+                required
+                aria-describedby={createError ? 'project-create-error' : undefined}
+                aria-invalid={Boolean(createError)}
+                className="h-9 w-full min-w-0 rounded-md border bg-background px-3 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                placeholder="e.g. Customer churn analysis"
+              />
+            </div>
+            <Button type="submit" disabled={creating || !projectName.trim()}>
+              {creating ? 'Creating…' : 'Create project'}
+            </Button>
+          </form>
+          {createError && (
+            <p id="project-create-error" className="text-sm text-destructive" role="alert">
+              {createError}
+            </p>
+          )}
+        </CardContent>
+      </Card>
 
       {loading && (
         <Card role="status">
@@ -64,7 +121,7 @@ export function ProjectsView() {
               <LayersIcon />
             </span>
             <CardTitle><h2>No projects yet</h2></CardTitle>
-            <CardDescription>Project creation will be available in an upcoming update.</CardDescription>
+            <CardDescription>Your new project will appear here.</CardDescription>
           </CardHeader>
         </Card>
       )}
