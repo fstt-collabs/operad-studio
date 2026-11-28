@@ -61,7 +61,7 @@ def create_app() -> FastAPI:
         )
         app.state.block_registry = registry
         app.state.supervisor = supervisor
-        app.state.project_store = ProjectStore()
+        app.state.project_store = ProjectStore(data_files=data_files, artifacts=artifacts)
         app.state.pipeline_store = PipelineStore()
         app.state.data_file_store = data_files
         app.state.artifact_store = artifacts
