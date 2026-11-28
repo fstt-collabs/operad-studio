@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { BookOpen } from 'lucide-react'
 import { buttonVariants } from '@/components/ui/button'
 import type { Route } from '../router'
 import { api } from '../api/client'
@@ -14,6 +15,21 @@ type AppShellProps = {
 export function AppShell({ currentRoute, children }: AppShellProps) {
   const [health, setHealth] = useState<Health | null>(null)
   const [offline, setOffline] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('operad.editorSidebarCollapsed') === 'true')
+  const inEditor = currentRoute.name === 'pipeline-editor'
+  const collapsed = inEditor && sidebarCollapsed
+  const [width, setWidth] = useState(() => Math.max(240, Math.min(400, Number(localStorage.getItem('operad.sidebarWidth')) || 260)))
+
+  function resizeSidebar(next: number) {
+    const narrow = next < 180
+    const expandedWidth = Math.max(240, Math.min(400, next))
+    setSidebarCollapsed(narrow)
+    localStorage.setItem('operad.editorSidebarCollapsed', String(narrow))
+    if (!narrow) {
+      setWidth(expandedWidth)
+      localStorage.setItem('operad.sidebarWidth', String(expandedWidth))
+    }
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -38,6 +54,7 @@ export function AppShell({ currentRoute, children }: AppShellProps) {
     }
   }, [])
 
+  const projectUrl = 'projectId' in currentRoute ? '#/projects/' + encodeURIComponent(currentRoute.projectId) : null
   const activeSection =
     currentRoute.name === 'projects' || currentRoute.name === 'project-detail'
       ? 'projects'
@@ -48,9 +65,27 @@ export function AppShell({ currentRoute, children }: AppShellProps) {
           : null
 
   return (
-    <div className="grid min-h-svh min-[901px]:grid-cols-[280px_minmax(0,1fr)]">
-      <aside className="flex min-w-0 flex-col gap-4 border-b bg-card p-4 min-[901px]:sticky min-[901px]:top-0 min-[901px]:h-svh min-[901px]:overflow-y-auto min-[901px]:border-r min-[901px]:border-b-0">
-        <div className="flex items-center gap-3 px-1 py-1 text-primary">
+    <div className="studio-shell" data-sidebar-collapsed={collapsed || undefined} style={inEditor ? { '--editor-sidebar-width': width + 'px' } as React.CSSProperties : undefined}>
+      <aside className="studio-sidebar">
+        {inEditor && <div className="sidebar-divider" role="separator" aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin={60} aria-valuemax={400} aria-valuenow={collapsed ? 60 : width} tabIndex={0}
+          onPointerDown={event => {
+            if (event.button !== 0) return
+            event.currentTarget.setPointerCapture(event.pointerId)
+            event.preventDefault()
+          }}
+          onPointerMove={event => {
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) resizeSidebar(event.clientX)
+          }}
+          onKeyDown={event => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+            event.preventDefault()
+            if (event.key === 'Home') resizeSidebar(60)
+            else if (event.key === 'End') resizeSidebar(400)
+            else if (event.key === 'ArrowRight') resizeSidebar(collapsed ? 240 : width + 20)
+            else resizeSidebar(width <= 240 || collapsed ? 60 : width - 20)
+          }}
+        />}
+        <div className="studio-brand px-1 py-1 text-primary">
           <svg className="size-10 shrink-0" viewBox="0 0 64 64" aria-hidden="true">
             <rect width="64" height="64" rx="16" fill="currentColor" opacity="0.12" />
             <path
@@ -64,13 +99,12 @@ export function AppShell({ currentRoute, children }: AppShellProps) {
             <circle cx="46" cy="24" r="5" fill="currentColor" opacity="0.6" />
             <circle cx="46" cy="40" r="5" fill="currentColor" opacity="0.6" />
           </svg>
-          <div>
+          <div className="sidebar-label">
             <strong className="block text-foreground">Operad Studio</strong>
             <span className="block text-xs text-muted-foreground">local data pipelines</span>
           </div>
         </div>
-
-        <nav className="flex flex-wrap gap-1 min-[901px]:flex-col" aria-label="Main Navigation">
+        <nav id="studio-navigation" className="flex flex-wrap gap-1 min-[901px]:flex-col" aria-label="Main Navigation">
           <a
             href="#/projects"
             className={buttonVariants({
@@ -78,46 +112,35 @@ export function AppShell({ currentRoute, children }: AppShellProps) {
               className: 'justify-start',
             })}
             aria-current={activeSection === 'projects' ? 'page' : undefined}
+            aria-label="Projects"
+            title={collapsed ? 'Projects' : undefined}
           >
             <LayersIcon />
-            Projects
+            <span className="sidebar-label">Projects</span>
           </a>
-          <span
-            className="flex h-9 items-center gap-2 rounded-md px-3 text-sm text-muted-foreground data-[active=true]:bg-secondary data-[active=true]:text-secondary-foreground"
-            aria-disabled="true"
-            data-active={activeSection === 'pipelines'}
-          >
-            <GraphIcon />
-            Pipelines
-          </span>
-          <span
-            className="flex h-9 items-center gap-2 rounded-md px-3 text-sm text-muted-foreground data-[active=true]:bg-secondary data-[active=true]:text-secondary-foreground"
-            aria-disabled="true"
-            data-active={activeSection === 'runs'}
-          >
-            <DatabaseIcon />
-            Runs
-          </span>
+          {projectUrl && <>
+            <a className={buttonVariants({ variant: activeSection === 'pipelines' ? 'secondary' : 'ghost', className: 'justify-start' })} href={projectUrl} aria-label="Pipelines" title={collapsed ? 'Pipelines' : undefined}><GraphIcon /><span className="sidebar-label">Pipelines</span></a>
+            <a className={buttonVariants({ variant: activeSection === 'runs' ? 'secondary' : 'ghost', className: 'justify-start' })} href={projectUrl + '/runs'} aria-label="Runs" title={collapsed ? 'Runs' : undefined}><DatabaseIcon /><span className="sidebar-label">Runs</span></a>
+          </>}
         </nav>
 
-        <p className="hidden text-xs text-muted-foreground min-[901px]:block">
-          Operad Studio stores all data, definitions, and artifacts on this machine.
-        </p>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 min-[901px]:mt-auto">
-          <HealthBadge health={health} offline={offline} />
+        <div className="studio-footer">
+          <span className="sidebar-label"><HealthBadge health={health} offline={offline} /></span>
           <a
             href="/api/docs"
             target="_blank"
             rel="noreferrer"
+            aria-label="API docs"
+            title={collapsed ? 'API docs' : undefined}
             className={buttonVariants({ variant: 'link', size: 'sm', className: 'px-0' })}
           >
-            API docs
+            <BookOpen className="sidebar-rail-icon" />
+            <span className="sidebar-label">API docs</span>
           </a>
         </div>
       </aside>
 
-      <main className="mx-auto w-full max-w-[1080px] min-w-0 p-[clamp(1.1rem,3.2vw,3rem)]" id="main-content">
+      <main className={currentRoute.name === 'pipeline-editor' ? 'studio-editor-main' : 'studio-main'} id="main-content">
         {children}
       </main>
     </div>

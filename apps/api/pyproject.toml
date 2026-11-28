@@ -62,6 +62,8 @@ src = ["src", "tests"]
 [tool.pyright]
 include = ["src", "tests"]
 pythonVersion = "3.13"
+# Dev scripts live at the repository root, one level above this project.
+extraPaths = ["../.."]
 # Standard catches real mismatches without requiring annotations on every
 # pytest fixture. Move to strict once the scaffold is fully annotated.
 typeCheckingMode = "standard"
@@ -75,3 +77,5 @@ quote-style = "double"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+# Dev scripts live at the repository root, one level above this project.
+pythonpath = ["../.."]
