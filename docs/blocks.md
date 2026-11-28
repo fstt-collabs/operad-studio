@@ -31,7 +31,7 @@ A dataset is always copied before a block changes it, so upstream values are nev
 
 `BlockRegistry` maps ids to definitions with `register`, `get`, `list` (sorted for stable discovery), and membership/length. Duplicate ids are rejected. It holds no global state: callers create one and pass it along, which keeps tests isolated and leaves room for plugin loading later.
 
-`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`), the real blocks from `operad_studio.blocks.real`, the deep learning blocks from `operad_studio.blocks.deep_learning`, the visualization blocks from `operad_studio.blocks.visualization`, the artifact loading blocks from `operad_studio.blocks.artifacts`, the model evaluation blocks from `operad_studio.blocks.evaluation`, the supervised training blocks from `operad_studio.blocks.supervised`, and the unsupervised training blocks from `operad_studio.blocks.unsupervised`:
+`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`), the real blocks from `operad_studio.blocks.real`, the deep learning blocks from `operad_studio.blocks.deep_learning`, the visualization blocks from `operad_studio.blocks.visualization`, the model diagnostic blocks from `operad_studio.blocks.diagnostics`, the artifact loading blocks from `operad_studio.blocks.artifacts`, the model evaluation blocks from `operad_studio.blocks.evaluation`, the supervised training blocks from `operad_studio.blocks.supervised`, and the unsupervised training blocks from `operad_studio.blocks.unsupervised`:
 
 | Block id | What it does |
 | --- | --- |
@@ -71,6 +71,11 @@ A dataset is always copied before a block changes it, so upstream values are nev
 | `viz.bar` | Plots mean values per category as a bar chart plot artifact (`kind="plot"`). |
 | `viz.line` | Plots one column against another as a line chart plot artifact (`kind="plot"`). |
 | `viz.correlation_heatmap` | Plots pairwise correlations of numeric columns as a heatmap plot artifact (`kind="plot"`). |
+| `viz.roc_curve` | Plots the true positive rate against the false positive rate and shows AUC. |
+| `viz.precision_recall_curve` | Plots precision against recall and shows average precision. |
+| `viz.confusion_matrix` | Shows class counts as a heatmap with actual classes on rows and predicted classes on columns. |
+| `viz.residual_plot` | Plots observed minus predicted values against a regressor's predictions. |
+| `viz.feature_importance` | Ranks features by their fitted importance or absolute coefficient. |
 
 The mocks keep exercising the contracts with trivial values. The real blocks use [block context](execution.md#runner-context) to read stored files and persist artifacts, and they compose into one end-to-end pipeline: `data.load_csv` → `features.scale` → `model.train` → `export.file`. `builtin_runner_registry()` carries the matching runners; a runner that declares `log` or `context` receives those services automatically.
 
@@ -79,6 +84,12 @@ The deep learning blocks in `operad_studio.blocks.deep_learning` extend this wit
 The supervised training blocks in `operad_studio.blocks.supervised` fit scikit-learn estimators on a labelled `Dataset` and emit the fitted estimator as a `Model` plus a pickled `sklearn.model` artifact. Each accepts a `target` column and an optional `features` subset (empty means all columns except the target); the dual-task blocks choose the classifier or regressor with the `task` config field. Their output composes directly with the evaluation blocks and with `model.load` for a later run.
 
 The unsupervised training blocks in `operad_studio.blocks.unsupervised` fit scikit-learn estimators on unlabelled numeric features and emit the fitted estimator as a `Model` plus a pickled `sklearn.model` artifact. They accept an optional `features` subset (empty means all numeric columns except non-numeric ones) and reject missing values in the selected columns. Clustering blocks emit fitted estimators whose labels come from `fit_predict`, while PCA and Truncated SVD expose `transform` for downstream data.
+
+The model diagnostic blocks emit a PNG on their `plot` output. Connect a fitted scikit-learn model from a training block or `model.load`. For the ROC, precision-recall, confusion matrix, and residual plots, also connect a labelled evaluation dataset to `data` and set `target` to the column with the true values. To override the model's fitted feature names, supply `features` in training order. Models without fitted names use all columns except the target by default.
+
+The ROC and precision-recall curves use `predict_proba` when available and fall back to `decision_function` with one score per class. Binary curves use the second fitted class as positive. Multiclass curves compare each class present in the dataset against the rest, and the dataset must contain at least two fitted classes.
+
+The feature importance block reads `feature_importances_` or falls back to absolute `coef_` values averaged across coefficient rows. It needs only the model and shows the top 20 features by default. Set `top_n` to display a different number. Link any diagnostic block's `plot` output to the `artifact` input of `export.file` to save a PNG copy.
 
 These reference blocks demonstrate the contracts that new blocks can follow.
 
