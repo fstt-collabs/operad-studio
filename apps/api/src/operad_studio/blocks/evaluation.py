@@ -75,6 +75,10 @@ class RegressionMetricsConfig(BaseModel):
 
 class CrossValidateConfig(BaseModel):
     target: str = Field(min_length=1, description="Column with the target variable.")
+    features: list[str] = Field(
+        default_factory=list,
+        description="Feature columns to pass to the estimator; empty uses all columns except target.",
+    )
     cv: int = Field(default=5, ge=2, le=20, description="Number of cross-validation folds.")
     scoring: Literal[
         "accuracy",
