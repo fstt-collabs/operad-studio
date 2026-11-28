@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel, Field
+from scipy.sparse import issparse
 
 from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike, Port
 from operad_studio.blocks.types import DATASET, MODEL
@@ -17,7 +18,7 @@ _INPUTS = (Port(name="data", data_type=DATASET), Port(name="model", data_type=MO
 _OUTPUTS = (Port(name="data", data_type=DATASET),)
 
 
-class _InferenceConfig(BaseModel):
+class InferenceConfig(BaseModel):
     features: list[str] = Field(
         default_factory=list,
         description=(
@@ -27,13 +28,13 @@ class _InferenceConfig(BaseModel):
     )
 
 
-class PredictConfig(_InferenceConfig):
+class PredictConfig(InferenceConfig):
     prediction_column: str = Field(
         default="prediction", pattern=r"\S", description="Name of the new prediction column."
     )
 
 
-class PredictProbaConfig(_InferenceConfig):
+class PredictProbaConfig(InferenceConfig):
     probability_prefix: str = Field(
         default="probability_",
         pattern=r"\S",
@@ -61,7 +62,17 @@ PREDICT_PROBA = BlockDefinition.from_config_model(
     outputs=_OUTPUTS,
 )
 
-INFERENCE_BLOCKS = (PREDICT, PREDICT_PROBA)
+TRANSFORM = BlockDefinition.from_config_model(
+    id="model.transform",
+    name="Apply fitted transform",
+    version="0.1.0",
+    description="Replace feature columns using a fitted transformer and keep other columns.",
+    config_model=InferenceConfig,
+    inputs=_INPUTS,
+    outputs=_OUTPUTS,
+)
+
+INFERENCE_BLOCKS = (PREDICT, PREDICT_PROBA, TRANSFORM)
 
 
 def _inference_input(
@@ -132,7 +143,44 @@ def run_predict_proba(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -
     return {"data": Dataset(pd.concat([frame, probabilities], axis=1))}
 
 
+def run_transform(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Replace selected features with the fitted transformer's output."""
+    settings = InferenceConfig.model_validate(config)
+    frame, features, estimator = _inference_input(inputs, settings.features)
+    result = _apply(estimator, "transform", features)
+    sparse = issparse(result)
+    values = result if sparse or isinstance(result, pd.DataFrame) else np.asarray(result)
+    if values.ndim != 2 or values.shape[0] != len(frame):
+        raise ValueError("transform must return a feature matrix with one row per input row")
+
+    if isinstance(values, pd.DataFrame):
+        transformed = values.set_axis(frame.index)
+    else:
+        get_names: Callable[[], Iterable[str]] | None = getattr(
+            estimator, "get_feature_names_out", None
+        )
+        if callable(get_names):
+            columns = list(get_names())
+        else:
+            columns = [f"feature_{number}" for number in range(1, values.shape[1] + 1)]
+        if sparse:
+            transformed = pd.DataFrame.sparse.from_spmatrix(
+                values, index=frame.index, columns=columns
+            )
+        else:
+            transformed = pd.DataFrame(values, index=frame.index, columns=columns)
+
+    if not transformed.columns.is_unique:
+        raise ValueError("transform produced duplicate feature names")
+    remaining = frame.drop(columns=features.columns)
+    conflicts = transformed.columns.intersection(remaining.columns)
+    if len(conflicts):
+        raise ValueError(f"transformed columns already exist: {', '.join(map(str, conflicts))}")
+    return {"data": Dataset(pd.concat([remaining, transformed], axis=1))}
+
+
 INFERENCE_RUNNERS: dict[str, BlockRunnerLike] = {
     PREDICT.id: run_predict,
     PREDICT_PROBA.id: run_predict_proba,
+    TRANSFORM.id: run_transform,
 }
