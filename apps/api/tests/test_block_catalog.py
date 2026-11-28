@@ -35,6 +35,7 @@ _BUILTIN_IDS = [
     "model.logistic_regression",
     "model.pca",
     "model.predict",
+    "model.predict_proba",
     "model.random_forest",
     "model.svm",
     "model.train",

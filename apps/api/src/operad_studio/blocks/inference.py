@@ -33,6 +33,14 @@ class PredictConfig(_InferenceConfig):
     )
 
 
+class PredictProbaConfig(_InferenceConfig):
+    probability_prefix: str = Field(
+        default="probability_",
+        pattern=r"\S",
+        description="Prefix followed by the class label for each new probability column.",
+    )
+
+
 PREDICT = BlockDefinition.from_config_model(
     id="model.predict",
     name="Predict",
@@ -43,7 +51,17 @@ PREDICT = BlockDefinition.from_config_model(
     outputs=_OUTPUTS,
 )
 
-INFERENCE_BLOCKS = (PREDICT,)
+PREDICT_PROBA = BlockDefinition.from_config_model(
+    id="model.predict_proba",
+    name="Predict probabilities",
+    version="0.1.0",
+    description="Append a fitted classifier's probability for each class to the dataset.",
+    config_model=PredictProbaConfig,
+    inputs=_INPUTS,
+    outputs=_OUTPUTS,
+)
+
+INFERENCE_BLOCKS = (PREDICT, PREDICT_PROBA)
 
 
 def _inference_input(
@@ -91,4 +109,30 @@ def run_predict(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapp
     return {"data": Dataset(output)}
 
 
-INFERENCE_RUNNERS: dict[str, BlockRunnerLike] = {PREDICT.id: run_predict}
+def run_predict_proba(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Append probability columns in the fitted classifier's class order."""
+    settings = PredictProbaConfig.model_validate(config)
+    frame, features, estimator = _inference_input(inputs, settings.features)
+    predicted = _apply(estimator, "predict_proba", features)
+    classes = np.asarray(getattr(estimator, "classes_", None))
+    if classes.ndim != 1 or not classes.size:
+        raise ValueError("predict_proba requires a fitted classifier with one set of class labels")
+    values = np.asarray(predicted)
+    if values.shape != (len(frame), len(classes)):
+        raise ValueError("predict_proba must return one probability per input row and class")
+
+    columns = [f"{settings.probability_prefix}{label}" for label in classes]
+    if len(set(columns)) != len(columns):
+        raise ValueError("class labels produce duplicate probability column names")
+    conflicts = [column for column in columns if column in frame.columns]
+    if conflicts:
+        raise ValueError(f"probability columns already exist: {', '.join(conflicts)}")
+
+    probabilities = pd.DataFrame(values, columns=columns, index=frame.index)
+    return {"data": Dataset(pd.concat([frame, probabilities], axis=1))}
+
+
+INFERENCE_RUNNERS: dict[str, BlockRunnerLike] = {
+    PREDICT.id: run_predict,
+    PREDICT_PROBA.id: run_predict_proba,
+}
