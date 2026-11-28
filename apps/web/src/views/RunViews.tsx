@@ -189,7 +189,7 @@ export function RunDetailView({ projectId, runId }: RunDetailViewProps) {
                     <Badge variant={statusVariant(block.status)}>{block.status}</Badge>
                   </div>
                   {block.error && <p className="mt-2 text-sm text-destructive">{block.error}</p>}
-                  {Object.keys(block.outputs).length > 0 && <pre className="mt-2 max-h-64 overflow-auto rounded bg-muted p-2 text-xs whitespace-pre-wrap wrap-anywhere">{JSON.stringify(block.outputs, null, 2)}</pre>}
+                  {Object.keys(block.outputs).length > 0 && <BlockOutputSummary outputs={block.outputs} />}
                   {block.logs.length > 0 && <RunLogs logs={block.logs} />}
                 </li>
               ))}
@@ -216,6 +216,46 @@ export function RunDetailView({ projectId, runId }: RunDetailViewProps) {
       </Card>
     </div>
   )
+}
+
+function BlockOutputSummary({ outputs }: { outputs: Record<string, unknown> }) {
+  return (
+    <div className="mt-3">
+      <h4 className="text-sm font-medium">Outputs</h4>
+      <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+        {Object.entries(outputs).map(([name, value]) => (
+          <div key={name} className="min-w-0 rounded-md bg-muted px-3 py-2">
+            <dt className="text-xs text-muted-foreground">{name}</dt>
+            <dd className="mt-1 break-words text-sm">{summarizeOutput(value)}</dd>
+          </div>
+        ))}
+      </dl>
+      <details className="mt-2 text-xs">
+        <summary className="cursor-pointer text-muted-foreground">Advanced output JSON</summary>
+        <pre className="mt-2 max-h-64 overflow-auto rounded-md border bg-muted p-2 whitespace-pre-wrap wrap-anywhere">{JSON.stringify(outputs, null, 2)}</pre>
+      </details>
+    </div>
+  )
+}
+
+function summarizeOutput(value: unknown): string {
+  if (Array.isArray(value)) return `${value.length} items`
+  if (!isRecord(value)) return value === null ? 'Empty' : String(value)
+
+  const details: string[] = []
+  if (typeof value.kind === 'string') details.push(value.kind === 'dataset' ? 'Dataset' : value.kind === 'model' ? 'Model' : value.kind === 'artifact' ? 'Artifact' : value.kind)
+  if (typeof value.rows === 'number') details.push(`${value.rows} rows`)
+  if (Array.isArray(value.columns) && value.columns.every(column => typeof column === 'string')) {
+    details.push(`${value.columns.length} columns${value.columns.length ? `: ${value.columns.join(', ')}` : ''}`)
+  }
+  if (typeof value.estimator === 'string') details.push(value.estimator)
+  if (typeof value.id === 'string') details.push(`ID ${value.id}`)
+  if (details.length) return details.join(' · ')
+  return `${Object.keys(value).length} fields`
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function RunLogs({ logs }: { logs: RunDetail['logs'] }) {
