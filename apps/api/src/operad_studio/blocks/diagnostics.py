@@ -250,3 +250,53 @@ def run_residual_plot(
         plot = emit_plot(context, fig)
     log(f"residual plot: {len(actual)} rows")
     return {"plot": plot}
+
+
+class FeatureImportanceConfig(_PlotConfig):
+    top_n: int = Field(default=20, ge=1, description="Maximum number of features to display.")
+
+
+FEATURE_IMPORTANCE = BlockDefinition.from_config_model(
+    id="viz.feature_importance",
+    name="Feature importance",
+    version="0.1.0",
+    description="Rank features by a fitted model's feature importances.",
+    config_model=FeatureImportanceConfig,
+    inputs=_MODEL_INPUTS,
+    outputs=_PLOT_OUTPUTS,
+)
+
+
+def _feature_importances(estimator: Any) -> tuple[NDArray[np.float64], str]:
+    importances = getattr(estimator, "feature_importances_", None)
+    if importances is None:
+        raise ValueError("feature importance requires a model with feature_importances_")
+    return np.asarray(importances, dtype=float), "Feature importance"
+
+
+def run_feature_importance(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any], context: BlockContext, log: LogSink
+) -> Mapping[str, Any]:
+    settings = FeatureImportanceConfig.model_validate(config)
+    estimator = as_model(inputs["model"]).estimator
+    importances, axis_label = _feature_importances(estimator)
+    if importances.ndim != 1 or not importances.size or not np.isfinite(importances).all():
+        raise ValueError("feature importance requires one finite value per feature")
+
+    names = getattr(estimator, "feature_names_in_", None)
+    if names is None:
+        names = [f"Feature {index + 1}" for index in range(len(importances))]
+    if len(names) != len(importances):
+        raise ValueError("the number of feature names and importance scores must match")
+
+    order = np.argsort(-importances, kind="stable")[: settings.top_n]
+    positions = range(len(order))
+    height = min(12, max(3, 1.5 + 0.32 * len(order)))
+    with plot_figure(figsize=(7, height)) as (fig, ax):
+        ax.barh(positions, importances[order])
+        ax.set_yticks(positions, [str(names[index]) for index in order])
+        ax.invert_yaxis()
+        ax.set(xlabel=axis_label, title=settings.title or "Feature importance")
+        plot = emit_plot(context, fig)
+    log(f"feature importance: showing {len(order)} of {len(importances)} features")
+    return {"plot": plot}
