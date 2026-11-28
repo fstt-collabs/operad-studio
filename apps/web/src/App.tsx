@@ -3,6 +3,7 @@ import { AppShell } from './components/AppShell'
 import { ProjectsView } from './views/ProjectsView'
 import { ProjectDetailView } from './views/ProjectDetailView'
 import { PipelineEditorView } from './views/PipelineEditorView'
+import { RunDetailView, RunHistoryView } from './views/RunViews'
 import { PlaceholderView } from './views/PlaceholderView'
 
 export default function App() {
@@ -20,22 +21,10 @@ export default function App() {
       content = <PipelineEditorView projectId={route.projectId} pipelineId={route.pipelineId} />
       break
     case 'runs':
-      content = (
-        <PlaceholderView
-          title="Run History"
-          description={`Viewing runs for project ${route.projectId}`}
-          backHref={`#/projects/${route.projectId}`}
-        />
-      )
+      content = <RunHistoryView projectId={route.projectId} />
       break
     case 'run-detail':
-      content = (
-        <PlaceholderView
-          title="Run Detail"
-          description={`Viewing run ${route.runId} in project ${route.projectId}`}
-          backHref={`#/projects/${route.projectId}`}
-        />
-      )
+      content = <RunDetailView projectId={route.projectId} runId={route.runId} />
       break
     case 'not-found':
     default:

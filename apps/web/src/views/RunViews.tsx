@@ -1,0 +1,229 @@
+import { useEffect, useState } from 'react'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { api } from '../api/client'
+import type { ProjectContext, RunDetail, RunStatus, RunSummary } from '../api/types'
+
+type RunHistoryViewProps = {
+  projectId: string
+}
+
+export function RunHistoryView({ projectId }: RunHistoryViewProps) {
+  const [context, setContext] = useState<ProjectContext | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [refreshKey, setRefreshKey] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      setLoading(true)
+      try {
+        const next = await api.projects.getContext(projectId)
+        if (!cancelled) {
+          setContext(next)
+          setError(null)
+        }
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load run history')
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+    void load()
+    return () => { cancelled = true }
+  }, [projectId, refreshKey])
+
+  if (loading) return <Card role="status"><CardContent className="text-sm text-muted-foreground">Loading runs…</CardContent></Card>
+  if (error || !context) return <RunError title="Could not load run history" message={error ?? 'Project not found'} projectId={projectId} />
+
+  return (
+    <div className="view-container">
+      <header className="page-header">
+        <a href={`#/projects/${encodeURIComponent(projectId)}`} className={buttonVariants({ variant: 'link', size: 'sm', className: 'px-0' })}>
+          &larr; Back to project
+        </a>
+        <h1>Run history</h1>
+        <p className="lede">Runs for {context.project.name}, with their current status and results.</p>
+      </header>
+      <div className="flex justify-end">
+        <Button variant="outline" onClick={() => setRefreshKey((current) => current + 1)}>Refresh</Button>
+      </div>
+      {context.runs.length === 0 ? (
+        <Card><CardContent className="py-8 text-center text-muted-foreground">No runs yet. Start a run from a saved pipeline.</CardContent></Card>
+      ) : (
+        <Card>
+          <CardContent>
+            <ul className="divide-y">
+              {context.runs.map((run) => <RunListItem key={run.id} run={run} projectId={projectId} />)}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  )
+}
+
+function RunListItem({ run, projectId }: { run: RunSummary; projectId: string }) {
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+      <div className="min-w-0">
+        <a className="font-medium text-primary underline-offset-4 hover:underline" href={`#/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(run.id)}`}>
+          {run.pipeline}
+        </a>
+        <p className="text-xs text-muted-foreground">{run.started_at ? formatDate(run.started_at) : 'Waiting to start'}</p>
+      </div>
+      <Badge variant={statusVariant(run.status)}>{run.status}</Badge>
+    </li>
+  )
+}
+
+type RunDetailViewProps = {
+  projectId: string
+  runId: string
+}
+
+export function RunDetailView({ projectId, runId }: RunDetailViewProps) {
+  const [run, setRun] = useState<RunDetail | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [cancelling, setCancelling] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    let timer: number | undefined
+    async function load() {
+      try {
+        const next = await api.runs.get(runId)
+        if (cancelled) return
+        setRun(next)
+        setError(null)
+        setLoading(false)
+        if (next.status === 'pending' || next.status === 'running') {
+          timer = window.setTimeout(() => setRefreshKey((current) => current + 1), 2000)
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Could not load run details')
+          setLoading(false)
+        }
+      }
+    }
+    void load()
+    return () => {
+      cancelled = true
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [runId, refreshKey])
+
+  async function cancelRun() {
+    if (cancelling) return
+    setCancelling(true)
+    setError(null)
+    try {
+      await api.runs.cancel(runId)
+      setRefreshKey((current) => current + 1)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not cancel the run')
+    } finally {
+      setCancelling(false)
+    }
+  }
+
+  if (loading) return <Card role="status"><CardContent className="text-sm text-muted-foreground">Loading run details…</CardContent></Card>
+  if (error && !run) return <RunError title="Could not load run" message={error} projectId={projectId} />
+  if (!run) return <RunError title="Could not load run" message="Run not found" projectId={projectId} />
+
+  const active = run.status === 'pending' || run.status === 'running'
+  return (
+    <div className="view-container">
+      <header className="page-header">
+        <a href={`#/projects/${encodeURIComponent(projectId)}/runs`} className={buttonVariants({ variant: 'link', size: 'sm', className: 'px-0' })}>
+          &larr; Back to runs
+        </a>
+        <h1>{run.pipeline}</h1>
+        <p className="lede">Started {run.started_at ? formatDate(run.started_at) : 'waiting to start'}{run.finished_at ? ` · Finished ${formatDate(run.finished_at)}` : ''}</p>
+      </header>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Badge variant={statusVariant(run.status)}>{run.status}</Badge>
+        {active && <Button variant="destructive" onClick={() => void cancelRun()} disabled={cancelling}>{cancelling ? 'Cancelling…' : 'Cancel run'}</Button>}
+      </div>
+      {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+
+      <Card>
+        <CardHeader>
+          <CardTitle><h2>Blocks</h2></CardTitle>
+          <CardDescription>{run.blocks.length} block results</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {run.blocks.length === 0 ? <p className="text-sm text-muted-foreground">Block results will appear when execution starts.</p> : (
+            <ul className="flex flex-col gap-3">
+              {run.blocks.map((block) => (
+                <li key={block.block} className="rounded-lg border p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="break-all font-medium">{block.block}</h3>
+                    <Badge variant={statusVariant(block.status)}>{block.status}</Badge>
+                  </div>
+                  {block.error && <p className="mt-2 text-sm text-destructive">{block.error}</p>}
+                  {Object.keys(block.outputs).length > 0 && <pre className="mt-2 max-h-64 overflow-auto rounded bg-muted p-2 text-xs whitespace-pre-wrap wrap-anywhere">{JSON.stringify(block.outputs, null, 2)}</pre>}
+                  {block.logs.length > 0 && <RunLogs logs={block.logs} />}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle><h2>Run log</h2></CardTitle>
+          <CardDescription>{run.logs.length} log entries</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {run.logs.length === 0 ? <p className="text-sm text-muted-foreground">No log entries yet.</p> : <RunLogs logs={run.logs} />}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+function RunLogs({ logs }: { logs: RunDetail['logs'] }) {
+  return (
+    <ol className="mt-3 flex flex-col gap-2 border-l pl-3">
+      {logs.map((log, index) => (
+        <li key={`${log.at}-${index}`} className="text-sm">
+          <time className="mr-2 text-xs text-muted-foreground" dateTime={log.at}>{new Date(log.at).toLocaleTimeString()}</time>
+          {log.block && <span className="mr-2 font-medium">{log.block}</span>}
+          <span className="wrap-anywhere">{log.message}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function RunError({ title, message, projectId }: { title: string; message: string; projectId: string }) {
+  return (
+    <Alert variant="destructive">
+      <AlertTitle><h2>{title}</h2></AlertTitle>
+      <AlertDescription>
+        <p>{message}</p>
+        <a href={`#/projects/${encodeURIComponent(projectId)}`} className={buttonVariants({ variant: 'link', size: 'sm', className: 'px-0' })}>
+          &larr; Back to project
+        </a>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+function statusVariant(status: RunStatus): 'default' | 'secondary' | 'destructive' {
+  if (status === 'succeeded') return 'default'
+  if (status === 'failed') return 'destructive'
+  return 'secondary'
+}
+
+function formatDate(value: string): string {
+  return new Date(value).toLocaleString()
+}
