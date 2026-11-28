@@ -13,6 +13,7 @@ from operad_studio.api.schemas import (
     CreateProjectRequest,
     ProjectContext,
     ProjectInfo,
+    ProjectSummary,
     RenameProjectRequest,
 )
 
@@ -37,8 +38,8 @@ def create_project(body: CreateProjectRequest, store: ProjectStoreDep) -> Projec
 
 
 @router.get("/projects")
-def list_projects(store: ProjectStoreDep) -> list[ProjectInfo]:
-    """List projects in creation order."""
+def list_projects(store: ProjectStoreDep) -> list[ProjectSummary]:
+    """List projects in creation order with counts and recent activity."""
     return store.list()
 
 

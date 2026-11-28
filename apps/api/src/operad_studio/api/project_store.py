@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -25,6 +25,7 @@ from operad_studio.api.schemas import (
     PipelineInfo,
     ProjectContext,
     ProjectInfo,
+    ProjectSummary,
     RunSummary,
 )
 from operad_studio.api.timestamps import as_utc
@@ -74,14 +75,69 @@ class ProjectStore:
                 raise DuplicateProjectNameError(stripped) from error
         return ProjectInfo(id=project.id, name=project.name, created_at=as_utc(project.created_at))
 
-    def list(self) -> list[ProjectInfo]:
-        """Return projects oldest first, in creation order."""
+    def list(self) -> list[ProjectSummary]:
+        """Return projects oldest first, with counts and the latest activity.
+
+        ``modified_at`` tracks changes to a project's contents; ``last_activity_at``
+        also includes runs, so a project can be active without being modified.
+        """
         with self._sessions() as session:
             rows = session.scalars(select(Project).order_by(Project.created_at, Project.id)).all()
-            return [
-                ProjectInfo(id=row.id, name=row.name, created_at=as_utc(row.created_at))
-                for row in rows
-            ]
+            pipelines = {
+                project_id: (count, updated_at)
+                for project_id, count, updated_at in session.execute(
+                    select(
+                        Pipeline.project_id,
+                        func.count(Pipeline.id),
+                        func.max(Pipeline.updated_at),
+                    ).group_by(Pipeline.project_id)
+                )
+            }
+            files = {
+                project_id: (count, created_at)
+                for project_id, count, created_at in session.execute(
+                    select(
+                        DataFile.project_id,
+                        func.count(DataFile.id),
+                        func.max(DataFile.created_at),
+                    ).group_by(DataFile.project_id)
+                )
+            }
+            runs = {
+                project_id: (count, active_at)
+                for project_id, count, active_at in session.execute(
+                    select(
+                        PipelineRun.project_id,
+                        func.count(PipelineRun.id),
+                        func.max(func.coalesce(PipelineRun.finished_at, PipelineRun.started_at)),
+                    ).group_by(PipelineRun.project_id)
+                )
+            }
+
+            summaries: list[ProjectSummary] = []
+            for row in rows:
+                pipeline_count, pipeline_at = pipelines.get(row.id, (0, None))
+                file_count, file_at = files.get(row.id, (0, None))
+                run_count, run_at = runs.get(row.id, (0, None))
+                created_at = as_utc(row.created_at)
+                modified_at = created_at
+                for value in (pipeline_at, file_at):
+                    if value:
+                        modified_at = max(modified_at, as_utc(value))
+                last_activity_at = max(modified_at, as_utc(run_at)) if run_at else modified_at
+                summaries.append(
+                    ProjectSummary(
+                        id=row.id,
+                        name=row.name,
+                        created_at=created_at,
+                        pipeline_count=pipeline_count,
+                        data_file_count=file_count,
+                        run_count=run_count,
+                        modified_at=modified_at,
+                        last_activity_at=last_activity_at,
+                    )
+                )
+            return summaries
 
     def rename(self, project_id: str, name: str) -> ProjectInfo | None:
         """Rename a project and return its updated metadata."""
@@ -98,9 +154,7 @@ class ProjectStore:
             except IntegrityError as error:
                 session.rollback()
                 raise DuplicateProjectNameError(stripped) from error
-        return ProjectInfo(
-            id=project.id, name=project.name, created_at=as_utc(project.created_at)
-        )
+        return ProjectInfo(id=project.id, name=project.name, created_at=as_utc(project.created_at))
 
     def delete(self, project_id: str) -> bool:
         """Delete a project, its files, and its stored artifacts."""

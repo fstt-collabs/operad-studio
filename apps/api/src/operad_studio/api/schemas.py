@@ -22,6 +22,16 @@ class ProjectInfo(BaseModel):
     created_at: datetime
 
 
+class ProjectSummary(ProjectInfo):
+    """Project metadata for a list view, with counts and recent activity."""
+
+    pipeline_count: int = 0
+    data_file_count: int = 0
+    run_count: int = 0
+    modified_at: datetime
+    last_activity_at: datetime
+
+
 class CreateProjectRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 
