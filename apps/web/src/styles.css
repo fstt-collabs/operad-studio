@@ -338,39 +338,11 @@
   display: grid;
   flex: 0 0 3.5rem;
   place-items: center;
-  overflow: hidden;
   border-right: 1px solid var(--border);
   border-radius: 1rem 0 0 1rem;
-  background: var(--muted);
+  background: color-mix(in oklab, var(--accent) 12%, var(--muted));
+  color: color-mix(in oklab, var(--accent) 65%, var(--foreground));
 }
-.iso-scene { display: grid; place-items: center; height: 3.1rem; }
-.iso-shape {
-  --c-top: color-mix(in oklab, var(--accent) 24%, var(--card));
-  --c-left: color-mix(in oklab, var(--accent) 52%, var(--card));
-  --c-right: color-mix(in oklab, var(--accent) 76%, var(--foreground));
-  position: relative;
-  width: 2.5rem;
-  height: 2.35rem;
-}
-.iso-stack {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: 1.85rem;
-  height: 1.85rem;
-  transform-style: preserve-3d;
-  transform: rotateX(56deg) rotateZ(-45deg);
-}
-.iso-slab {
-  position: absolute;
-  inset: 0;
-  border-radius: .34rem;
-  outline: 1px solid color-mix(in oklab, var(--accent) 55%, var(--foreground));
-  outline-offset: -1px;
-}
-.iso-slab--base { background: var(--c-right); transform: translateZ(-.42rem); }
-.iso-slab--mid { background: var(--c-left); transform: translateZ(0); }
-.iso-slab--top { background: var(--c-top); transform: translateZ(.42rem); }
 .project-card__menu {
   position: absolute;
   top: .65rem;
