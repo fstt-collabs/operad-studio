@@ -75,7 +75,8 @@ def _payload(client: TestClient) -> dict[str, Any]:
 
 
 def _wait_detail(client: TestClient, run_id: str) -> dict[str, Any]:
-    deadline = time.monotonic() + 10.0
+    # Spawned workers need a cold application import, which can exceed 10s on Windows.
+    deadline = time.monotonic() + 30.0
     while time.monotonic() < deadline:
         response = client.get(f"/api/runs/{run_id}")
         assert response.status_code == 200
@@ -194,14 +195,15 @@ def test_cancel_route_stops_an_active_run(client: TestClient, tmp_path: Path) ->
     app.state.supervisor = supervisor
     try:
         run_id = client.post("/api/runs", json={"pipeline_id": pipeline_id}).json()["run_id"]
-        deadline = time.monotonic() + 10.0
+        # Starting the isolated worker can take more than 10 seconds on Windows.
+        deadline = time.monotonic() + 30.0
         while time.monotonic() < deadline:
             detail = client.get(f"/api/runs/{run_id}").json()
             if detail["blocks"] and detail["blocks"][0]["status"] == "running":
                 break
             time.sleep(0.01)
         else:
-            raise AssertionError("block did not start")
+            raise AssertionError(f"block did not start: {detail}")
 
         response = client.post(f"/api/runs/{run_id}/cancel")
         assert response.status_code == 202
