@@ -57,21 +57,32 @@ def test_builtin_registry_is_populated() -> None:
     registry = builtin_registry()
 
     assert [block.id for block in registry.list()] == [
+        "artifact.load",
         "data.load_csv",
         "data.load_excel",
         "data.load_json",
+        "deep_learning.cnn_train",
+        "deep_learning.load_checkpoint",
         "deep_learning.mlp_predict",
         "deep_learning.mlp_train",
+        "deep_learning.transformer_train",
         "eval.classification_metrics",
         "eval.cross_validate",
         "eval.regression_metrics",
         "export.dataset",
         "export.file",
         "features.scale",
+        "model.load",
         "model.train",
         "sink",
         "source",
         "transform",
+        "viz.bar",
+        "viz.box",
+        "viz.correlation_heatmap",
+        "viz.histogram",
+        "viz.line",
+        "viz.scatter",
     ]
     assert registry.get("source").name == "Source"
 
@@ -102,21 +113,32 @@ def test_builtin_runner_registry_is_populated() -> None:
             "source",
             "transform",
             "sink",
+            "artifact.load",
             "data.load_csv",
             "data.load_json",
             "data.load_excel",
             "export.dataset",
             "features.scale",
+            "model.load",
             "model.train",
             "export.file",
             "deep_learning.mlp_train",
             "deep_learning.mlp_predict",
+            "deep_learning.cnn_train",
+            "deep_learning.transformer_train",
+            "deep_learning.load_checkpoint",
+            "viz.scatter",
+            "viz.histogram",
+            "viz.box",
+            "viz.bar",
+            "viz.line",
+            "viz.correlation_heatmap",
             "eval.classification_metrics",
             "eval.regression_metrics",
             "eval.cross_validate",
         )
     )
-    assert len(registry) == 15
+    assert len(registry) == 26
     assert not any(registry.accepts_log(block_id) for block_id in ("source", "transform", "sink"))
 
 
