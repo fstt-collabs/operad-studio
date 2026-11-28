@@ -222,7 +222,10 @@ def run_text_dataset(
 
     return {
         "data": TensorDataset(
-            features=features, labels=labels, attention_mask=features.ne(_PADDING_ID)
+            features=features,
+            labels=labels,
+            attention_mask=features.ne(_PADDING_ID),
+            vocabulary_size=len(vocabulary.tokens) + _FIRST_TOKEN_ID,
         )
     }
 
