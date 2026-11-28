@@ -152,6 +152,8 @@ _ARTIFACT_KIND = "plot"
 
 
 def _require_columns(frame: pd.DataFrame, columns: list[str]) -> None:
+    if frame.empty:
+        raise ValueError("cannot visualize an empty dataset")
     missing = [c for c in columns if c not in frame.columns]
     if missing:
         raise ValueError(f"missing columns: {', '.join(missing)}")
@@ -346,6 +348,8 @@ def run_correlation_heatmap(
     """Heatmap of pairwise correlations for all numeric columns."""
     settings = HeatmapConfig.model_validate(config)
     frame = as_dataset(inputs["data"]).frame
+    if frame.empty:
+        raise ValueError("cannot visualize an empty dataset")
 
     numeric = frame.select_dtypes(include="number")
     if numeric.shape[1] < 2:
