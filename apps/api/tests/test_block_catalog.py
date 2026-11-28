@@ -39,6 +39,7 @@ _BUILTIN_IDS = [
     "model.random_forest",
     "model.svm",
     "model.train",
+    "model.transform",
     "model.truncated_svd",
     "sink",
     "source",
