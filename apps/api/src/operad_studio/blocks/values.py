@@ -52,11 +52,15 @@ class Dataset:
 
 @dataclass(frozen=True, slots=True)
 class TensorDataset:
-    """Batched PyTorch features with optional row-aligned labels and attention mask."""
+    """Batched PyTorch features with optional row-aligned labels and attention mask.
+
+    Text batches carry the vocabulary size including reserved token IDs.
+    """
 
     features: Tensor
     labels: tuple[str | int | float | bool, ...] | None = None
     attention_mask: Tensor | None = None
+    vocabulary_size: int | None = None
 
     def __post_init__(self) -> None:
         if self.features.ndim == 0:
@@ -82,6 +86,8 @@ class TensorDataset:
                 "shape": list(self.attention_mask.shape),
                 "dtype": str(self.attention_mask.dtype),
             }
+        if self.vocabulary_size is not None:
+            record["vocabulary_size"] = self.vocabulary_size
         return record
 
 

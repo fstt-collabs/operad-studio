@@ -151,7 +151,9 @@ def test_run_cnn_train_classification(tmp_path: Any) -> None:
 
 def test_transformer_block_definition() -> None:
     assert TRANSFORMER_TRAIN.id == "deep_learning.transformer_train"
-    assert TRANSFORMER_TRAIN.inputs == (Port(name="data", data_type=DATASET),)
+    assert TRANSFORMER_TRAIN.inputs == (
+        Port(name="data", data_type=DATASET, alternative_types=(TENSOR_DATASET,)),
+    )
     assert TRANSFORMER_TRAIN.outputs == (
         Port(name="model", data_type=MODEL),
         Port(name="model_file", data_type=ARTIFACT),
