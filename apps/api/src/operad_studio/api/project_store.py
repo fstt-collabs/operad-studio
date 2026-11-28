@@ -6,10 +6,11 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from operad_studio.api.data_file_store import DataFileStore
 from operad_studio.api.db import SessionLocal
 from operad_studio.api.models import (
     ArtifactMetadataRecord,
@@ -27,10 +28,16 @@ from operad_studio.api.schemas import (
     RunSummary,
 )
 from operad_studio.api.timestamps import as_utc
+from operad_studio.artifacts.store import ArtifactStore
+from operad_studio.status import RunStatus
 
 
 class DuplicateProjectNameError(Exception):
     """Raised when a project with the same name already exists."""
+
+
+class ProjectHasActiveRunsError(Exception):
+    """Raised when a project still has a pipeline run in progress."""
 
 
 class ProjectStore:
@@ -41,8 +48,16 @@ class ProjectStore:
     ``session_factory`` is injectable for tests.
     """
 
-    def __init__(self, session_factory: Callable[[], Session] = SessionLocal) -> None:
+    def __init__(
+        self,
+        session_factory: Callable[[], Session] = SessionLocal,
+        *,
+        data_files: DataFileStore | None = None,
+        artifacts: ArtifactStore | None = None,
+    ) -> None:
         self._sessions = session_factory
+        self._data_files = data_files or DataFileStore(session_factory=session_factory)
+        self._artifacts = artifacts or ArtifactStore(session_factory=session_factory)
 
     def create(self, name: str) -> ProjectInfo:
         """Insert a new project and return its stored metadata."""
@@ -67,6 +82,44 @@ class ProjectStore:
                 ProjectInfo(id=row.id, name=row.name, created_at=as_utc(row.created_at))
                 for row in rows
             ]
+
+    def delete(self, project_id: str) -> bool:
+        """Delete a project, its files, and its stored artifacts."""
+        with self._sessions() as session:
+            project = session.get(Project, project_id)
+            if project is None:
+                return False
+            active_run = session.scalar(
+                select(PipelineRun.id)
+                .where(
+                    PipelineRun.project_id == project_id,
+                    PipelineRun.status.in_((RunStatus.PENDING, RunStatus.RUNNING)),
+                )
+                .limit(1)
+            )
+            if active_run is not None:
+                raise ProjectHasActiveRunsError(project_id)
+            file_ids = list(
+                session.scalars(select(DataFile.id).where(DataFile.project_id == project_id))
+            )
+            artifact_ids = list(
+                session.scalars(
+                    select(ArtifactMetadataRecord.id)
+                    .join(PipelineRun, ArtifactMetadataRecord.run_id == PipelineRun.id)
+                    .where(PipelineRun.project_id == project_id)
+                )
+            )
+            if artifact_ids:
+                session.execute(
+                    delete(ArtifactMetadataRecord).where(
+                        ArtifactMetadataRecord.id.in_(artifact_ids)
+                    )
+                )
+            session.delete(project)
+            session.commit()
+        self._data_files.remove_project_bytes(project_id, file_ids)
+        self._artifacts.remove_files(artifact_ids)
+        return True
 
     def context(self, project_id: str) -> ProjectContext | None:
         """Return one project with everything needed to open its screen.

@@ -14,7 +14,15 @@ from operad_studio.api.data_file_store import DataFileStore
 from operad_studio.api.db import SessionLocal
 from operad_studio.api.pipeline_store import PipelineStore
 from operad_studio.api.project_store import ProjectStore
-from operad_studio.api.routers import blocks, data_files, health, pipelines, projects, runs
+from operad_studio.api.routers import (
+    artifacts,
+    blocks,
+    data_files,
+    health,
+    pipelines,
+    projects,
+    runs,
+)
 from operad_studio.api.run_store import RunStore
 from operad_studio.artifacts.cleanup import clean_artifact_rows, clean_orphans
 from operad_studio.artifacts.store import ArtifactStore
@@ -53,7 +61,7 @@ def create_app() -> FastAPI:
         )
         app.state.block_registry = registry
         app.state.supervisor = supervisor
-        app.state.project_store = ProjectStore()
+        app.state.project_store = ProjectStore(data_files=data_files, artifacts=artifacts)
         app.state.pipeline_store = PipelineStore()
         app.state.data_file_store = data_files
         app.state.artifact_store = artifacts
@@ -91,6 +99,7 @@ def create_app() -> FastAPI:
     app.include_router(projects.router, prefix="/api")
     app.include_router(pipelines.router, prefix="/api")
     app.include_router(data_files.router, prefix="/api")
+    app.include_router(artifacts.router, prefix="/api")
     app.include_router(runs.router, prefix="/api")
 
     _mount_spa(app, settings.resolved_static_dir)

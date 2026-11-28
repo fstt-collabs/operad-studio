@@ -83,6 +83,16 @@ class PipelineManager:
         is an error. A report is only ``valid`` when there are no issues at
         all; warnings still have to be resolved before the draft can run.
         """
+        if not data.get("blocks"):
+            return ValidationReport(
+                valid=False,
+                issues=(
+                    ValidationIssue(
+                        code="no_blocks",
+                        message="Add at least one block before saving or running the pipeline.",
+                    ),
+                ),
+            )
         try:
             definition = PipelineDefinition.model_validate(data)
         except ValidationError as error:

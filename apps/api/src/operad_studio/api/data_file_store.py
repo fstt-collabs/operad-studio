@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -14,10 +15,11 @@ from sqlalchemy.orm import Session
 
 from operad_studio.api.db import SessionLocal
 from operad_studio.api.errors import UnknownProjectError
-from operad_studio.api.models import DataFile, Project
+from operad_studio.api.models import DataFile, PipelineRun, Project
 from operad_studio.api.schemas import DataFileInfo
 from operad_studio.api.timestamps import as_utc
 from operad_studio.paths import get_paths
+from operad_studio.status import RunStatus
 
 
 class DuplicateDataFileNameError(Exception):
@@ -30,6 +32,10 @@ class DataFileNotFoundError(Exception):
 
 class DataFileIntegrityError(Exception):
     """Raised when a stored file no longer matches its recorded checksum."""
+
+
+class DataFileHasActiveRunsError(Exception):
+    """Raised when a file belongs to a project with a run in progress."""
 
 
 class DataFileStore:
@@ -125,6 +131,39 @@ class DataFileStore:
         with self._sessions() as session:
             row = session.get(DataFile, file_id)
             return self._info(row) if row is not None else None
+
+    def delete(self, file_id: str) -> bool:
+        """Delete one file's metadata and local bytes."""
+        with self._sessions() as session:
+            row = session.get(DataFile, file_id)
+            if row is None:
+                return False
+            active_run = session.scalar(
+                select(PipelineRun.id)
+                .where(
+                    PipelineRun.project_id == row.project_id,
+                    PipelineRun.status.in_((RunStatus.PENDING, RunStatus.RUNNING)),
+                )
+                .limit(1)
+            )
+            if active_run is not None:
+                raise DataFileHasActiveRunsError(file_id)
+            path = self._path(row)
+            session.delete(row)
+            session.commit()
+        path.unlink(missing_ok=True)
+        with suppress(OSError):
+            path.parent.rmdir()
+        return True
+
+    def remove_project_bytes(self, project_id: str, file_ids: list[str]) -> None:
+        """Remove file bytes after a project and its metadata have been deleted."""
+        project_directory = self.root / project_id
+        for file_id in file_ids:
+            if len(file_id) == 32 and all(character in "0123456789abcdef" for character in file_id):
+                (project_directory / file_id).unlink(missing_ok=True)
+        with suppress(OSError):
+            project_directory.rmdir()
 
     def read(self, file_id: str) -> bytes:
         """Return a file's bytes, verifying the recorded checksum."""
