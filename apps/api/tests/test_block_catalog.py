@@ -12,8 +12,11 @@ _BUILTIN_IDS = [
     "data.load_csv",
     "data.load_excel",
     "data.load_json",
+    "deep_learning.cnn_train",
+    "deep_learning.load_checkpoint",
     "deep_learning.mlp_predict",
     "deep_learning.mlp_train",
+    "deep_learning.transformer_train",
     "export.dataset",
     "export.file",
     "features.scale",
@@ -22,6 +25,12 @@ _BUILTIN_IDS = [
     "sink",
     "source",
     "transform",
+    "viz.bar",
+    "viz.box",
+    "viz.correlation_heatmap",
+    "viz.histogram",
+    "viz.line",
+    "viz.scatter",
 ]
 
 
