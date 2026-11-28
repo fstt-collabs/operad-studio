@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 import pandas as pd
 from pydantic import BaseModel, Field
-from sklearn.cluster import DBSCAN, KMeans
+from sklearn.cluster import DBSCAN, AgglomerativeClustering, KMeans
 
 from operad_studio.artifacts.models import ArtifactRef
 from operad_studio.blocks.context import BlockContext
@@ -60,6 +60,16 @@ class DbscanConfig(_UnsupervisedTrainConfig):
     )
 
 
+class AgglomerativeConfig(_UnsupervisedTrainConfig):
+    n_clusters: int = Field(default=2, ge=1, description="Number of clusters to find.")
+    linkage: Literal["ward", "complete", "average", "single"] = Field(
+        default="ward", description="Linkage criterion to use."
+    )
+    metric: Literal["euclidean", "l1", "l2", "manhattan", "cosine"] = Field(
+        default="euclidean", description="Metric used to compute the linkage."
+    )
+
+
 KMEANS = BlockDefinition.from_config_model(
     id="model.kmeans",
     name="K-Means",
@@ -76,6 +86,16 @@ DBSCAN_BLOCK = BlockDefinition.from_config_model(
     version="0.1.0",
     description="Fit a DBSCAN density-based clustering model and emit it as a model artifact.",
     config_model=DbscanConfig,
+    inputs=_MODEL_INPUTS,
+    outputs=_MODEL_OUTPUTS,
+)
+
+AGGLOMERATIVE_CLUSTERING = BlockDefinition.from_config_model(
+    id="model.agglomerative_clustering",
+    name="Agglomerative Clustering",
+    version="0.1.0",
+    description="Fit a hierarchical agglomerative clustering model and emit it as an artifact.",
+    config_model=AgglomerativeConfig,
     inputs=_MODEL_INPUTS,
     outputs=_MODEL_OUTPUTS,
 )
@@ -164,8 +184,31 @@ def run_dbscan(
     )
 
 
-UNSUPERVISED_BLOCKS: tuple[BlockDefinition, ...] = (KMEANS, DBSCAN_BLOCK)
+def run_agglomerative_clustering(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any], context: BlockContext, log: LogSink
+) -> Mapping[str, Any]:
+    """Fit an AgglomerativeClustering model and emit it as a model artifact."""
+    return _fit_unsupervised(
+        config=config,
+        inputs=inputs,
+        context=context,
+        log=log,
+        config_type=AgglomerativeConfig,
+        build_estimator=lambda s: AgglomerativeClustering(
+            n_clusters=s.n_clusters,
+            linkage=s.linkage,
+            metric=s.metric,
+        ),
+    )
+
+
+UNSUPERVISED_BLOCKS: tuple[BlockDefinition, ...] = (
+    KMEANS,
+    DBSCAN_BLOCK,
+    AGGLOMERATIVE_CLUSTERING,
+)
 UNSUPERVISED_RUNNERS: dict[str, BlockRunnerLike] = {
     "model.kmeans": run_kmeans,
     "model.dbscan": run_dbscan,
+    "model.agglomerative_clustering": run_agglomerative_clustering,
 }
