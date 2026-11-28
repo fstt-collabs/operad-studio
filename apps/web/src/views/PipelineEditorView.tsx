@@ -26,8 +26,11 @@ import type {
   DataFileInfo,
   Link,
   PipelineDefinition,
+  RunDetail,
+  RunStatus,
   ValidationReport,
 } from '../api/types'
+import { Badge } from '@/components/ui/badge'
 
 type ConfigField = {
   type?: string
@@ -47,6 +50,9 @@ type PipelineNodeData = {
   definition: BlockDefinition
   config: Record<string, unknown>
   onRemove: (id: string) => void
+  runStatus?: RunStatus
+  runError?: string | null
+  runOutputs?: Record<string, unknown>
 }
 
 type PipelineCanvasNode = Node<PipelineNodeData, 'pipelineBlock'>
@@ -54,11 +60,13 @@ type PipelineCanvasNode = Node<PipelineNodeData, 'pipelineBlock'>
 type PipelineEditorViewProps = {
   projectId: string
   pipelineId: string
+  runId?: string
 }
 
-export function PipelineEditorView({ projectId, pipelineId }: PipelineEditorViewProps) {
+export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEditorViewProps) {
   const [definitions, setDefinitions] = useState<BlockDefinition[]>([])
   const [dataFiles, setDataFiles] = useState<DataFileInfo[]>([])
+  const [runDetail, setRunDetail] = useState<RunDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [name, setName] = useState('')
@@ -107,10 +115,11 @@ export function PipelineEditorView({ projectId, pipelineId }: PipelineEditorView
       setLoading(true)
       setError(null)
       try {
-        const [catalog, context, pipeline] = await Promise.all([
+        const [catalog, context, pipeline, run] = await Promise.all([
           api.blocks.list(),
           api.projects.getContext(projectId),
           pipelineId === 'new' ? Promise.resolve(null) : api.pipelines.get(pipelineId),
+          runId ? api.runs.get(runId) : Promise.resolve(null),
         ])
         if (cancelled) return
         if (pipeline && pipeline.project_id !== projectId) {
@@ -118,16 +127,25 @@ export function PipelineEditorView({ projectId, pipelineId }: PipelineEditorView
         }
         setDefinitions(catalog)
         setDataFiles(context.data_files)
+        setRunDetail(run)
         if (pipeline) {
           setName(pipeline.name)
           setNodes(pipeline.definition.blocks.map((block, index) => {
             const definition = catalog.find((item) => item.id === block.block)
             if (!definition) return null
-            return createNode(block, definition, index, removeBlock)
+            return createNode(
+              block,
+              definition,
+              index,
+              removeBlock,
+              undefined,
+              run?.blocks.find((result) => result.block === block.id),
+            )
           }).filter((node): node is PipelineCanvasNode => node !== null))
           setEdges(pipeline.definition.links.map((link) => linkToEdge(link)))
         } else {
           setName('New pipeline')
+          setRunDetail(null)
           setNodes([])
           setEdges([])
         }
@@ -139,7 +157,7 @@ export function PipelineEditorView({ projectId, pipelineId }: PipelineEditorView
     }
     void load()
     return () => { cancelled = true }
-  }, [pipelineId, projectId, removeBlock, setEdges, setNodes])
+  }, [pipelineId, projectId, removeBlock, runId, setEdges, setNodes])
 
   useEffect(() => {
     if (loading || definitions.length === 0) return
@@ -344,6 +362,18 @@ export function PipelineEditorView({ projectId, pipelineId }: PipelineEditorView
             {selectedNode && configSchema ? (
               <div className="flex flex-col gap-4">
                 <p className="break-all text-xs text-muted-foreground">{selectedNode.data.definition.description}</p>
+                {selectedNode.data.runStatus && (
+                  <div className="flex flex-col gap-2 border-b pb-3">
+                    <div className="flex items-center justify-between gap-2 text-sm font-medium">
+                      Latest run
+                      <Badge variant={runStatusVariant(selectedNode.data.runStatus)}>{selectedNode.data.runStatus}</Badge>
+                    </div>
+                    {selectedNode.data.runError && <p className="text-sm text-destructive">{selectedNode.data.runError}</p>}
+                    {selectedNode.data.runOutputs && Object.keys(selectedNode.data.runOutputs).length > 0 && (
+                      <pre className="max-h-48 overflow-auto rounded bg-muted p-2 text-xs whitespace-pre-wrap wrap-anywhere">{JSON.stringify(selectedNode.data.runOutputs, null, 2)}</pre>
+                    )}
+                  </div>
+                )}
                 {Object.entries(configSchema.properties).map(([key, field]) => (
                   <ConfigInput
                     key={key}
@@ -372,6 +402,7 @@ export function PipelineEditorView({ projectId, pipelineId }: PipelineEditorView
           </CardContent>
         </Card>
       </div>
+      {runDetail && <p className="text-xs text-muted-foreground">Showing results from run {runDetail.id} · {runDetail.status}</p>}
     </div>
   )
 }
@@ -391,7 +422,10 @@ function PipelineBlockNode({ id, data, selected }: NodeProps<PipelineCanvasNode>
           <p className="font-medium">{definition.name}</p>
           <p className="break-all text-xs text-muted-foreground">{id} · {definition.id}</p>
         </div>
-        <button type="button" className="rounded px-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Remove ${definition.name}`} onClick={() => data.onRemove(id)}>×</button>
+        <div className="flex items-center gap-1">
+          {data.runStatus && <Badge variant={runStatusVariant(data.runStatus)}>{data.runStatus}</Badge>}
+          <button type="button" className="rounded px-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Remove ${definition.name}`} onClick={() => data.onRemove(id)}>×</button>
+        </div>
       </div>
       <div className="flex justify-between gap-4 px-3 py-2 text-xs text-muted-foreground">
         <div>{definition.inputs.map((port) => <p key={port.name}>{port.name}: {port.data_type.kind}</p>)}</div>
@@ -496,12 +530,20 @@ function createNode(
   index: number,
   onRemove: (id: string) => void,
   position?: { x: number; y: number },
+  runResult?: RunDetail['blocks'][number],
 ): PipelineCanvasNode {
   return {
     id: instance.id,
     type: 'pipelineBlock',
     position: position ?? { x: (index % 3) * 280, y: Math.floor(index / 3) * 190 },
-    data: { definition, config: instance.config, onRemove },
+    data: {
+      definition,
+      config: instance.config,
+      onRemove,
+      runStatus: runResult?.status,
+      runError: runResult?.error,
+      runOutputs: runResult?.outputs,
+    },
   }
 }
 
@@ -558,4 +600,10 @@ function areTypesCompatible(source: BlockDefinition['inputs'][number]['data_type
       const targetParameter = target.parameters?.[index]
       return targetParameter !== undefined && areTypesCompatible(parameter, targetParameter)
     })
+}
+
+function runStatusVariant(status: RunStatus): 'default' | 'secondary' | 'destructive' {
+  if (status === 'succeeded') return 'default'
+  if (status === 'failed') return 'destructive'
+  return 'secondary'
 }
