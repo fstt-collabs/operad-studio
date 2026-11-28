@@ -13,6 +13,7 @@ from operad_studio.blocks.deep_learning_data import (
     DEEP_LEARNING_DATA_BLOCKS,
     DEEP_LEARNING_DATA_RUNNERS,
 )
+from operad_studio.blocks.diagnostics import DIAGNOSTIC_BLOCKS, DIAGNOSTIC_RUNNERS
 from operad_studio.blocks.evaluation import EVAL_BLOCKS, EVAL_RUNNERS
 from operad_studio.blocks.real import REAL_BLOCKS, REAL_RUNNERS
 from operad_studio.blocks.supervised import SUPERVISED_BLOCKS, SUPERVISED_RUNNERS
@@ -72,6 +73,7 @@ def builtin_registry() -> BlockRegistry:
         *DEEP_LEARNING_BLOCKS,
         *DEEP_LEARNING_DATA_BLOCKS,
         *VIZ_BLOCKS,
+        *DIAGNOSTIC_BLOCKS,
         *ARTIFACT_BLOCKS,
         *EVAL_BLOCKS,
         *SUPERVISED_BLOCKS,
@@ -148,6 +150,7 @@ def builtin_runner_registry() -> BlockRunnerRegistry:
         **DEEP_LEARNING_RUNNERS,
         **DEEP_LEARNING_DATA_RUNNERS,
         **VIZ_RUNNERS,
+        **DIAGNOSTIC_RUNNERS,
         **ARTIFACT_RUNNERS,
         **EVAL_RUNNERS,
         **SUPERVISED_RUNNERS,
