@@ -112,3 +112,36 @@ def test_catalog_reads_the_shared_registry(registry: BlockRegistry, client: Test
     ids = [block["id"] for block in client.get("/api/blocks").json()]
     assert ids == sorted(["custom", *_BUILTIN_IDS])
     assert client.get("/api/blocks/custom").json()["name"] == "Custom"
+
+
+@pytest.mark.parametrize(
+    ("block_id", "has_data"),
+    [
+        ("viz.roc_curve", True),
+        ("viz.precision_recall_curve", True),
+        ("viz.confusion_matrix", True),
+        ("viz.residual_plot", True),
+        ("viz.feature_importance", False),
+    ],
+)
+def test_catalog_describes_diagnostic_blocks(
+    client: TestClient, block_id: str, has_data: bool
+) -> None:
+    response = client.get(f"/api/blocks/{block_id}")
+    assert response.status_code == 200
+    block = response.json()
+    expected_inputs = (
+        [("model", "model"), ("data", "dataset")] if has_data else [("model", "model")]
+    )
+    assert [
+        (port["name"], port["data_type"]["kind"]) for port in block["inputs"]
+    ] == expected_inputs
+    assert all(port["required"] for port in block["inputs"])
+    assert [(port["name"], port["data_type"]["kind"]) for port in block["outputs"]] == [
+        ("plot", "artifact")
+    ]
+    schema = block["config_schema"]
+    assert schema.get("required", []) == (["target"] if has_data else [])
+    assert set(schema["properties"]) == (
+        {"target", "features", "title"} if has_data else {"title", "top_n"}
+    )
