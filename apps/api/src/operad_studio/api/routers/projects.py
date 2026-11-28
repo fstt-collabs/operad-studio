@@ -9,7 +9,12 @@ from operad_studio.api.project_store import (
     ProjectHasActiveRunsError,
     ProjectStore,
 )
-from operad_studio.api.schemas import CreateProjectRequest, ProjectContext, ProjectInfo
+from operad_studio.api.schemas import (
+    CreateProjectRequest,
+    ProjectContext,
+    ProjectInfo,
+    RenameProjectRequest,
+)
 
 router = APIRouter(tags=["projects"])
 
@@ -44,6 +49,20 @@ def get_project_context(project_id: str, store: ProjectStoreDep) -> ProjectConte
     if context is None:
         raise HTTPException(status_code=404, detail=f"unknown project {project_id!r}")
     return context
+
+
+@router.patch("/projects/{project_id}")
+def rename_project(
+    project_id: str, body: RenameProjectRequest, store: ProjectStoreDep
+) -> ProjectInfo:
+    """Rename a project."""
+    try:
+        updated = store.rename(project_id, body.name)
+    except DuplicateProjectNameError as error:
+        raise HTTPException(status_code=409, detail="project name is already in use") from error
+    if updated is None:
+        raise HTTPException(status_code=404, detail=f"unknown project {project_id!r}")
+    return updated
 
 
 @router.delete("/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -109,6 +109,36 @@ def test_blank_project_name_returns_422(client: TestClient) -> None:
     assert response.status_code == 422
 
 
+def test_rename_project_endpoint(client: TestClient) -> None:
+    project = client.post("/api/projects", json={"name": "Alpha"}).json()
+
+    response = client.patch(
+        f"/api/projects/{project['id']}", json={"name": "  Renamed  "}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["name"] == "Renamed"
+    assert response.json()["id"] == project["id"]
+    assert [item["name"] for item in client.get("/api/projects").json()] == ["Renamed"]
+
+
+def test_rename_project_rejects_duplicate_name(client: TestClient) -> None:
+    store = ProjectStore()
+    first = store.create("Alpha")
+    store.create("Beta")
+
+    response = client.patch(f"/api/projects/{first.id}", json={"name": "Beta"})
+
+    assert response.status_code == 409
+    assert [item.name for item in store.list()] == ["Alpha", "Beta"]
+
+
+def test_rename_unknown_project_returns_404(client: TestClient) -> None:
+    response = client.patch("/api/projects/" + "0" * 32, json={"name": "New"})
+
+    assert response.status_code == 404
+
+
 def test_delete_project_removes_its_files(client: TestClient) -> None:
     project = client.post("/api/projects", json={"name": "Disposable"}).json()
     file = client.post(

@@ -34,6 +34,10 @@ class CreateProjectRequest(BaseModel):
         return name
 
 
+class RenameProjectRequest(CreateProjectRequest):
+    """A new name for an existing project."""
+
+
 class PipelineInfo(BaseModel):
     id: str
     project_id: str

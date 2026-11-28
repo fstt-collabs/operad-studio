@@ -83,6 +83,25 @@ class ProjectStore:
                 for row in rows
             ]
 
+    def rename(self, project_id: str, name: str) -> ProjectInfo | None:
+        """Rename a project and return its updated metadata."""
+        stripped = name.strip()
+        if not stripped:
+            raise ValueError("project name cannot be blank")
+        with self._sessions() as session:
+            project = session.get(Project, project_id)
+            if project is None:
+                return None
+            project.name = stripped
+            try:
+                session.commit()
+            except IntegrityError as error:
+                session.rollback()
+                raise DuplicateProjectNameError(stripped) from error
+        return ProjectInfo(
+            id=project.id, name=project.name, created_at=as_utc(project.created_at)
+        )
+
     def delete(self, project_id: str) -> bool:
         """Delete a project, its files, and its stored artifacts."""
         with self._sessions() as session:
