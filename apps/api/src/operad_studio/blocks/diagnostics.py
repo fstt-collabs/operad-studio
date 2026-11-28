@@ -20,7 +20,7 @@ from sklearn.metrics import (
 )
 
 from operad_studio.blocks.context import BlockContext
-from operad_studio.blocks.contracts import BlockDefinition, Port
+from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike, Port
 from operad_studio.blocks.evaluation import split_xy
 from operad_studio.blocks.types import ARTIFACT, DATASET, MODEL
 from operad_studio.blocks.values import as_dataset, as_model
@@ -311,3 +311,20 @@ def run_feature_importance(
         plot = emit_plot(context, fig)
     log(f"feature importance: showing {len(order)} of {len(importances)} features")
     return {"plot": plot}
+
+
+DIAGNOSTIC_BLOCKS: tuple[BlockDefinition, ...] = (
+    ROC_CURVE,
+    PRECISION_RECALL_CURVE,
+    CONFUSION_MATRIX,
+    RESIDUAL_PLOT,
+    FEATURE_IMPORTANCE,
+)
+
+DIAGNOSTIC_RUNNERS: dict[str, BlockRunnerLike] = {
+    ROC_CURVE.id: run_roc_curve,
+    PRECISION_RECALL_CURVE.id: run_precision_recall_curve,
+    CONFUSION_MATRIX.id: run_confusion_matrix,
+    RESIDUAL_PLOT.id: run_residual_plot,
+    FEATURE_IMPORTANCE.id: run_feature_importance,
+}
