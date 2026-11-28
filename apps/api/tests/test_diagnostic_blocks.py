@@ -81,3 +81,20 @@ def test_roc_uses_positive_class_scores_and_emits_png(
     assert curve.get_label() == "positive (AUC = 0.833)"
     np.testing.assert_allclose(np.asarray(curve.get_xdata(), dtype=float), [0, 1 / 3, 1])
     np.testing.assert_allclose(np.asarray(curve.get_ydata(), dtype=float), [0, 1, 1])
+
+
+def test_precision_recall_uses_average_precision(
+    binary_inputs: dict[str, Model | Dataset], context: BlockContext, plotted_axes: list[Axes]
+) -> None:
+    diagnostics.run_precision_recall_curve(
+        config={"target": "actual", "features": ["signal"]},
+        inputs=binary_inputs,
+        context=context,
+        log=lambda _: None,
+    )
+
+    curve = plotted_axes[0].lines[0]
+    assert curve.get_label() == "positive (AP = 0.667)"
+    assert curve.get_drawstyle() == "steps-post"
+    np.testing.assert_allclose(np.asarray(curve.get_xdata(), dtype=float), [1, 1, 0])
+    np.testing.assert_allclose(np.asarray(curve.get_ydata(), dtype=float), [2 / 5, 2 / 3, 1])
