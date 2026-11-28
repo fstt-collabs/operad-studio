@@ -110,6 +110,16 @@ class PipelineStore:
                 raise DuplicatePipelineNameError(stripped) from error
         return self._detail(row)
 
+    def delete(self, pipeline_id: str) -> bool:
+        """Delete a stored pipeline, returning whether it existed."""
+        with self._sessions() as session:
+            row = session.get(Pipeline, pipeline_id)
+            if row is None:
+                return False
+            session.delete(row)
+            session.commit()
+        return True
+
     @staticmethod
     def _detail(row: Pipeline) -> PipelineDetail:
         try:

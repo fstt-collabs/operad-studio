@@ -59,6 +59,13 @@ def get_data_file(file_id: str, store: DataFileStoreDep) -> DataFileInfo:
     return info
 
 
+@router.delete("/data-files/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_data_file(file_id: str, store: DataFileStoreDep) -> None:
+    """Delete one project file and its stored bytes."""
+    if not store.delete(file_id):
+        raise HTTPException(status_code=404, detail=f"unknown data file {file_id!r}")
+
+
 @router.get("/data-files/{file_id}/content")
 def get_data_file_content(file_id: str, store: DataFileStoreDep) -> Response:
     """Return one data file's bytes."""

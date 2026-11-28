@@ -126,6 +126,33 @@ class DataFileStore:
             row = session.get(DataFile, file_id)
             return self._info(row) if row is not None else None
 
+    def delete(self, file_id: str) -> bool:
+        """Delete one file's metadata and local bytes."""
+        with self._sessions() as session:
+            row = session.get(DataFile, file_id)
+            if row is None:
+                return False
+            path = self._path(row)
+            session.delete(row)
+            session.commit()
+        path.unlink(missing_ok=True)
+        try:
+            path.parent.rmdir()
+        except OSError:
+            pass
+        return True
+
+    def remove_project_bytes(self, project_id: str, file_ids: list[str]) -> None:
+        """Remove file bytes after a project and its metadata have been deleted."""
+        project_directory = self.root / project_id
+        for file_id in file_ids:
+            if len(file_id) == 32 and all(character in "0123456789abcdef" for character in file_id):
+                (project_directory / file_id).unlink(missing_ok=True)
+        try:
+            project_directory.rmdir()
+        except OSError:
+            pass
+
     def read(self, file_id: str) -> bytes:
         """Return a file's bytes, verifying the recorded checksum."""
         with self._sessions() as session:
