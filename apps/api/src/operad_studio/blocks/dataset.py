@@ -324,6 +324,13 @@ def run_join(
         validate=settings.validate_relationship,
         sort=False,
     )
+    duplicate_columns = merged.columns[merged.columns.duplicated()].unique()
+    if len(duplicate_columns):
+        names = ", ".join(map(str, duplicate_columns))
+        raise ValueError(
+            "join produced duplicate column names after applying suffixes: "
+            f"{names}; rename columns or choose different suffixes"
+        )
     log(f"joined {len(left)} left and {len(right)} right rows into {len(merged)} rows")
     return {"data": Dataset(merged)}
 
