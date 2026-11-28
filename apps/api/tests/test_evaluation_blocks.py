@@ -215,3 +215,26 @@ def test_cross_validate_regression(regression_data: Dataset) -> None:
     assert "r2_mean" in metrics.values
     assert "r2_std" in metrics.values
     assert metrics.values["r2_mean"] is not None and metrics.values["r2_mean"] > 0.9
+
+
+def test_evaluation_rejects_empty_dataset() -> None:
+    empty = Dataset(frame=pd.DataFrame({"x": [], "target": []}))
+    clf = LogisticRegression()
+    with pytest.raises(ValueError, match="empty dataset"):
+        run_classification_metrics(
+            config={"target": "target"},
+            inputs={"model": Model(estimator=clf), "data": empty},
+            log=lambda _: None,
+        )
+    with pytest.raises(ValueError, match="empty dataset"):
+        run_regression_metrics(
+            config={"target": "target"},
+            inputs={"model": Model(estimator=LinearRegression()), "data": empty},
+            log=lambda _: None,
+        )
+    with pytest.raises(ValueError, match="empty dataset"):
+        run_cross_validate(
+            config={"target": "target"},
+            inputs={"model": Model(estimator=clf), "data": empty},
+            log=lambda _: None,
+        )
