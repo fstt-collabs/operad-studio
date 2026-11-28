@@ -20,6 +20,10 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
   const [preview, setPreview] = useState<{ fileId: string; content: string; truncated: boolean } | null>(null)
   const [previewLoading, setPreviewLoading] = useState<string | null>(null)
   const [previewError, setPreviewError] = useState<string | null>(null)
+  const [artifactPreview, setArtifactPreview] = useState<{ id: string; dataUrl: string; kind: string; block: string } | null>(null)
+  const [artifactPreviewLoading, setArtifactPreviewLoading] = useState<string | null>(null)
+  const [artifactPreviewError, setArtifactPreviewError] = useState<string | null>(null)
+  const [refreshKey, setRefreshKey] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -43,7 +47,7 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
     return () => {
       cancelled = true
     }
-  }, [projectId])
+  }, [projectId, refreshKey])
 
   async function handleUpload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -90,6 +94,27 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
     }
   }
 
+  async function handleArtifactPreview(artifactId: string, kind: string, block: string) {
+    if (artifactPreview?.id === artifactId) {
+      setArtifactPreview(null)
+      setArtifactPreviewError(null)
+      return
+    }
+    setArtifactPreview(null)
+    setArtifactPreviewError(null)
+    setArtifactPreviewLoading(artifactId)
+    try {
+      const response = await fetch(api.artifacts.getContentUrl(artifactId))
+      if (!response.ok) throw new Error(`Could not load artifact (${response.status})`)
+      const dataUrl = await readBlobAsDataUrl(await response.blob())
+      setArtifactPreview({ id: artifactId, dataUrl, kind, block })
+    } catch (err) {
+      setArtifactPreviewError(err instanceof Error ? err.message : 'Could not load artifact preview')
+    } finally {
+      setArtifactPreviewLoading(null)
+    }
+  }
+
   if (loading) {
     return (
       <Card role="status">
@@ -127,6 +152,12 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
         <h1>{context.project.name}</h1>
         <p className="lede">Project workspace for managing pipelines, data, runs, and artifacts.</p>
       </header>
+
+      <div className="flex justify-end">
+        <Button variant="outline" onClick={() => setRefreshKey((current) => current + 1)} disabled={loading}>
+          Refresh workspace
+        </Button>
+      </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
         <Card>
@@ -267,16 +298,38 @@ export function ProjectDetailView({ projectId }: ProjectDetailViewProps) {
             ) : (
               <ul className="divide-y">
                 {context.artifacts.map((artifact) => (
-                  <li key={artifact.id} className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
-                    <div className="min-w-0">
-                      <p className="font-medium">{artifact.kind}</p>
-                      <p className="break-all text-xs text-muted-foreground">{artifact.block}</p>
+                  <li key={artifact.id} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-medium">{artifact.kind}</p>
+                        <p className="break-all text-xs text-muted-foreground">{artifact.block}</p>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {isVisualArtifactKind(artifact.kind) && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void handleArtifactPreview(artifact.id, artifact.kind, artifact.block)}
+                            aria-expanded={artifactPreview?.id === artifact.id}
+                          >
+                            {artifactPreviewLoading === artifact.id ? 'Loading…' : artifactPreview?.id === artifact.id ? 'Hide preview' : 'Preview'}
+                          </Button>
+                        )}
+                        <a className={buttonVariants({ variant: 'link', size: 'sm' })} href={api.artifacts.getContentUrl(artifact.id)} download={`artifact-${artifact.id}`}>
+                          Download
+                        </a>
+                      </div>
                     </div>
                     <span className="text-xs text-muted-foreground">{formatBytes(artifact.size)}</span>
+                    {artifactPreview?.id === artifact.id && (
+                      <img className="max-h-80 max-w-full rounded-md border object-contain" src={artifactPreview.dataUrl} alt={`${artifactPreview.kind} artifact produced by ${artifactPreview.block}`} />
+                    )}
                   </li>
                 ))}
               </ul>
             )}
+            {artifactPreviewError && <p className="text-sm text-destructive" role="alert">{artifactPreviewError}</p>}
           </CardContent>
         </Card>
       </div>
@@ -292,6 +345,10 @@ function formatBytes(size: number): string {
 
 function isTextPreview(name: string): boolean {
   return /\.(csv|tsv|txt|json|md)$/i.test(name)
+}
+
+function isVisualArtifactKind(kind: string): boolean {
+  return /plot|chart|image|visual/i.test(kind)
 }
 
 function readFileAsBase64(file: File): Promise<string> {
@@ -311,5 +368,17 @@ function readFileAsBase64(file: File): Promise<string> {
     }
     reader.onerror = () => reject(reader.error ?? new Error('Could not read the selected file'))
     reader.readAsDataURL(file)
+  })
+}
+
+function readBlobAsDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result)
+      else reject(new Error('Could not read artifact preview'))
+    }
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read artifact preview'))
+    reader.readAsDataURL(blob)
   })
 }

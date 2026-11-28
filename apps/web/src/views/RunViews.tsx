@@ -91,6 +91,7 @@ export function RunDetailView({ projectId, runId }: RunDetailViewProps) {
   const [error, setError] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const [cancelling, setCancelling] = useState(false)
+  const [logFilter, setLogFilter] = useState('all')
 
   useEffect(() => {
     let cancelled = false
@@ -138,6 +139,8 @@ export function RunDetailView({ projectId, runId }: RunDetailViewProps) {
   if (!run) return <RunError title="Could not load run" message="Run not found" projectId={projectId} />
 
   const active = run.status === 'pending' || run.status === 'running'
+  const logBlocks = Array.from(new Set(run.logs.flatMap((log) => log.block ? [log.block] : []))).sort()
+  const visibleLogs = logFilter === 'all' ? run.logs : run.logs.filter((log) => log.block === logFilter)
   return (
     <div className="view-container">
       <header className="page-header">
@@ -180,10 +183,17 @@ export function RunDetailView({ projectId, runId }: RunDetailViewProps) {
       <Card>
         <CardHeader>
           <CardTitle><h2>Run log</h2></CardTitle>
-          <CardDescription>{run.logs.length} log entries</CardDescription>
+          <CardDescription>{visibleLogs.length} of {run.logs.length} log entries</CardDescription>
         </CardHeader>
         <CardContent>
-          {run.logs.length === 0 ? <p className="text-sm text-muted-foreground">No log entries yet.</p> : <RunLogs logs={run.logs} />}
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <label htmlFor="run-log-block" className="text-sm font-medium">Filter by block</label>
+            <select id="run-log-block" className="h-9 rounded-md border bg-background px-3 text-sm" value={logFilter} onChange={(event) => setLogFilter(event.target.value)}>
+              <option value="all">All blocks</option>
+              {logBlocks.map((block) => <option key={block} value={block}>{block}</option>)}
+            </select>
+          </div>
+          {visibleLogs.length === 0 ? <p className="text-sm text-muted-foreground">No log entries for this filter.</p> : <RunLogs logs={visibleLogs} />}
         </CardContent>
       </Card>
     </div>
