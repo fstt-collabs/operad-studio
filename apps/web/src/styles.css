@@ -312,12 +312,20 @@
 .project-card__link {
   display: flex;
   flex: 1;
-  flex-direction: column;
+  align-items: stretch;
   min-width: 0;
   border-radius: inherit;
   outline-offset: 3px;
 }
-.project-card__body { display: flex; flex-direction: column; gap: .25rem; padding: .9rem 1rem 1rem; }
+.project-card__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: .25rem;
+  min-width: 0;
+  padding: .75rem 2.6rem .75rem .9rem;
+}
 .project-card__title {
   font-size: .9375rem;
   font-weight: 550;
@@ -328,67 +336,41 @@
 
 .project-art {
   display: grid;
+  flex: 0 0 5rem;
   place-items: center;
-  height: 7.25rem;
   overflow: hidden;
-  border-bottom: 1px solid var(--border);
-  border-radius: 1rem 1rem 0 0;
+  border-right: 1px solid var(--border);
+  border-radius: 1rem 0 0 1rem;
   background: var(--muted);
 }
-.iso-scene { display: grid; place-items: center; height: 5.5rem; }
+.iso-scene { display: grid; place-items: center; height: 4.25rem; }
 .iso-shape {
   --c-top: color-mix(in oklab, var(--accent) 24%, var(--card));
   --c-left: color-mix(in oklab, var(--accent) 52%, var(--card));
   --c-right: color-mix(in oklab, var(--accent) 76%, var(--foreground));
   position: relative;
-  width: 4.5rem;
-  height: 4rem;
+  width: 3.6rem;
+  height: 3.4rem;
+  perspective: 400px;
 }
-.iso-shape--stack { perspective: 400px; }
 .iso-stack {
   position: absolute;
   inset: 0;
   margin: auto;
-  width: 3.2rem;
-  height: 3.2rem;
+  width: 2.7rem;
+  height: 2.7rem;
   transform-style: preserve-3d;
   transform: rotateX(56deg) rotateZ(-45deg);
 }
 .iso-slab {
   position: absolute;
   inset: 0;
-  border-radius: .55rem;
+  border-radius: .45rem;
   box-shadow: 0 2px 6px color-mix(in oklab, var(--foreground) 14%, transparent);
 }
-.iso-slab--base { background: var(--c-right); transform: translateZ(-.65rem); }
+.iso-slab--base { background: var(--c-right); transform: translateZ(-.6rem); }
 .iso-slab--mid { background: var(--c-left); transform: translateZ(0); }
-.iso-slab--top { background: var(--c-top); transform: translateZ(.65rem); }
-
-.iso-face { position: absolute; inset: 0; }
-.iso-shape--cube .iso-face--top {
-  background: var(--c-top);
-  clip-path: polygon(50% 3%, 98% 27%, 50% 51%, 2% 27%);
-}
-.iso-shape--cube .iso-face--left {
-  background: var(--c-left);
-  clip-path: polygon(2% 27%, 50% 51%, 50% 97%, 2% 73%);
-}
-.iso-shape--cube .iso-face--right {
-  background: var(--c-right);
-  clip-path: polygon(50% 51%, 98% 27%, 98% 73%, 50% 97%);
-}
-.iso-shape--tile .iso-face--top {
-  background: var(--c-top);
-  clip-path: polygon(50% 16%, 98% 40%, 50% 64%, 2% 40%);
-}
-.iso-shape--tile .iso-face--left {
-  background: var(--c-left);
-  clip-path: polygon(2% 40%, 50% 64%, 50% 79%, 2% 55%);
-}
-.iso-shape--tile .iso-face--right {
-  background: var(--c-right);
-  clip-path: polygon(50% 64%, 98% 40%, 98% 55%, 50% 79%);
-}
+.iso-slab--top { background: var(--c-top); transform: translateZ(.6rem); }
 .project-card__menu {
   position: absolute;
   top: .65rem;
