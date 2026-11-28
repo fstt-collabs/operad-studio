@@ -12,6 +12,7 @@ from operad_studio.blocks.deep_learning import DEEP_LEARNING_BLOCKS, DEEP_LEARNI
 from operad_studio.blocks.evaluation import EVAL_BLOCKS, EVAL_RUNNERS
 from operad_studio.blocks.real import REAL_BLOCKS, REAL_RUNNERS
 from operad_studio.blocks.supervised import SUPERVISED_BLOCKS, SUPERVISED_RUNNERS
+from operad_studio.blocks.unsupervised import UNSUPERVISED_BLOCKS, UNSUPERVISED_RUNNERS
 from operad_studio.blocks.visualization import VIZ_BLOCKS, VIZ_RUNNERS
 
 
@@ -69,6 +70,7 @@ def builtin_registry() -> BlockRegistry:
         *ARTIFACT_BLOCKS,
         *EVAL_BLOCKS,
         *SUPERVISED_BLOCKS,
+        *UNSUPERVISED_BLOCKS,
     ):
         registry.register(block)
     return registry
@@ -143,6 +145,7 @@ def builtin_runner_registry() -> BlockRunnerRegistry:
         **ARTIFACT_RUNNERS,
         **EVAL_RUNNERS,
         **SUPERVISED_RUNNERS,
+        **UNSUPERVISED_RUNNERS,
     }.items():
         registry.register(block_id, runner)
     return registry
