@@ -1,0 +1,141 @@
+"""Model diagnostics that emit PNG plot artifacts."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+import numpy as np
+import pandas as pd
+from numpy.typing import NDArray
+from pydantic import BaseModel, Field
+from sklearn.base import is_classifier
+from sklearn.metrics import auc, roc_curve
+
+from operad_studio.blocks.context import BlockContext
+from operad_studio.blocks.contracts import BlockDefinition, Port
+from operad_studio.blocks.evaluation import split_xy
+from operad_studio.blocks.types import ARTIFACT, DATASET, MODEL
+from operad_studio.blocks.values import as_dataset, as_model
+from operad_studio.blocks.visualization import LogSink, emit_plot, plot_figure
+
+_MODEL_INPUTS = (Port(name="model", data_type=MODEL),)
+_DATA_INPUTS = (*_MODEL_INPUTS, Port(name="data", data_type=DATASET))
+_PLOT_OUTPUTS = (Port(name="plot", data_type=ARTIFACT),)
+
+
+class _PlotConfig(BaseModel):
+    title: str = Field(default="", description="Optional chart title.")
+
+
+class TargetPlotConfig(_PlotConfig):
+    target: str = Field(min_length=1, description="Column with the true values.")
+    features: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Feature columns in training order. By default use the model's fitted feature "
+            "names if available, otherwise use all columns except the target."
+        ),
+    )
+
+
+ROC_CURVE = BlockDefinition.from_config_model(
+    id="viz.roc_curve",
+    name="ROC curve",
+    version="0.1.0",
+    description="Plot true positive rate against false positive rate for a fitted classifier.",
+    config_model=TargetPlotConfig,
+    inputs=_DATA_INPUTS,
+    outputs=_PLOT_OUTPUTS,
+)
+
+
+def _prediction_inputs(
+    inputs: Mapping[str, Any], settings: TargetPlotConfig
+) -> tuple[Any, pd.DataFrame, pd.Series]:
+    estimator = as_model(inputs["model"]).estimator
+    frame = as_dataset(inputs["data"]).frame
+    if not frame.columns.is_unique:
+        raise ValueError("diagnostics require unique dataset column names")
+
+    fitted_names = getattr(estimator, "feature_names_in_", None)
+    features = settings.features
+    if not features and fitted_names is not None:
+        features = list(fitted_names)
+
+    x, actual = split_xy(frame, settings.target, features)
+    if actual.isna().any():
+        raise ValueError(f"target column {settings.target!r} contains missing values")
+    return estimator, x, actual
+
+
+def _class_labels(estimator: Any, actual: pd.Series) -> NDArray[Any]:
+    if not is_classifier(estimator):
+        raise TypeError("classification diagnostics require a fitted classifier")
+    labels = np.asarray(getattr(estimator, "classes_", []))
+    if labels.ndim != 1 or not labels.size:
+        raise ValueError("classification diagnostics require fitted single-output class labels")
+    if not actual.isin(labels).all():
+        raise ValueError("target values contain labels the classifier was not trained on")
+    return labels
+
+
+def _class_scores(estimator: Any, x: pd.DataFrame, labels: NDArray[Any]) -> NDArray[np.float64]:
+    predict_proba = getattr(estimator, "predict_proba", None)
+    decision_function = getattr(estimator, "decision_function", None)
+    if callable(predict_proba):
+        scores = np.asarray(predict_proba(x), dtype=float)
+    elif callable(decision_function):
+        if len(labels) > 2 and getattr(estimator, "decision_function_shape", None) == "ovo":
+            raise ValueError("classification curves require one score per class")
+        scores = np.asarray(decision_function(x), dtype=float)
+        if len(labels) == 2 and scores.ndim == 1:
+            # A binary decision function ranks the second fitted class.
+            scores = np.column_stack((-scores, scores))
+    else:
+        raise ValueError("classification curves require predict_proba or decision_function")
+
+    if scores.shape != (len(x), len(labels)) or not np.isfinite(scores).all():
+        raise ValueError("classifier must return one finite score per sample and class")
+    return scores
+
+
+def _curve_inputs(
+    inputs: Mapping[str, Any], settings: TargetPlotConfig
+) -> list[tuple[str, NDArray[np.bool_], NDArray[np.float64]]]:
+    estimator, x, actual = _prediction_inputs(inputs, settings)
+    labels = _class_labels(estimator, actual)
+    if actual.nunique() < 2:
+        raise ValueError("classification curves require at least two classes in the dataset")
+
+    scores = _class_scores(estimator, x, labels)
+    # Use the conventional positive class for binary tasks and one-vs-rest for multiclass.
+    first = 1 if len(labels) == 2 else 0
+    return [
+        (str(label), np.asarray(actual == label, dtype=bool), scores[:, index])
+        for index, label in enumerate(labels)
+        if index >= first and (actual == label).any()
+    ]
+
+
+def run_roc_curve(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any], context: BlockContext, log: LogSink
+) -> Mapping[str, Any]:
+    settings = TargetPlotConfig.model_validate(config)
+    curves = _curve_inputs(inputs, settings)
+    with plot_figure() as (fig, ax):
+        for label, actual, scores in curves:
+            fpr, tpr, _ = roc_curve(actual, scores)
+            ax.plot(fpr, tpr, label=f"{label} (AUC = {auc(fpr, tpr):.3f})")
+        ax.plot([0, 1], [0, 1], linestyle="--", color="gray", label="Chance")
+        ax.set(
+            xlabel="False positive rate",
+            ylabel="True positive rate",
+            title=settings.title or "ROC curve",
+            xlim=(0, 1),
+            ylim=(0, 1.05),
+        )
+        ax.legend(loc="lower right")
+        plot = emit_plot(context, fig)
+    log(f"ROC curve: {len(curves)} class curve(s)")
+    return {"plot": plot}
