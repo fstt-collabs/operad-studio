@@ -66,6 +66,9 @@ def test_builtin_registry_is_populated() -> None:
         "deep_learning.mlp_predict",
         "deep_learning.mlp_train",
         "deep_learning.transformer_train",
+        "eval.classification_metrics",
+        "eval.cross_validate",
+        "eval.regression_metrics",
         "export.dataset",
         "export.file",
         "features.scale",
@@ -130,9 +133,12 @@ def test_builtin_runner_registry_is_populated() -> None:
             "viz.bar",
             "viz.line",
             "viz.correlation_heatmap",
+            "eval.classification_metrics",
+            "eval.regression_metrics",
+            "eval.cross_validate",
         )
     )
-    assert len(registry) == 23
+    assert len(registry) == 26
     assert not any(registry.accepts_log(block_id) for block_id in ("source", "transform", "sink"))
 
 

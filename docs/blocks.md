@@ -31,7 +31,7 @@ A dataset is always copied before a block changes it, so upstream values are nev
 
 `BlockRegistry` maps ids to definitions with `register`, `get`, `list` (sorted for stable discovery), and membership/length. Duplicate ids are rejected. It holds no global state: callers create one and pass it along, which keeps tests isolated and leaves room for plugin loading later.
 
-`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`), the real blocks from `operad_studio.blocks.real`, the deep learning blocks from `operad_studio.blocks.deep_learning`, the visualization blocks from `operad_studio.blocks.visualization`, and the artifact loading blocks from `operad_studio.blocks.artifacts`:
+`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`), the real blocks from `operad_studio.blocks.real`, the deep learning blocks from `operad_studio.blocks.deep_learning`, the visualization blocks from `operad_studio.blocks.visualization`, the artifact loading blocks from `operad_studio.blocks.artifacts`, and the model evaluation blocks from `operad_studio.blocks.evaluation`:
 
 | Block id | What it does |
 | --- | --- |
@@ -42,6 +42,9 @@ A dataset is always copied before a block changes it, so upstream values are nev
 | `features.scale` | Standardizes numeric columns into a new `Dataset`. |
 | `model.load` | Deserializes a persisted model or fitted transformer artifact into a `Model`. |
 | `model.train` | Fits a linear regression and emits a `Model` plus a fitted model artifact. |
+| `eval.classification_metrics` | Computes classification scores (accuracy, precision, recall, F1, ROC-AUC) for a fitted model. |
+| `eval.regression_metrics` | Computes regression scores (MAE, MSE, RMSE, R², MAPE) for a fitted regressor. |
+| `eval.cross_validate` | Evaluates an estimator via k-fold cross-validation and reports mean and std. |
 | `export.file` | Writes an artifact's bytes to app outputs or to the project. |
 | `export.dataset` | Writes a dataset as CSV, JSON, or XLSX to app outputs or to the project. |
 | `deep_learning.mlp_train` | Fits a feed-forward MLP on tabular data and emits a `Model` plus a PyTorch checkpoint artifact. |
