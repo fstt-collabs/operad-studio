@@ -4,10 +4,17 @@ import numpy as np
 import pandas as pd
 import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from operad_studio.blocks.contracts import BlockDefinition
-from operad_studio.blocks.inference import PREDICT, PREDICT_PROBA, run_predict, run_predict_proba
+from operad_studio.blocks.inference import (
+    PREDICT,
+    PREDICT_PROBA,
+    TRANSFORM,
+    run_predict,
+    run_predict_proba,
+    run_transform,
+)
 from operad_studio.blocks.types import DATASET, MODEL
 from operad_studio.blocks.values import Dataset, Model, as_dataset
 
@@ -17,6 +24,7 @@ from operad_studio.blocks.values import Dataset, Model, as_dataset
     [
         (PREDICT, {"features", "prediction_column"}),
         (PREDICT_PROBA, {"features", "probability_prefix"}),
+        (TRANSFORM, {"features"}),
     ],
 )
 def test_inference_definition(definition: BlockDefinition, config_fields: set[str]) -> None:
@@ -109,3 +117,36 @@ def test_predict_proba_reports_incompatible_inputs() -> None:
                 "model": Model(LinearRegression().fit(frame[["x"]], [2, 4])),
             },
         )
+
+
+@pytest.mark.parametrize("output_type", ["default", "pandas"])
+def test_transform_preserves_other_columns_and_does_not_mutate_input(output_type: str) -> None:
+    training = pd.DataFrame({"x": [1.0, 5.0]})
+    estimator = StandardScaler(copy=False).set_output(transform=output_type).fit(training)
+    frame = pd.DataFrame({"x": [7.0, 3.0], "target": ["a", "b"]}, index=[12, 4])
+    original = frame.copy()
+
+    result = run_transform(config={}, inputs={"data": Dataset(frame), "model": Model(estimator)})
+
+    expected = pd.DataFrame({"target": ["a", "b"], "x": [2.0, 0.0]}, index=frame.index)
+    pd.testing.assert_frame_equal(as_dataset(result["data"]).frame, expected)
+    pd.testing.assert_frame_equal(frame, original)
+
+
+def test_transform_keeps_sparse_features_and_their_names() -> None:
+    training = pd.DataFrame({"color": ["blue", "green", "green"]})
+    estimator = OneHotEncoder().fit(training)
+    frame = pd.DataFrame({"color": ["green", "blue"], "id": [101, 102]}, index=[8, 3])
+
+    result = run_transform(config={}, inputs={"data": Dataset(frame), "model": Model(estimator)})
+
+    output = as_dataset(result["data"]).frame
+    assert list(output.columns) == ["id", "color_blue", "color_green"]
+    assert output["id"].tolist() == [101, 102]
+    pd.testing.assert_index_equal(output.index, frame.index)
+    encoded = output.drop(columns="id").sparse.to_dense()
+    np.testing.assert_array_equal(encoded, [[0.0, 1.0], [1.0, 0.0]])
+
+    collision = frame.assign(color_blue=12)
+    with pytest.raises(ValueError, match="transformed columns already exist: color_blue"):
+        run_transform(config={}, inputs={"data": Dataset(collision), "model": Model(estimator)})

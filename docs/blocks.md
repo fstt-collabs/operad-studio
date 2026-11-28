@@ -31,7 +31,7 @@ A dataset is always copied before a block changes it, so upstream values are nev
 
 `BlockRegistry` maps ids to definitions with `register`, `get`, `list` (sorted for stable discovery), and membership/length. Duplicate ids are rejected. It holds no global state: callers create one and pass it along, which keeps tests isolated and leaves room for plugin loading later.
 
-`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`), the real blocks from `operad_studio.blocks.real`, the deep learning blocks from `operad_studio.blocks.deep_learning`, the visualization blocks from `operad_studio.blocks.visualization`, the artifact loading blocks from `operad_studio.blocks.artifacts`, the model evaluation blocks from `operad_studio.blocks.evaluation`, the supervised training blocks from `operad_studio.blocks.supervised`, and the unsupervised training blocks from `operad_studio.blocks.unsupervised`:
+`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`) and the built-in blocks listed below.
 
 | Block id | What it does |
 | --- | --- |
@@ -57,6 +57,7 @@ A dataset is always copied before a block changes it, so upstream values are nev
 | `model.truncated_svd` | Fits truncated SVD dimensionality reduction and emits a `Model` plus a scikit-learn artifact. |
 | `model.predict` | Appends one prediction per row from a fitted estimator to a new `Dataset`. |
 | `model.predict_proba` | Appends a probability column for each class from a fitted classifier. |
+| `model.transform` | Applies a fitted transformer to the selected features while keeping other columns. |
 | `eval.classification_metrics` | Computes classification scores (accuracy, precision, recall, F1, ROC-AUC) for a fitted model. |
 | `eval.regression_metrics` | Computes regression scores (MAE, MSE, RMSE, R², MAPE) for a fitted regressor. |
 | `eval.cross_validate` | Evaluates an estimator via k-fold cross-validation and reports mean and std. |
@@ -82,11 +83,11 @@ The supervised training blocks in `operad_studio.blocks.supervised` fit scikit-l
 
 The unsupervised training blocks in `operad_studio.blocks.unsupervised` fit scikit-learn estimators on unlabelled numeric features and emit the fitted estimator as a `Model` plus a pickled `sklearn.model` artifact. They accept an optional `features` subset (empty means all numeric columns except non-numeric ones) and reject missing values in the selected columns. Clustering blocks emit fitted estimators whose labels come from `fit_predict`, while PCA and Truncated SVD expose `transform` for downstream data.
 
-These reference blocks demonstrate the contracts that new blocks can follow.
-
-Connect a trained or reloaded `Model` and an input `Dataset` to `model.predict` or `model.predict_proba`. Both use the fitted feature names in their training order when available, so the dataset can include extra columns. Set `features` to select columns explicitly in training order, especially for estimators fitted without column names. If the estimator has no fitted feature names and `features` is empty, the blocks use all input columns.
+Connect a trained or reloaded `Model` and an input `Dataset` to `model.predict`, `model.predict_proba`, or `model.transform`. They use the fitted feature names in their training order when available, so the dataset can include extra columns. Set `features` to select columns explicitly in training order, especially for estimators fitted without column names. If the estimator has no fitted feature names and `features` is empty, the blocks use all input columns.
 
 `model.predict` keeps the input rows and columns and appends `prediction` or the configured `prediction_column`. `model.predict_proba` keeps the same rows and columns and appends one column per class, using `probability_prefix` (default `probability_`) followed by the class label. The classifier must expose `predict_proba`. Both blocks reject output names that already exist in the dataset.
+
+`model.transform` calls the fitted estimator's `transform` method. The output keeps the input row index and any unselected columns, then adds the transformed feature columns. Column names come from the transformed DataFrame or `get_feature_names_out()` when available, with `feature_1`, `feature_2`, and so on as fallbacks. Sparse outputs stay sparse. To reuse a fitted transformer such as PCA from an earlier run, connect `artifact.load` to `model.load` and its `model` output to `model.transform`.
 
 ## Adding a block
 
