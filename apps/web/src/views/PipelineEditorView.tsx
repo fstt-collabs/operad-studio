@@ -3,6 +3,7 @@ import type { DragEvent } from 'react'
 import {
   addEdge,
   Background,
+  ConnectionLineType,
   Controls,
   Handle,
   MiniMap,
@@ -344,7 +345,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
             isValidConnection={(connection) => isConnectionCompatible(connection, nodes, definitionById, edges)}
             fitView
             minZoom={0.2}
-            connectionLineType="smoothstep"
+            connectionLineType={ConnectionLineType.SmoothStep}
             aria-label="Pipeline canvas"
           >
             <Background />
@@ -576,7 +577,7 @@ function makeDraft(name: string, nodes: PipelineCanvasNode[], edges: Edge[]): Pi
 }
 
 function isConnectionCompatible(
-  connection: Connection,
+  connection: Connection | Edge,
   nodes: PipelineCanvasNode[],
   definitions: Map<string, BlockDefinition>,
   edges: Edge[],
