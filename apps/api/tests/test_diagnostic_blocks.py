@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.patches import Rectangle
 from sklearn.ensemble import VotingClassifier
 from sklearn.linear_model import LinearRegression
 from sklearn.svm import SVC
@@ -287,4 +288,47 @@ def test_regression_diagnostic_rejects_a_classifier(
     with pytest.raises(TypeError, match="require a fitted regressor"):
         diagnostics.run_residual_plot(
             config={"target": "actual"}, inputs=binary_inputs, context=context, log=lambda _: None
+        )
+
+
+def test_feature_importance_ranks_tree_features_and_honors_top_n(
+    context: BlockContext, plotted_axes: list[Axes]
+) -> None:
+    x = pd.DataFrame({"constant": [1, 1, 1, 1], "signal": [0, 1, 2, 3]})
+    model = DecisionTreeClassifier(random_state=0).fit(x, [0, 0, 1, 1])
+    diagnostics.run_feature_importance(
+        config={"top_n": 1}, inputs={"model": Model(model)}, context=context, log=lambda _: None
+    )
+
+    ax = plotted_axes[0]
+    assert [label.get_text() for label in ax.get_yticklabels()] == ["signal"]
+    bar = ax.patches[0]
+    assert isinstance(bar, Rectangle)
+    assert bar.get_width() == pytest.approx(1)
+
+
+def test_feature_importance_uses_mean_absolute_coefficients_and_positional_names(
+    context: BlockContext, plotted_axes: list[Axes]
+) -> None:
+    x = np.array([[0, 0], [1, 0], [0, 1], [1, 1]])
+    targets = x @ np.array([[-5, 1], [1, 3]])
+    model = LinearRegression().fit(x, targets)
+    diagnostics.run_feature_importance(
+        config={}, inputs={"model": Model(model)}, context=context, log=lambda _: None
+    )
+
+    ax = plotted_axes[0]
+    assert [label.get_text() for label in ax.get_yticklabels()] == ["Feature 1", "Feature 2"]
+    assert ax.yaxis_inverted()
+    assert ax.get_xlabel() == "Mean absolute coefficient"
+    bars = [bar for bar in ax.patches if isinstance(bar, Rectangle)]
+    np.testing.assert_allclose([bar.get_width() for bar in bars], [3, 2])
+
+
+def test_feature_importance_rejects_models_without_importances_or_coefficients(
+    context: BlockContext,
+) -> None:
+    with pytest.raises(ValueError, match="feature_importances_ or coef_"):
+        diagnostics.run_feature_importance(
+            config={}, inputs={"model": Model(object())}, context=context, log=lambda _: None
         )
