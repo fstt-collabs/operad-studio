@@ -93,8 +93,6 @@ def _class_scores(estimator: Any, x: pd.DataFrame, labels: NDArray[Any]) -> NDAr
     if callable(predict_proba):
         scores = np.asarray(predict_proba(x), dtype=float)
     elif callable(decision_function):
-        if len(labels) > 2 and getattr(estimator, "decision_function_shape", None) == "ovo":
-            raise ValueError("classification curves require one score per class")
         scores = np.asarray(decision_function(x), dtype=float)
         if len(labels) == 2 and scores.ndim == 1:
             # A binary decision function ranks the second fitted class.
