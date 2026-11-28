@@ -55,6 +55,7 @@ A dataset is always copied before a block changes it, so upstream values are nev
 | `model.gaussian_mixture` | Fits a Gaussian mixture model and emits a `Model` plus a scikit-learn artifact. |
 | `model.pca` | Fits principal component analysis and emits a `Model` plus a scikit-learn artifact. |
 | `model.truncated_svd` | Fits truncated SVD dimensionality reduction and emits a `Model` plus a scikit-learn artifact. |
+| `model.predict` | Appends one prediction per row from a fitted estimator to a new `Dataset`. |
 | `eval.classification_metrics` | Computes classification scores (accuracy, precision, recall, F1, ROC-AUC) for a fitted model. |
 | `eval.regression_metrics` | Computes regression scores (MAE, MSE, RMSE, R², MAPE) for a fitted regressor. |
 | `eval.cross_validate` | Evaluates an estimator via k-fold cross-validation and reports mean and std. |
@@ -81,6 +82,8 @@ The supervised training blocks in `operad_studio.blocks.supervised` fit scikit-l
 The unsupervised training blocks in `operad_studio.blocks.unsupervised` fit scikit-learn estimators on unlabelled numeric features and emit the fitted estimator as a `Model` plus a pickled `sklearn.model` artifact. They accept an optional `features` subset (empty means all numeric columns except non-numeric ones) and reject missing values in the selected columns. Clustering blocks emit fitted estimators whose labels come from `fit_predict`, while PCA and Truncated SVD expose `transform` for downstream data.
 
 These reference blocks demonstrate the contracts that new blocks can follow.
+
+Connect a trained or reloaded `Model` and an input `Dataset` to `model.predict`. It uses the fitted feature names in their training order when available, so the dataset can include extra columns. Set `features` to select columns explicitly in training order, especially for estimators fitted without column names. If the estimator has no fitted feature names and `features` is empty, it uses all input columns. The output keeps the input rows and columns and appends `prediction` or the configured `prediction_column`. Choose an unused output column name.
 
 ## Adding a block
 

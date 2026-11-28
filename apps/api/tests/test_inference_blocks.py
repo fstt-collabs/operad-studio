@@ -1,0 +1,63 @@
+"""Tests for applying fitted models to tabular datasets."""
+
+import pandas as pd
+import pytest
+from sklearn.linear_model import LinearRegression
+from sklearn.preprocessing import StandardScaler
+
+from operad_studio.blocks.inference import PREDICT, run_predict
+from operad_studio.blocks.types import DATASET, MODEL
+from operad_studio.blocks.values import Dataset, Model, as_dataset
+
+
+def test_predict_definition() -> None:
+    assert [(port.name, port.data_type) for port in PREDICT.inputs] == [
+        ("data", DATASET),
+        ("model", MODEL),
+    ]
+    assert [(port.name, port.data_type) for port in PREDICT.outputs] == [("data", DATASET)]
+    assert set(PREDICT.config_schema["properties"]) == {"features", "prediction_column"}
+
+
+def test_predict_uses_fitted_feature_order_and_preserves_input() -> None:
+    training = pd.DataFrame({"x": [1, 2, 3, 4], "y": [1, 4, 2, 3]})
+    estimator = LinearRegression().fit(training, 2 * training["x"] + training["y"])
+    frame = pd.DataFrame({"y": [5, 8], "id": ["a", "b"], "x": [6, 7]}, index=[12, 4])
+    original = frame.copy()
+
+    result = run_predict(
+        config={"prediction_column": "estimate"},
+        inputs={"data": Dataset(frame), "model": Model(estimator)},
+    )
+
+    output = as_dataset(result["data"]).frame
+    assert list(output.columns) == ["y", "id", "x", "estimate"]
+    assert output["estimate"].tolist() == pytest.approx([17, 22])
+    pd.testing.assert_frame_equal(output.drop(columns="estimate"), original)
+    pd.testing.assert_frame_equal(frame, original)
+
+
+def test_predict_can_select_features_for_a_model_without_fitted_column_names() -> None:
+    estimator = LinearRegression().fit([[1], [2]], [2, 4])
+    frame = pd.DataFrame({"ignored": [0], "x": [3]})
+    with pytest.warns(UserWarning, match="was fitted without feature names"):
+        result = run_predict(
+            config={"features": ["x"]}, inputs={"data": Dataset(frame), "model": Model(estimator)}
+        )
+    assert as_dataset(result["data"]).frame["prediction"].tolist() == pytest.approx([6])
+
+
+def test_predict_reports_incompatible_inputs() -> None:
+    frame = pd.DataFrame({"x": [1, 2], "prediction": ["keep", "keep"]})
+    estimator = LinearRegression().fit(frame[["x"]], [2, 4])
+    with pytest.raises(ValueError, match="output column 'prediction' already exists"):
+        run_predict(config={}, inputs={"data": Dataset(frame), "model": Model(estimator)})
+    with pytest.raises(ValueError, match="missing feature columns: x"):
+        run_predict(
+            config={}, inputs={"data": Dataset(frame.drop(columns="x")), "model": Model(estimator)}
+        )
+    with pytest.raises(TypeError, match="StandardScaler does not support predict"):
+        run_predict(
+            config={"prediction_column": "estimate"},
+            inputs={"data": Dataset(frame), "model": Model(StandardScaler().fit(frame[["x"]]))},
+        )
