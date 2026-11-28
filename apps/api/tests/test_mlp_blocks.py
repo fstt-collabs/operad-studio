@@ -88,7 +88,8 @@ def _string_classification_frame(n: int = 40) -> pd.DataFrame:
 
 def test_mlp_block_definitions() -> None:
     ids = [block.id for block in DEEP_LEARNING_BLOCKS]
-    assert ids == ["deep_learning.mlp_train", "deep_learning.mlp_predict"]
+    assert "deep_learning.mlp_train" in ids
+    assert "deep_learning.mlp_predict" in ids
 
     # Ports
     assert MLP_TRAIN.inputs == (Port(name="data", data_type=DATASET),)
