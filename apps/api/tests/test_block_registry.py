@@ -72,6 +72,12 @@ def test_builtin_registry_is_populated() -> None:
         "sink",
         "source",
         "transform",
+        "viz.bar",
+        "viz.box",
+        "viz.correlation_heatmap",
+        "viz.histogram",
+        "viz.line",
+        "viz.scatter",
     ]
     assert registry.get("source").name == "Source"
 
@@ -114,9 +120,15 @@ def test_builtin_runner_registry_is_populated() -> None:
             "deep_learning.cnn_train",
             "deep_learning.transformer_train",
             "deep_learning.load_checkpoint",
+            "viz.scatter",
+            "viz.histogram",
+            "viz.box",
+            "viz.bar",
+            "viz.line",
+            "viz.correlation_heatmap",
         )
     )
-    assert len(registry) == 15
+    assert len(registry) == 21
     assert not any(registry.accepts_log(block_id) for block_id in ("source", "transform", "sink"))
 
 
