@@ -1,4 +1,3 @@
-import type { CSSProperties } from 'react'
 import { LoaderCircle, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -9,15 +8,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import type { ProjectInfo } from '../api/types'
-import { LayersIcon } from './icons'
-
-const accents = ['#6b70a8', '#4c8d84', '#a9824f', '#7c74a6']
-
-function accentFor(id: string): string {
-  let hash = 0
-  for (const char of id) hash = (hash + char.charCodeAt(0)) % 997
-  return accents[hash % accents.length]!
-}
+import { IsometricArt } from './IsometricArt'
 
 type ProjectCardProps = {
   project: ProjectInfo
@@ -34,12 +25,10 @@ export function ProjectCard({ project, deleting = false, onRename, onDelete }: P
   })
 
   return (
-    <li className="project-card surface" style={{ '--accent': accentFor(project.id) } as CSSProperties}>
+    <li className="project-card surface">
       <a className="project-card__link" href={`#/projects/${encodeURIComponent(project.id)}`}>
-        <span className="project-card__icon" aria-hidden="true">
-          <LayersIcon size={16} />
-        </span>
-        <span className="project-card__text">
+        <IsometricArt id={project.id} />
+        <span className="project-card__body">
           <span className="project-card__title">{project.name}</span>
           <span className="project-card__meta">Created {created}</span>
         </span>
