@@ -278,6 +278,19 @@ def test_evaluation_feature_subset_and_validation() -> None:
         )
 
 
+def test_cross_validate_with_feature_subset(classification_data: Dataset) -> None:
+    clf = LogisticRegression()
+    result = run_cross_validate(
+        config={"target": "target", "features": ["f1", "f2"], "cv": 3, "scoring": "accuracy"},
+        inputs={"model": Model(estimator=clf), "data": classification_data},
+        log=lambda _: None,
+    )
+    metrics = result["metrics"]
+    assert "accuracy_mean" in metrics.values
+    assert "accuracy_std" in metrics.values
+    assert metrics.values["accuracy_mean"] is not None and metrics.values["accuracy_mean"] > 0.5
+
+
 def test_cross_validate_neg_scoring_strips_prefix_cleanly(regression_data: Dataset) -> None:
     result = run_cross_validate(
         config={"target": "target", "cv": 3, "scoring": "neg_mean_squared_error"},
