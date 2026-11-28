@@ -1,12 +1,13 @@
 import './editor.css'
-import { Blocks, ChevronRight, ListChecks, Play, Plus, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Blocks, ChevronRight, ListChecks, Play, Plus, Undo2, Workflow, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 import {
   addEdge,
   Background,
   ConnectionLineType,
   Controls,
+  ControlButton,
   Handle,
   MiniMap,
   Position,
@@ -69,6 +70,7 @@ type PipelineEditorViewProps = {
 export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEditorViewProps) {
   const [panel, setPanel] = useState<'palette' | 'inspector' | null>(null)
   const [search, setSearch] = useState('')
+  const paletteTrigger = useRef<HTMLButtonElement>(null)
   const [projectName, setProjectName] = useState('')
   const [definitions, setDefinitions] = useState<BlockDefinition[]>([])
   const [dataFiles, setDataFiles] = useState<DataFileInfo[]>([])
@@ -80,6 +82,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   const [nodes, setNodes, onNodesChange] = useNodesState<PipelineCanvasNode>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [flowInstance, setFlowInstance] = useState<ReactFlowInstance<PipelineCanvasNode, Edge> | null>(null)
+  const [previousPositions, setPreviousPositions] = useState<Map<string, PipelineCanvasNode['position']> | null>(null)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [validation, setValidation] = useState<ValidationReport | null>(null)
   const [validating, setValidating] = useState(false)
@@ -201,6 +204,20 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
     setSavedMessage(null)
   }
 
+  function applyLayout() {
+    const positions = layoutBlocks(nodes, edges)
+    setPreviousPositions(new Map(nodes.map((node) => [node.id, node.position])))
+    setNodes((current) => current.map((node) => ({ ...node, position: positions.get(node.id) ?? node.position })))
+    void flowInstance?.fitView({ duration: 180 })
+  }
+
+  function undoLayout() {
+    if (!previousPositions) return
+    setNodes((current) => current.map((node) => ({ ...node, position: previousPositions.get(node.id) ?? node.position })))
+    setPreviousPositions(null)
+    void flowInstance?.fitView({ duration: 180 })
+  }
+
   function handleDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault()
     const blockId = event.dataTransfer.getData('application/operad-block')
@@ -312,10 +329,28 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
 
       <div className="editor-board">
         <div className="board-tools" aria-label="Canvas tools">
-          <Button size="sm" variant="outline" aria-expanded={panel === 'palette'} onClick={() => setPanel(panel === 'palette' ? null : 'palette')}><Plus data-icon="inline-start" />Add block</Button>
+          <Button ref={paletteTrigger} size="sm" variant="outline" aria-expanded={panel === 'palette'} onClick={() => setPanel(panel === 'palette' ? null : 'palette')}><Plus data-icon="inline-start" />Add block</Button>
           <Button size="icon-sm" variant="outline" aria-label="Show validation" title="Validation" aria-expanded={panel === 'inspector' && !selectedNode} onClick={() => { setSelectedNodeId(null); setPanel('inspector') }}><ListChecks /></Button>
         </div>
-        {panel === 'palette' && <Card className="board-panel">
+        {panel === 'palette' && <Card className="board-panel" onKeyDown={(event) => {
+          const input = event.currentTarget.querySelector<HTMLInputElement>('input[type="search"]')
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            setPanel(null)
+            paletteTrigger.current?.focus()
+          } else if (event.key === 'Enter' && event.target === input && !event.nativeEvent.isComposing && matches[0]) {
+            event.preventDefault()
+            addBlock(matches[0])
+          } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            const results = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('li button'))
+            if (results.length === 0) return
+            event.preventDefault()
+            const focused = results.findIndex((button) => button === event.target)
+            if (event.key === 'ArrowDown') results[Math.min(focused + 1, results.length - 1)]?.focus()
+            else if (focused <= 0) input?.focus()
+            else results[focused - 1]?.focus()
+          }
+        }}>
           <CardHeader>
             <div className="panel-heading"><CardTitle><h2>Block palette</h2></CardTitle><Button variant="ghost" size="icon-sm" aria-label="Close palette" onClick={() => setPanel(null)}><X /></Button></div>
             <input autoFocus type="search" aria-label="Search blocks" className="studio-search" placeholder="Search blocks…" value={search} onChange={event => setSearch(event.target.value)} />
@@ -368,7 +403,10 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
           >
             <Background />
             {nodes.length > 0 && <MiniMap pannable zoomable />}
-            <Controls />
+            <Controls>
+              <ControlButton aria-label="Auto-layout" title="Auto-layout" disabled={nodes.length < 2} onClick={applyLayout}><Workflow /></ControlButton>
+              <ControlButton aria-label="Undo layout" title="Undo layout" disabled={!previousPositions} onClick={undoLayout}><Undo2 /></ControlButton>
+            </Controls>
           </ReactFlow>
         </div>
 
@@ -546,6 +584,38 @@ function nextBlockId(nodes: PipelineCanvasNode[]): string {
   let index = nodes.length + 1
   while (used.has(`block_${index}`)) index += 1
   return `block_${index}`
+}
+
+function layoutBlocks(nodes: PipelineCanvasNode[], edges: Edge[]): Map<string, PipelineCanvasNode['position']> {
+  const incoming = new Map(nodes.map((node) => [node.id, 0]))
+  const outgoing = new Map(nodes.map((node) => [node.id, [] as string[]]))
+  for (const { source, target } of edges) {
+    if (!outgoing.has(source) || !incoming.has(target)) continue
+    outgoing.get(source)?.push(target)
+    incoming.set(target, (incoming.get(target) ?? 0) + 1)
+  }
+
+  const ready = nodes.filter((node) => incoming.get(node.id) === 0).map((node) => node.id)
+  const ranks = new Map(ready.map((id) => [id, 0]))
+  for (const id of ready) {
+    for (const target of outgoing.get(id) ?? []) {
+      const remaining = (incoming.get(target) ?? 0) - 1
+      incoming.set(target, remaining)
+      ranks.set(target, Math.max(ranks.get(target) ?? 0, (ranks.get(id) ?? 0) + 1))
+      if (remaining === 0) ready.push(target)
+    }
+  }
+
+  // The editor can contain cycles before validation. Keep unresolved blocks visible together.
+  const unresolvedRank = ready.reduce((rank, id) => Math.max(rank, (ranks.get(id) ?? 0) + 1), 0)
+  const columnWidth = nodes.reduce((width, node) => Math.max(width, node.measured?.width ?? 0), 224) + 72
+  const columnBottoms = new Map<number, number>()
+  return new Map(nodes.map((node) => {
+    const rank = incoming.get(node.id) === 0 ? (ranks.get(node.id) ?? 0) : unresolvedRank
+    const y = columnBottoms.get(rank) ?? 0
+    columnBottoms.set(rank, y + (node.measured?.height ?? 130) + 48)
+    return [node.id, { x: rank * columnWidth, y }]
+  }))
 }
 
 function createNode(
