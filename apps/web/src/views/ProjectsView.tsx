@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { LoaderCircle, RefreshCw } from 'lucide-react'
+import { LoaderCircle, RefreshCw, Search } from 'lucide-react'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -11,20 +11,32 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { api } from '../api/client'
 import type { ProjectInfo } from '../api/types'
 import { useLandingActions } from '../components/landing-actions'
-import { ProjectCard } from '../components/ProjectCard'
+import { ProjectCard, type CardVariant } from '../components/ProjectCard'
+import { RenameProjectDialog } from '../components/RenameProjectDialog'
+
+const variants: CardVariant[] = ['stripe', 'gradient', 'dot', 'plain']
+const sampleProject: ProjectInfo = {
+  id: 'sample',
+  name: 'Customer churn',
+  created_at: '2026-01-01T00:00:00Z',
+}
 
 export function ProjectsView() {
+  const showcase = new URLSearchParams(window.location.hash.split('?')[1] ?? '').has('showcase')
   const { openCreate } = useLandingActions()
   const [projects, setProjects] = useState<ProjectInfo[]>([])
   const [loading, setLoading] = useState(true)
   const [reloadKey, setReloadKey] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<ProjectInfo | null>(null)
   const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [renameTarget, setRenameTarget] = useState<ProjectInfo | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -50,6 +62,11 @@ export function ProjectsView() {
     }
   }, [reloadKey])
 
+  const visible = projects.filter((project) =>
+    project.name.toLowerCase().includes(query.trim().toLowerCase()),
+  )
+  const sample: ProjectInfo = projects[0] ?? sampleProject
+
   async function confirmDelete() {
     const target = deleteTarget
     if (!target || deletingProjectId) return
@@ -67,6 +84,10 @@ export function ProjectsView() {
     }
   }
 
+  function handleRenamed(updated: ProjectInfo) {
+    setProjects((current) => current.map((project) => (project.id === updated.id ? updated : project)))
+  }
+
   return (
     <div className="flex flex-col gap-7">
       <section className="landing-hero">
@@ -76,6 +97,20 @@ export function ProjectsView() {
           {loading ? 'Loading…' : `${projects.length} ${projects.length === 1 ? 'project' : 'projects'}`}
         </p>
       </section>
+
+      <div className="relative max-w-xs">
+        <Search
+          className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <Input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search projects"
+          aria-label="Search projects"
+          className="pl-8"
+        />
+      </div>
 
       {error && (
         <Alert variant="destructive">
@@ -94,6 +129,27 @@ export function ProjectsView() {
             </Button>
           </AlertAction>
         </Alert>
+      )}
+
+      {showcase && !loading && !error && (
+        <section className="flex flex-col gap-3" aria-label="Card variants">
+          <h2 className="text-sm font-medium">Card variants</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {variants.map((variant) => (
+              <div key={variant} className="flex min-w-0 flex-col gap-1.5">
+                <span className="text-xs text-muted-foreground">{variant}</span>
+                <ul className="project-grid">
+                  <ProjectCard
+                    project={sample}
+                    variant={variant}
+                    onRename={() => undefined}
+                    onDelete={() => undefined}
+                  />
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
 
       {loading && (
@@ -119,13 +175,18 @@ export function ProjectsView() {
         </div>
       )}
 
-      {!loading && !error && projects.length > 0 && (
+      {!loading && !error && projects.length > 0 && visible.length === 0 && (
+        <p className="text-sm text-muted-foreground">No matching projects.</p>
+      )}
+
+      {!loading && !error && visible.length > 0 && (
         <ul className="project-grid" aria-label="Projects">
-          {projects.map((project) => (
+          {visible.map((project) => (
             <ProjectCard
               key={project.id}
               project={project}
               deleting={deletingProjectId === project.id}
+              onRename={setRenameTarget}
               onDelete={setDeleteTarget}
             />
           ))}
@@ -170,6 +231,16 @@ export function ProjectsView() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <RenameProjectDialog
+        key={renameTarget?.id ?? 'none'}
+        project={renameTarget}
+        open={renameTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setRenameTarget(null)
+        }}
+        onRenamed={handleRenamed}
+      />
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   Dialog,
   DialogClose,
@@ -64,11 +65,11 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
               <label htmlFor="new-project-name" className="text-sm font-medium">
                 Project name
               </label>
-              <span className="font-mono text-xs tabular-nums text-muted-foreground">
+              <span className="text-xs tabular-nums text-muted-foreground">
                 {name.length}/100
               </span>
             </div>
-            <input
+            <Input
               id="new-project-name"
               autoFocus
               autoComplete="off"
@@ -78,7 +79,7 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
               placeholder="e.g. Customer churn analysis"
               aria-invalid={Boolean(error)}
               aria-describedby={error ? 'new-project-error' : undefined}
-              className="h-11 w-full rounded-lg border border-input bg-background px-3 text-sm shadow-inset outline-none placeholder:text-muted-foreground focus-visible:border-ring/60 focus-visible:ring-3 focus-visible:ring-ring/25"
+              className="h-11"
             />
             {error && (
               <p id="new-project-error" role="alert" className="text-sm text-destructive">

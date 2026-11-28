@@ -31,7 +31,6 @@
   --radius-xl: calc(var(--radius) + 4px);
   --font-heading: var(--font-sans);
   --font-sans: 'Inter Variable', sans-serif;
-  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -95,23 +94,23 @@
 
 :root {
   color-scheme: light;
-  --background: oklch(0.965 0.004 285);
-  --foreground: oklch(0.21 0.008 285);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.21 0.008 285);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.21 0.008 285);
+  --background: oklch(0.925 0.006 285);
+  --foreground: oklch(0.2 0.01 285);
+  --card: oklch(0.972 0.004 285);
+  --card-foreground: oklch(0.2 0.01 285);
+  --popover: oklch(0.978 0.004 285);
+  --popover-foreground: oklch(0.2 0.01 285);
   --primary: #3c416c;
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.945 0.004 285);
-  --secondary-foreground: oklch(0.25 0.008 285);
-  --muted: oklch(0.955 0.005 285);
-  --muted-foreground: oklch(0.53 0.008 285);
-  --accent: oklch(0.94 0.01 285);
-  --accent-foreground: oklch(0.25 0.008 285);
+  --secondary: oklch(0.915 0.006 285);
+  --secondary-foreground: oklch(0.25 0.01 285);
+  --muted: oklch(0.945 0.005 285);
+  --muted-foreground: oklch(0.5 0.01 285);
+  --accent: oklch(0.93 0.01 285);
+  --accent-foreground: oklch(0.25 0.01 285);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.9 0.006 285);
-  --input: oklch(0.87 0.007 285);
+  --border: oklch(0.86 0.008 285);
+  --input: oklch(0.84 0.008 285);
   --ring: #797eb0;
   --success: oklch(0.62 0.15 155);
   --chart-1: oklch(0.87 0.004 285);
@@ -132,13 +131,13 @@
     inset 0 1px 3px oklch(0.25 0.01 285 / 0.16),
     inset 0 0 0 1000px oklch(0.25 0.01 285 / 0.04);
   --radius: 0.75rem;
-  --sidebar: oklch(0.955 0.005 285);
-  --sidebar-foreground: oklch(0.21 0.008 285);
+  --sidebar: oklch(0.92 0.006 285);
+  --sidebar-foreground: oklch(0.2 0.01 285);
   --sidebar-primary: oklch(0.25 0.008 285);
   --sidebar-primary-foreground: oklch(0.985 0 0);
   --sidebar-accent: oklch(0.92 0.008 285);
   --sidebar-accent-foreground: oklch(0.25 0.008 285);
-  --sidebar-border: oklch(0.9 0.006 285);
+  --sidebar-border: oklch(0.86 0.008 285);
   --sidebar-ring: oklch(0.6 0.01 285);
 }
 
@@ -305,12 +304,7 @@
   line-height: 1.05;
 }
 .landing-lede { max-width: 52ch; color: var(--muted-foreground); font-size: .9rem; line-height: 1.6; }
-.landing-meta {
-  font-family: var(--font-mono);
-  font-size: .72rem;
-  letter-spacing: .02em;
-  color: var(--muted-foreground);
-}
+.landing-meta { font-size: .78rem; color: var(--muted-foreground); }
 
 /* ---- Project cards -------------------------------------------------- */
 
@@ -323,8 +317,24 @@
   --accent: var(--primary);
   position: relative;
   display: flex;
-  border-left: 3px solid var(--accent);
   border-radius: 1rem;
+}
+.project-card[data-variant='stripe'] { border-left: 3px solid var(--accent); }
+.project-card[data-variant='gradient'] {
+  background-image: linear-gradient(
+    110deg,
+    color-mix(in oklab, var(--accent) 16%, var(--card)),
+    color-mix(in oklab, var(--card) 99%, white) 70%
+  );
+}
+.project-card__dot {
+  display: inline-block;
+  width: .5rem;
+  height: .5rem;
+  margin-right: .45rem;
+  border-radius: 9999px;
+  background: var(--accent);
+  vertical-align: middle;
 }
 .project-card__link {
   display: flex;
@@ -346,8 +356,8 @@
   letter-spacing: -.02em;
   overflow-wrap: anywhere;
 }
-.project-card__meta { font-family: var(--font-mono); font-size: .7rem; color: var(--muted-foreground); }
-.project-card__delete {
+.project-card__meta { font-size: .78rem; color: var(--muted-foreground); }
+.project-card__menu {
   position: absolute;
   top: .7rem;
   right: .7rem;
@@ -355,9 +365,9 @@
   opacity: 0;
   transition: opacity .15s ease;
 }
-.project-card:hover .project-card__delete,
-.project-card:focus-within .project-card__delete { opacity: 1; }
-@media (hover: none) { .project-card__delete { opacity: 1; } }
+.project-card:hover .project-card__menu,
+.project-card:focus-within .project-card__menu { opacity: 1; }
+@media (hover: none) { .project-card__menu { opacity: 1; } }
 
 .empty-panel {
   @apply surface;

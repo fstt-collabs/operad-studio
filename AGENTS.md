@@ -33,7 +33,7 @@ Details that are easy to miss:
 - `POST /api/runs` takes a stored pipeline id, not an inline definition. Routes live under `/api`, and `/api` never falls through to the SPA.
 - Tests use the temporary `OPERAD_STUDIO_HOME` and database from `tests/conftest.py`, never the developer's real data.
 
-Frontend: strict TypeScript, no `any`, explicit prop types. The shell stays responsive and supports light/dark color schemes.
+Frontend: strict TypeScript, no `any`, explicit prop types. The shell stays responsive and supports light/dark color schemes. Use shadcn components whenever possible: `npx shadcn@latest info -c apps/web` shows the config and installed components, and `npx shadcn@latest add <component> -c apps/web` adds another.
 
 The installers are dual-mode: a checkout installs from source, a standalone copy installs a release wheel. `install.sh` and `install.ps1` stay behaviorally aligned — same flags, app-home layout, launcher names, and migration step.
 

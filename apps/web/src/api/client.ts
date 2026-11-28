@@ -72,6 +72,11 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(data),
       }),
+    rename: (projectId: string, data: CreateProjectRequest) =>
+      request<ProjectInfo>(`/projects/${encodeURIComponent(projectId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      }),
     delete: (projectId: string) =>
       request<void>(`/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' }),
     getContext: (projectId: string) =>
