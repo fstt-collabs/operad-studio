@@ -31,7 +31,7 @@ A dataset is always copied before a block changes it, so upstream values are nev
 
 `BlockRegistry` maps ids to definitions with `register`, `get`, `list` (sorted for stable discovery), and membership/length. Duplicate ids are rejected. It holds no global state: callers create one and pass it along, which keeps tests isolated and leaves room for plugin loading later.
 
-`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`), the real blocks from `operad_studio.blocks.real`, the deep learning blocks from `operad_studio.blocks.deep_learning`, the visualization blocks from `operad_studio.blocks.visualization`, the artifact loading blocks from `operad_studio.blocks.artifacts`, and the model evaluation blocks from `operad_studio.blocks.evaluation`:
+`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`), the real blocks from `operad_studio.blocks.real`, the deep learning blocks from `operad_studio.blocks.deep_learning`, the visualization blocks from `operad_studio.blocks.visualization`, the artifact loading blocks from `operad_studio.blocks.artifacts`, the model evaluation blocks from `operad_studio.blocks.evaluation`, and the supervised training blocks from `operad_studio.blocks.supervised`:
 
 | Block id | What it does |
 | --- | --- |
@@ -42,6 +42,13 @@ A dataset is always copied before a block changes it, so upstream values are nev
 | `features.scale` | Standardizes numeric columns into a new `Dataset`. |
 | `model.load` | Deserializes a persisted model or fitted transformer artifact into a `Model`. |
 | `model.train` | Fits a linear regression and emits a `Model` plus a fitted model artifact. |
+| `model.linear_regression` | Fits an ordinary least-squares linear regression and emits a `Model` plus a scikit-learn artifact. |
+| `model.logistic_regression` | Fits a logistic regression classifier and emits a `Model` plus a scikit-learn artifact. |
+| `model.decision_tree` | Fits a decision tree classifier or regressor (`task` selects the estimator). |
+| `model.random_forest` | Fits a random forest classifier or regressor (`task` selects the estimator). |
+| `model.gradient_boosting` | Fits a gradient boosting classifier or regressor (`task` selects the estimator). |
+| `model.svm` | Fits an SVC or SVR (`task` selects the estimator). |
+| `model.knn` | Fits a k-nearest neighbors classifier or regressor (`task` selects the estimator). |
 | `eval.classification_metrics` | Computes classification scores (accuracy, precision, recall, F1, ROC-AUC) for a fitted model. |
 | `eval.regression_metrics` | Computes regression scores (MAE, MSE, RMSE, R², MAPE) for a fitted regressor. |
 | `eval.cross_validate` | Evaluates an estimator via k-fold cross-validation and reports mean and std. |
@@ -62,6 +69,8 @@ A dataset is always copied before a block changes it, so upstream values are nev
 The mocks keep exercising the contracts with trivial values. The real blocks use [block context](execution.md#runner-context) to read stored files and persist artifacts, and they compose into one end-to-end pipeline: `data.load_csv` → `features.scale` → `model.train` → `export.file`. `builtin_runner_registry()` carries the matching runners; a runner that declares `log` or `context` receives those services automatically.
 
 The deep learning blocks in `operad_studio.blocks.deep_learning` extend this with PyTorch-backed architectures: MLP, 1D CNN, and Transformer models, alongside a checkpoint restoration block and unified inference. Training blocks accept regression and classification tasks, and checkpoint artifacts carry the state dict plus the feature and label metadata; inspect them with `torch.load(..., weights_only=False)` or restore them with `deep_learning.load_checkpoint`.
+
+The supervised training blocks in `operad_studio.blocks.supervised` fit scikit-learn estimators on a labelled `Dataset` and emit the fitted estimator as a `Model` plus a pickled `sklearn.model` artifact. Each accepts a `target` column and an optional `features` subset (empty means all columns except the target); the dual-task blocks choose the classifier or regressor with the `task` config field. Their output composes directly with the evaluation blocks and with `model.load` for a later run.
 
 These reference blocks demonstrate the contracts that new blocks can follow.
 
