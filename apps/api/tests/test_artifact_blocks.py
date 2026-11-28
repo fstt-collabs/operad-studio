@@ -110,7 +110,6 @@ def test_artifact_load_returns_ref_and_checks_kind(
         )
 
 
-
 def test_model_load_rehydrates_estimator_and_transformer(
     store: ArtifactStore, context: BlockContext
 ) -> None:
