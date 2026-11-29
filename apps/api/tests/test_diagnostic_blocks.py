@@ -10,6 +10,8 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
 from sklearn.ensemble import VotingClassifier
 from sklearn.linear_model import LinearRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
 
@@ -135,32 +137,43 @@ def test_class_curves_use_one_vs_rest_and_skip_absent_labels(
 
 
 @pytest.mark.parametrize(
-    ("runner", "metric"),
-    [
-        (diagnostics.run_roc_curve, "AUC"),
-        (diagnostics.run_precision_recall_curve, "AP"),
-    ],
+    "runner", [diagnostics.run_roc_curve, diagnostics.run_precision_recall_curve]
 )
+@pytest.mark.parametrize(("class_count", "with_pipeline"), [(3, False), (4, True)])
 def test_class_curves_support_multiclass_svc_ovo_decision_scores(
     runner: ContextualLoggingBlockRunner,
-    metric: str,
+    class_count: int,
+    with_pipeline: bool,
     context: BlockContext,
     plotted_axes: list[Axes],
 ) -> None:
-    x = pd.DataFrame({"signal": [-2, -1, 0, 1, 2, 3]})
-    actual = ["a", "b", "c", "a", "b", "c"]
-    estimator = SVC(decision_function_shape="ovo").fit(x, actual)
+    x = pd.DataFrame({"signal": np.arange(2 * class_count)})
+    actual = list("abcd"[:class_count]) * 2
+    data = Dataset(x.assign(actual=actual))
 
-    runner(
-        config={"target": "actual"},
-        inputs={"model": Model(estimator), "data": Dataset(x.assign(actual=actual))},
-        context=context,
-        log=lambda _: None,
-    )
+    for shape in ("ovr", "ovo"):
+        svm = SVC(decision_function_shape=shape)
+        estimator = make_pipeline(StandardScaler(), svm) if with_pipeline else svm
+        estimator.fit(x, actual)
+        runner(
+            config={"target": "actual"},
+            inputs={"model": Model(estimator), "data": data},
+            context=context,
+            log=lambda _: None,
+        )
+        assert svm.decision_function_shape == shape
 
-    labels = [str(line.get_label()) for line in plotted_axes[0].lines[:3]]
-    assert [label.split(" (")[0] for label in labels] == ["a", "b", "c"]
-    assert all(f"({metric} = " in label for label in labels)
+    expected, converted = plotted_axes
+    for expected_line, converted_line in zip(expected.lines, converted.lines, strict=True):
+        assert converted_line.get_label() == expected_line.get_label()
+        np.testing.assert_allclose(
+            np.asarray(converted_line.get_xdata(), dtype=float),
+            np.asarray(expected_line.get_xdata(), dtype=float),
+        )
+        np.testing.assert_allclose(
+            np.asarray(converted_line.get_ydata(), dtype=float),
+            np.asarray(expected_line.get_ydata(), dtype=float),
+        )
 
 
 @pytest.mark.parametrize(
