@@ -695,7 +695,7 @@ def run_load_checkpoint(
     ref = as_artifact(inputs["checkpoint"])
     raw_bytes = context.read_artifact(ref)
     try:
-        checkpoint = torch.load(io.BytesIO(raw_bytes), weights_only=False)
+        checkpoint = torch.load(io.BytesIO(raw_bytes), weights_only=True)
     except Exception as exc:
         raise ValueError("artifact is not a valid deep learning checkpoint") from exc
     if not isinstance(checkpoint, dict) or "state_dict" not in checkpoint:
