@@ -75,9 +75,12 @@ def test_builtin_registry_is_populated() -> None:
         "data.select_columns",
         "data.train_test_split",
         "deep_learning.cnn_train",
+        "deep_learning.fit_vocabulary",
+        "deep_learning.image_dataset",
         "deep_learning.load_checkpoint",
         "deep_learning.mlp_predict",
         "deep_learning.mlp_train",
+        "deep_learning.text_dataset",
         "deep_learning.transformer_train",
         "eval.classification_metrics",
         "eval.cross_validate",
@@ -172,6 +175,9 @@ def test_builtin_runner_registry_is_populated() -> None:
             "deep_learning.mlp_train",
             "deep_learning.mlp_predict",
             "deep_learning.cnn_train",
+            "deep_learning.image_dataset",
+            "deep_learning.fit_vocabulary",
+            "deep_learning.text_dataset",
             "deep_learning.transformer_train",
             "deep_learning.load_checkpoint",
             "viz.confusion_matrix",
@@ -206,7 +212,7 @@ def test_builtin_runner_registry_is_populated() -> None:
             "model.transform",
         )
     )
-    assert len(registry) == 60
+    assert len(registry) == 63
     assert not any(registry.accepts_log(block_id) for block_id in ("source", "transform", "sink"))
 
 

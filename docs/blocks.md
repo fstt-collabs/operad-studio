@@ -11,11 +11,11 @@ A `BlockDefinition` is immutable metadata:
 - `inputs`, `outputs` — ordered `Port` tuples; names are unique within each side.
 - `config_schema` — JSON Schema for the block's configuration. Build it from a Pydantic model with `BlockDefinition.from_config_model(...)` so validation and documentation come from one place.
 
-A `Port` has a `name` (lowercase identifier), a `data_type`, and a `required` flag (default `true`). `required` is meant for inputs; pipeline validation will reject a definition that leaves a required input unconnected.
+A `Port` has a `name` (lowercase identifier), a `data_type`, and a `required` flag (default `true`). Input ports can declare `alternative_types` when a runner accepts multiple types on the same port. Pipeline validation rejects definitions that leave a required input unconnected.
 
 ## Data types
 
-`DataType` is a nominal `kind` with optional type parameters. Kinds: `any`, `string`, `number`, `boolean`, `dataset`, `model`, `artifact`, `metrics`, plus the containers `list[T]` and `map[K, V]` via `list_of(...)` and `map_of(...)`. Arity is validated, and the types are immutable and hashable.
+`DataType` is a nominal `kind` with optional type parameters. Kinds: `any`, `string`, `number`, `boolean`, `dataset`, `tensor_dataset`, `model`, `artifact`, `metrics`, plus the containers `list[T]` and `map[K, V]` via `list_of(...)` and `map_of(...)`. Arity is validated, and the types are immutable and hashable.
 
 `is_compatible(source, target)` decides whether an output may feed an input: `any` matches anything on either side; otherwise kinds must match and generic parameters are checked pairwise. There is no implicit conversion or subtyping yet — a block that expects a `model` does not accept an `artifact`.
 
@@ -26,6 +26,8 @@ This is intentionally narrow. Adding a kind, a conversion rule, or a subtype edg
 `DataType` describes a kind; the concrete Python value for each kind is fixed in `operad_studio.blocks.values`. A `dataset` port carries a `Dataset` wrapping a pandas DataFrame, a `model` port carries a `Model` with a fitted estimator, and an `artifact` port carries an `ArtifactRef`. The `as_dataset` and `as_artifact` helpers return those values or raise a clear `TypeError`, so a real block never has to guess at the shape of an incoming value. Mock runners can still pass arbitrary values; a real block rejects anything else.
 
 A dataset is always copied before a block changes it, so upstream values are never mutated. `Metrics` contains named finite numeric scores, with `None` for an undefined score. Plots and charts are ordinary artifacts emitted with `kind="plot"`; no separate value type is needed. `Dataset`, `Model`, and `Metrics` implement `as_record()`: the [executor](execution.md#results) stores their compact summaries on the run while the live values keep flowing to downstream runners. These are the shared value contracts across the app.
+
+A `tensor_dataset` port carries a `TensorDataset` with a batch of PyTorch features and optional labels and attention mask aligned by row. Its run summary records shapes, dtypes, and label presence. The live tensors and labels flow through pipeline links.
 
 ## Registry
 
@@ -45,7 +47,7 @@ A dataset is always copied before a block changes it, so upstream values are nev
 | `data.handle_missing` | Drops incomplete rows or fills selected columns with a value, mean, median, or mode. |
 | `data.join` | Joins two datasets on shared keys or separate left and right keys. |
 | `data.k_fold_split` | Emits train and test subsets for one selected fold of a k-fold split. |
-| `data.load_csv` | Reads a project data file as CSV into a `Dataset`. |
+| `data.load_csv` | Reads a project CSV into a `Dataset`. Set `text_columns` to preserve text values such as `00123`, `NA`, and empty cells in those columns. |
 | `data.load_excel` | Reads one sheet of a project `.xlsx` workbook into a `Dataset`. |
 | `data.load_json` | Reads JSON or newline-delimited JSON from a project file into a `Dataset`. |
 | `data.rename_columns` | Renames selected dataset columns. |
@@ -78,8 +80,11 @@ A dataset is always copied before a block changes it, so upstream values are nev
 | `export.dataset` | Writes a dataset as CSV, JSON, or XLSX to app outputs or to the project. |
 | `deep_learning.mlp_train` | Fits a feed-forward MLP on tabular data and emits a `Model` plus a PyTorch checkpoint artifact. |
 | `deep_learning.mlp_predict` | Runs inference with a trained neural network and appends predictions as a new column on the `Dataset`. |
-| `deep_learning.cnn_train` | Fits a 1D CNN on tabular or sequence data and emits a `Model` plus a PyTorch checkpoint artifact. |
-| `deep_learning.transformer_train` | Fits a transformer encoder on tabular or sequence data and emits a `Model` plus a PyTorch checkpoint artifact. |
+| `deep_learning.cnn_train` | Fits a 1D CNN on tabular data or a 2D CNN on labeled images and emits a `Model` plus a PyTorch checkpoint artifact. |
+| `deep_learning.image_dataset` | Reads project images listed in a table and produces a resized RGB tensor dataset. |
+| `deep_learning.fit_vocabulary` | Fits a reusable text vocabulary artifact from a training column. |
+| `deep_learning.text_dataset` | Encodes a text column into padded token IDs and an attention mask. |
+| `deep_learning.transformer_train` | Fits a Transformer encoder on tabular features or labeled text and emits a `Model` plus a PyTorch checkpoint artifact. |
 | `deep_learning.load_checkpoint` | Restores a trained neural network `Model` from a checkpoint artifact. |
 | `viz.scatter` | Plots two numeric columns as a scatter plot artifact (`kind="plot"`). |
 | `viz.histogram` | Plots the distribution of one column as a histogram plot artifact (`kind="plot"`). |
@@ -95,7 +100,13 @@ A dataset is always copied before a block changes it, so upstream values are nev
 
 The mocks keep exercising the contracts with trivial values. The real blocks use [block context](execution.md#runner-context) to read stored files and persist artifacts, and they compose into one end-to-end pipeline: `data.load_csv` → `features.scale` → `model.train` → `export.file`. `builtin_runner_registry()` carries the matching runners; a runner that declares `log` or `context` receives those services automatically.
 
-The deep learning blocks in `operad_studio.blocks.deep_learning` extend this with PyTorch-backed architectures: MLP, 1D CNN, and Transformer models, alongside a checkpoint restoration block and unified inference. Training blocks accept regression and classification tasks, and checkpoint artifacts carry the state dict plus the feature and label metadata; inspect them with `torch.load(..., weights_only=False)` or restore them with `deep_learning.load_checkpoint`.
+The deep learning blocks in `operad_studio.blocks.deep_learning` provide PyTorch-backed MLP, CNN, and Transformer models for regression and classification. For tabular training, set `target` to the label column and use numeric features. The CNN also accepts labeled image tensors, and the Transformer accepts labeled text tensors. Checkpoint artifacts carry the state dict and feature and label metadata. Restore a model with `deep_learning.load_checkpoint`. Use `deep_learning.mlp_predict` with models trained on tabular data.
+
+The preparation blocks in `operad_studio.blocks.deep_learning_data` produce `TensorDataset` values for image and text pipelines.
+
+To prepare images, upload the image files and a CSV or JSON manifest with one row per image and a `file_id` column holding each stored project file's ID. The project data-files API returns these IDs. Connect the manifest loader to `deep_learning.image_dataset`. Set `width`, `height`, and optionally `label_column`. The block accepts single-frame images supported by Pillow and returns RGB `float32` features in `[N, 3, H, W]` order, scaled to `[0, 1]`. Images and labels follow manifest order. Set `label_column` and connect the output to `deep_learning.cnn_train` to train a 2D CNN on the images.
+
+To prepare text, load a table with one string per row and connect the training data to `deep_learning.fit_vocabulary`. For CSV files, include the text field in the loader's `text_columns`. The tokenizer splits words and punctuation and case-folds by default. The vocabulary orders tokens by frequency, with alphabetical ordering for ties. Connect the resulting `text.vocabulary` artifact and a data table to `deep_learning.text_dataset`. Use `artifact.load` to reuse the training vocabulary in later runs. The block truncates or pads to the stored `max_length` and emits `int64` features and a boolean attention mask, both shaped `[N, max_length]`. Padding is ID `0` and is masked out. Unknown tokens are ID `1` and remain visible to attention. Set `label_column` and connect the output to `deep_learning.transformer_train` to train on the token IDs and attention mask. Set the trainer's `task` to `classification` for class labels.
 
 The supervised training blocks in `operad_studio.blocks.supervised` fit scikit-learn estimators on a labelled `Dataset` and emit the fitted estimator as a `Model` plus a pickled `sklearn.model` artifact. Each accepts a `target` column and an optional `features` subset (empty means all columns except the target); the dual-task blocks choose the classifier or regressor with the `task` config field. Their output composes directly with the evaluation blocks and with `model.load` for a later run.
 
