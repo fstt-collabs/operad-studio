@@ -58,13 +58,21 @@ def test_builtin_registry_is_populated() -> None:
 
     assert [block.id for block in registry.list()] == [
         "artifact.load",
+        "data.cast_columns",
+        "data.date_features",
+        "data.drop_columns",
+        "data.encode_categorical",
+        "data.filter_rows",
         "data.group_by",
+        "data.handle_missing",
         "data.join",
         "data.k_fold_split",
         "data.load_csv",
         "data.load_excel",
         "data.load_json",
+        "data.rename_columns",
         "data.sample",
+        "data.select_columns",
         "data.train_test_split",
         "deep_learning.cnn_train",
         "deep_learning.load_checkpoint",
@@ -144,6 +152,14 @@ def test_builtin_runner_registry_is_populated() -> None:
             "data.load_json",
             "data.load_excel",
             "data.train_test_split",
+            "data.select_columns",
+            "data.rename_columns",
+            "data.drop_columns",
+            "data.filter_rows",
+            "data.handle_missing",
+            "data.cast_columns",
+            "data.encode_categorical",
+            "data.date_features",
             "data.k_fold_split",
             "data.sample",
             "data.join",
@@ -190,7 +206,7 @@ def test_builtin_runner_registry_is_populated() -> None:
             "model.transform",
         )
     )
-    assert len(registry) == 52
+    assert len(registry) == 60
     assert not any(registry.accepts_log(block_id) for block_id in ("source", "transform", "sink"))
 
 
