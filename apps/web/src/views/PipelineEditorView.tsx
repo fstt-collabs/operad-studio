@@ -1,5 +1,5 @@
 import './editor.css'
-import { Blocks, ChevronRight, ListChecks, Play, Plus, Undo2, Workflow, X } from 'lucide-react'
+import { Blocks, ChevronRight, ListChecks, Play, Plus, Trash2, Undo2, Workflow, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   CSSProperties,
@@ -13,14 +13,19 @@ import {
   ConnectionLineType,
   Controls,
   ControlButton,
+  EdgeToolbar,
+  getSmoothStepPath,
   Handle,
   MiniMap,
   Position,
   ReactFlow,
+  SmoothStepEdge,
+  useReactFlow,
   useEdgesState,
   useNodesState,
   type Connection,
   type Edge,
+  type EdgeProps,
   type Node,
   type NodeProps,
   type ReactFlowInstance,
@@ -132,6 +137,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   }, [setNodes])
 
   const nodeTypes = useMemo(() => ({ pipelineBlock: PipelineBlockNode }), [])
+  const edgeTypes = useMemo(() => ({ pipelineConnection: PipelineConnectionEdge }), [])
   const runResults = useMemo(
     () => new Map((runDetail?.blocks ?? []).map((block) => [block.block, block])),
     [runDetail],
@@ -305,7 +311,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   }
 
   function handleConnect(connection: Connection) {
-    setEdges((current) => addEdge({ ...connection, type: 'smoothstep' }, current))
+    setEdges((current) => addEdge({ ...connection, type: 'pipelineConnection' }, current))
     setSavedMessage(null)
   }
 
@@ -617,8 +623,9 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
           <ReactFlow
             nodes={displayNodes}
             edges={edges}
-            defaultEdgeOptions={{ selectable: true, deletable: true, focusable: true, interactionWidth: 32 }}
+            defaultEdgeOptions={{ type: 'pipelineConnection', selectable: true, deletable: true, focusable: true, interactionWidth: 32 }}
             nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onEdgesDelete={() => setSavedMessage(null)}
@@ -772,6 +779,55 @@ function PipelineBlockNode({ id, data, selected }: NodeProps<PipelineCanvasNode>
   )
 }
 
+function PipelineConnectionEdge({
+  id,
+  selected,
+  sourceX,
+  sourceY,
+  sourcePosition,
+  targetX,
+  targetY,
+  targetPosition,
+  markerEnd,
+  markerStart,
+  style,
+  interactionWidth,
+}: EdgeProps<Edge>) {
+  const { deleteElements } = useReactFlow()
+  const [, labelX, labelY] = getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition })
+
+  return <>
+    <SmoothStepEdge
+      id={id}
+      sourceX={sourceX}
+      sourceY={sourceY}
+      sourcePosition={sourcePosition}
+      targetX={targetX}
+      targetY={targetY}
+      targetPosition={targetPosition}
+      markerEnd={markerEnd}
+      markerStart={markerStart}
+      style={style}
+      interactionWidth={interactionWidth}
+    />
+    <EdgeToolbar edgeId={id} x={labelX} y={labelY} isVisible={selected} alignY="top">
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="destructive"
+        aria-label="Delete connection"
+        title="Delete connection"
+        onClick={(event) => {
+          event.stopPropagation()
+          void deleteElements({ edges: [{ id }] })
+        }}
+      >
+        <Trash2 />
+      </Button>
+    </EdgeToolbar>
+  </>
+}
+
 type ConfigInputProps = {
   name: string
   field: ConfigField
@@ -923,7 +979,7 @@ function linkToEdge(link: Link): Edge {
     sourceHandle: `out:${link.source.port}`,
     target: link.target.block,
     targetHandle: `in:${link.target.port}`,
-    type: 'smoothstep',
+    type: 'pipelineConnection',
   }
 }
 
