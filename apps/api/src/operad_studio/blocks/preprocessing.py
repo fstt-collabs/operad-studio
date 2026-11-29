@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from numbers import Real
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import pandas as pd
 from pydantic import BaseModel, Field, model_validator
@@ -130,15 +130,14 @@ class CastColumnsConfig(BaseModel):
         default=None,
         description="Optional strptime format used for datetime columns.",
     )
-    utc: bool = Field(
-        default=False, description="Normalize parsed datetime columns to UTC."
-    )
+    utc: bool = Field(default=False, description="Normalize parsed datetime columns to UTC.")
 
     @model_validator(mode="after")
     def _validate_settings(self) -> CastColumnsConfig:
-        if not any(column_type == "datetime" for column_type in self.columns.values()):
-            if self.datetime_format is not None or self.utc:
-                raise ValueError("datetime_format and utc require at least one datetime column")
+        if not any(column_type == "datetime" for column_type in self.columns.values()) and (
+            self.datetime_format is not None or self.utc
+        ):
+            raise ValueError("datetime_format and utc require at least one datetime column")
         return self
 
 
@@ -275,7 +274,7 @@ PREPROCESSING_BLOCKS: tuple[BlockDefinition, ...] = (
 )
 
 
-def _validate_unique_columns(columns: list[str], field_name: str) -> None:
+def _validate_unique_columns(columns: Sequence[str], field_name: str) -> None:
     if len(columns) != len(set(columns)):
         raise ValueError(f"{field_name} contains duplicate column names")
 
@@ -375,6 +374,9 @@ def run_filter_rows(
             f"cannot apply {operation!r} to column {settings.column!r}: {exc}"
         ) from exc
 
+    if operation not in ("is_missing", "not_missing"):
+        # Comparisons with a missing value never keep the row, including ne/not_in.
+        mask = mask & series.notna()
     result = frame.loc[mask.fillna(False)].copy()
     log(f"kept {len(result)} of {len(frame)} row(s)")
     return {"data": Dataset(result)}
@@ -387,7 +389,7 @@ def run_handle_missing(
     settings = HandleMissingConfig.model_validate(config)
     source = as_dataset(inputs["data"]).frame
     _require_unique_frame_columns(source, "missing-value handling")
-    columns = settings.columns or [str(column) for column in source.columns]
+    columns = settings.columns or list(source.columns)
     _require_columns(source, columns)
     frame = source.copy()
 
@@ -398,20 +400,22 @@ def run_handle_missing(
     elif settings.strategy in ("mean", "median"):
         for column in columns:
             series = frame[column]
-            if not series.isna().any():
+            if not cast(bool, series.isna().any()):
                 continue
             if not pd.api.types.is_numeric_dtype(series.dtype) or pd.api.types.is_bool_dtype(
                 series.dtype
             ):
                 raise ValueError(f"{settings.strategy} requires numeric column {column!r}")
-            if series.notna().sum() == 0:
-                raise ValueError(f"cannot fill {column!r} with {settings.strategy}: it has no values")
+            if cast(int, series.notna().sum()) == 0:
+                raise ValueError(
+                    f"cannot fill {column!r} with {settings.strategy}: it has no values"
+                )
             value = series.mean() if settings.strategy == "mean" else series.median()
             frame[column] = series.fillna(value)
     else:
         for column in columns:
             series = frame[column]
-            if not series.isna().any():
+            if not cast(bool, series.isna().any()):
                 continue
             modes = series.mode(dropna=True)
             if modes.empty:
@@ -433,13 +437,13 @@ def run_cast_columns(
     frame = source.copy()
 
     for column, column_type in settings.columns.items():
-        series = frame[column]
+        series = cast(pd.Series, frame[column])
         if column_type == "string":
             converted = series.astype("string")
         elif column_type == "integer":
-            converted = pd.to_numeric(series, errors="raise").astype("Int64")
+            converted = cast(pd.Series, pd.to_numeric(series, errors="raise")).astype("Int64")
         elif column_type == "float":
-            converted = pd.to_numeric(series, errors="raise").astype("Float64")
+            converted = cast(pd.Series, pd.to_numeric(series, errors="raise")).astype("Float64")
         elif column_type == "boolean":
             converted = _cast_boolean(series)
         elif column_type == "datetime":
@@ -474,7 +478,9 @@ def run_encode_categorical(
             or isinstance(dtype, pd.CategoricalDtype)
         )
         if not is_categorical:
-            raise ValueError(f"categorical encoding requires a string or category column: {column!r}")
+            raise ValueError(
+                f"categorical encoding requires a string or category column: {column!r}"
+            )
 
     frame = pd.get_dummies(
         source,
@@ -512,15 +518,15 @@ def run_date_features(
         pd.DataFrame(columns=[*source.columns, *names]), "date feature derivation"
     )
 
-    day_of_week = parsed.dt.dayofweek
-    components: dict[str, pd.Series[Any]] = {
+    day_of_week = parsed.dt.day_of_week
+    components: dict[str, pd.Series] = {
         "year": parsed.dt.year,
         "month": parsed.dt.month,
         "month_name": parsed.dt.month_name(),
         "day": parsed.dt.day,
         "day_of_week": day_of_week,
         "day_name": parsed.dt.day_name(),
-        "day_of_year": parsed.dt.dayofyear,
+        "day_of_year": parsed.dt.day_of_year,
         "week": parsed.dt.isocalendar().week,
         "quarter": parsed.dt.quarter,
         "hour": parsed.dt.hour,
@@ -536,7 +542,7 @@ def run_date_features(
     return {"data": Dataset(frame)}
 
 
-def _cast_boolean(series: pd.Series[Any]) -> pd.Series[Any]:
+def _cast_boolean(series: pd.Series) -> pd.Series:
     """Cast common textual and numeric boolean representations strictly."""
     true_values = {"true", "1", "yes", "y"}
     false_values = {"false", "0", "no", "n"}
