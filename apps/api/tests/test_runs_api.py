@@ -196,6 +196,7 @@ def test_cancel_route_stops_an_active_run(client: TestClient, tmp_path: Path) ->
     try:
         run_id = client.post("/api/runs", json={"pipeline_id": pipeline_id}).json()["run_id"]
         # Starting the isolated worker can take more than 10 seconds on Windows.
+        detail: Any = {}
         deadline = time.monotonic() + 30.0
         while time.monotonic() < deadline:
             detail = client.get(f"/api/runs/{run_id}").json()
