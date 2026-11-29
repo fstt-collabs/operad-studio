@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import pandas as pd
 from pydantic import BaseModel, Field, model_validator
@@ -39,9 +39,7 @@ class KFoldSplitConfig(BaseModel):
     n_splits: int = Field(
         default=5, ge=2, le=20, description="Number of folds to divide rows into."
     )
-    fold: int = Field(
-        default=1, ge=1, description="One-based fold number to emit as the test set."
-    )
+    fold: int = Field(default=1, ge=1, description="One-based fold number to emit as the test set.")
     shuffle: bool = Field(default=False, description="Shuffle rows before assigning folds.")
     random_state: int | None = Field(
         default=None, ge=0, description="Seed used when shuffle is enabled."
@@ -86,11 +84,9 @@ class JoinConfig(BaseModel):
     )
     left_suffix: str = Field(default="_left", description="Suffix for overlapping left columns.")
     right_suffix: str = Field(default="_right", description="Suffix for overlapping right columns.")
-    validate_relationship: Literal[
-        "one_to_one", "one_to_many", "many_to_one", "many_to_many"
-    ] | None = Field(
-        default=None, description="Optional relationship constraint for join keys."
-    )
+    validate_relationship: (
+        Literal["one_to_one", "one_to_many", "many_to_one", "many_to_many"] | None
+    ) = Field(default=None, description="Optional relationship constraint for join keys.")
 
     @model_validator(mode="after")
     def _validate_join_keys(self) -> JoinConfig:
@@ -238,12 +234,15 @@ def run_train_test_split(
         _require_columns(frame, [settings.stratify_column])
         stratify = frame[settings.stratify_column]
 
-    train, test = train_test_split(
-        frame,
-        test_size=settings.test_size,
-        shuffle=settings.shuffle,
-        stratify=stratify,
-        random_state=settings.random_state,
+    train, test = cast(
+        tuple[pd.DataFrame, pd.DataFrame],
+        train_test_split(
+            frame,
+            test_size=settings.test_size,
+            shuffle=settings.shuffle,
+            stratify=stratify,
+            random_state=settings.random_state,
+        ),
     )
     log(f"split {len(frame)} rows into {len(train)} train and {len(test)} test rows")
     return {"train": Dataset(train), "test": Dataset(test)}
