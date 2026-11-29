@@ -366,6 +366,8 @@ def test_supervised_pipeline_executes_end_to_end(tmp_path: Path) -> None:
                         "random_state": 0,
                     },
                 },
+                {"id": "predict", "block": "model.predict"},
+                {"id": "probabilities", "block": "model.predict_proba"},
             ],
             "links": [
                 {
@@ -375,6 +377,22 @@ def test_supervised_pipeline_executes_end_to_end(tmp_path: Path) -> None:
                 {
                     "source": {"block": "scale", "port": "data"},
                     "target": {"block": "fit", "port": "data"},
+                },
+                {
+                    "source": {"block": "fit", "port": "model"},
+                    "target": {"block": "predict", "port": "model"},
+                },
+                {
+                    "source": {"block": "scale", "port": "data"},
+                    "target": {"block": "predict", "port": "data"},
+                },
+                {
+                    "source": {"block": "fit", "port": "model"},
+                    "target": {"block": "probabilities", "port": "model"},
+                },
+                {
+                    "source": {"block": "predict", "port": "data"},
+                    "target": {"block": "probabilities", "port": "data"},
                 },
             ],
         }
@@ -393,4 +411,18 @@ def test_supervised_pipeline_executes_end_to_end(tmp_path: Path) -> None:
     assert isinstance(fit_outputs["model"].estimator, RandomForestClassifier)
     ref = as_artifact(fit_outputs["model_file"])
     assert artifacts.get_metadata(ref).block == "fit"
+    predictions = result.results[3].outputs["data"]
+    assert isinstance(predictions, Dataset)
+    assert (
+        predictions.frame["prediction"].tolist()
+        == fit_outputs["model"].estimator.predict(predictions.frame[["x1", "x2"]]).tolist()
+    )
+    probabilities = result.results[4].outputs["data"]
+    assert isinstance(probabilities, Dataset)
+    classifier = fit_outputs["model"].estimator
+    probability_columns = [f"probability_{label}" for label in classifier.classes_]
+    assert list(probabilities.frame.columns) == [*predictions.frame.columns, *probability_columns]
+    assert probabilities.frame[probability_columns].to_numpy() == pytest.approx(
+        classifier.predict_proba(predictions.frame[["x1", "x2"]])
+    )
     assert set(SUPERVISED_RUNNERS) == {block.id for block in SUPERVISED_BLOCKS}
