@@ -2,8 +2,9 @@
 
 A :class:`~operad_studio.blocks.types.DataType` names a kind; this module fixes
 the Python value used for each kind by the shipped blocks. A ``dataset`` port
-carries a :class:`Dataset` wrapping a pandas DataFrame, a ``model`` port carries
-a fitted :class:`Model`, and an ``artifact`` port carries an
+carries a :class:`Dataset` wrapping a pandas DataFrame, a ``tensor_dataset``
+port carries a :class:`TensorDataset`, a ``model`` port carries a fitted
+:class:`Model`, and an ``artifact`` port carries an
 :class:`~operad_studio.artifacts.models.ArtifactRef`. Evaluation ports carry
 :class:`Metrics`; plots and charts are emitted as ordinary artifacts with
 ``kind="plot"``. One representation per kind means producers and consumers compose
@@ -19,11 +20,14 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
 from operad_studio.artifacts.models import ArtifactRef
+
+if TYPE_CHECKING:
+    from torch import Tensor
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +48,47 @@ class Dataset:
             "rows": len(self.frame),
             "columns": [str(column) for column in self.frame.columns],
         }
+
+
+@dataclass(frozen=True, slots=True)
+class TensorDataset:
+    """Batched PyTorch features with optional row-aligned labels and attention mask.
+
+    Text batches carry the vocabulary size including reserved token IDs.
+    """
+
+    features: Tensor
+    labels: tuple[str | int | float | bool, ...] | None = None
+    attention_mask: Tensor | None = None
+    vocabulary_size: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.features.ndim == 0:
+            raise ValueError("tensor dataset features require a sample axis")
+        if self.labels is not None and len(self.labels) != len(self.features):
+            raise ValueError("tensor dataset labels must align with feature rows")
+        if self.attention_mask is not None and self.attention_mask.shape != self.features.shape:
+            raise ValueError("attention mask must have the same shape as the features")
+
+    def as_record(self) -> dict[str, Any]:
+        """Summarize tensors and label presence for the run record."""
+        record = {
+            "kind": "tensor_dataset",
+            "rows": len(self.features),
+            "features": {
+                "shape": list(self.features.shape),
+                "dtype": str(self.features.dtype),
+            },
+            "labeled": self.labels is not None,
+        }
+        if self.attention_mask is not None:
+            record["attention_mask"] = {
+                "shape": list(self.attention_mask.shape),
+                "dtype": str(self.attention_mask.dtype),
+            }
+        if self.vocabulary_size is not None:
+            record["vocabulary_size"] = self.vocabulary_size
+        return record
 
 
 @dataclass(frozen=True, slots=True)

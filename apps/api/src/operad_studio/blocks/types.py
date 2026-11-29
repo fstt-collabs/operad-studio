@@ -16,11 +16,9 @@ from pydantic import BaseModel, ConfigDict, ValidationInfo, field_validator
 class DataTypeKind(StrEnum):
     """Kinds a port can carry.
 
-    ``dataset`` is tabular data, ``model`` is a fitted estimator, ``artifact``
-    is a reference to persisted output (including plots, emitted with
-    ``kind="plot"``), and ``metrics`` is a named set of evaluation scores. The
-    remaining scalar and container kinds cover ordinary values passed between
-    blocks.
+    ``dataset`` is tabular data, ``tensor_dataset`` is batched tensor data,
+    ``model`` is a fitted estimator, ``artifact`` is a reference to persisted
+    output, and ``metrics`` is a named set of evaluation scores.
     """
 
     ANY = "any"
@@ -30,6 +28,7 @@ class DataTypeKind(StrEnum):
     LIST = "list"
     MAP = "map"
     DATASET = "dataset"
+    TENSOR_DATASET = "tensor_dataset"
     MODEL = "model"
     ARTIFACT = "artifact"
     METRICS = "metrics"
@@ -86,6 +85,7 @@ STRING = DataType(kind=DataTypeKind.STRING)
 NUMBER = DataType(kind=DataTypeKind.NUMBER)
 BOOLEAN = DataType(kind=DataTypeKind.BOOLEAN)
 DATASET = DataType(kind=DataTypeKind.DATASET)
+TENSOR_DATASET = DataType(kind=DataTypeKind.TENSOR_DATASET)
 MODEL = DataType(kind=DataTypeKind.MODEL)
 ARTIFACT = DataType(kind=DataTypeKind.ARTIFACT)
 METRICS = DataType(kind=DataTypeKind.METRICS)
