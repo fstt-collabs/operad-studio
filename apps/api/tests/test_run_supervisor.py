@@ -355,10 +355,15 @@ def test_cancel_discards_artifacts_from_the_killed_run(tmp_path: Path) -> None:
     try:
         run_id = supervisor.start(pipeline)
         deadline = time.monotonic() + 30
-        while not marker.exists() and time.monotonic() < deadline:
+        artifact_id = ""
+        while time.monotonic() < deadline:
+            if marker.exists():
+                # The child creates the file before writing the id into it.
+                artifact_id = marker.read_text()
+                if artifact_id:
+                    break
             time.sleep(0.01)
-        assert marker.exists()
-        artifact_id = marker.read_text()
+        assert artifact_id
         artifacts.get_metadata(artifact_id)
 
         assert supervisor.cancel(run_id) is True
