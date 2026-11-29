@@ -1,11 +1,12 @@
 """HTTP routes for starting and inspecting background pipeline runs."""
 
+from collections.abc import Mapping
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from operad_studio.api.pipeline_store import PipelineStore
-from operad_studio.api.schemas import RunDetail, RunSummary, StartedRun, StartRunRequest
+from operad_studio.api.schemas import RunDetail, RunMetrics, RunSummary, StartedRun, StartRunRequest
 from operad_studio.blocks import BlockRegistry
 from operad_studio.pipelines import PipelineDefinitionError, PipelineManager, RunStatus
 from operad_studio.runs.models import RunRecord
@@ -42,6 +43,28 @@ def _summary(record: RunRecord) -> RunSummary:
         started_at=record.started_at,
         finished_at=record.finished_at,
     )
+
+
+def _run_metrics(record: RunRecord) -> tuple[RunMetrics, ...]:
+    """Extract the stable metric view from recorded block outputs."""
+    results: list[RunMetrics] = []
+    for block in record.blocks:
+        output = block.outputs.get("metrics")
+        if not isinstance(output, Mapping) or output.get("kind") != "metrics":
+            continue
+        values = output.get("values")
+        if not isinstance(values, Mapping):
+            continue
+        numeric_values = {
+            name: float(value) if isinstance(value, (int, float)) else None
+            for name, value in values.items()
+            if isinstance(name, str) and name
+            and (value is None or isinstance(value, (int, float)))
+        }
+        if not numeric_values:
+            continue
+        results.append(RunMetrics(block=block.block, status=block.status, values=numeric_values))
+    return tuple(results)
 
 
 @router.post("/runs", status_code=status.HTTP_202_ACCEPTED)
@@ -87,6 +110,7 @@ def get_run(run_id: str, supervisor: SupervisorDep) -> RunDetail:
         started_at=record.started_at,
         finished_at=record.finished_at,
         blocks=record.blocks,
+        metrics=_run_metrics(record),
         logs=record.logs,
         events=tuple(supervisor.store.events(run_id)),
     )
