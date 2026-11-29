@@ -617,10 +617,15 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
           <ReactFlow
             nodes={displayNodes}
             edges={edges}
+            defaultEdgeOptions={{ selectable: true, deletable: true, focusable: true, interactionWidth: 32 }}
             nodeTypes={nodeTypes}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
+            onEdgesDelete={() => setSavedMessage(null)}
             onConnect={handleConnect}
+            deleteKeyCode={['Backspace', 'Delete']}
+            edgesFocusable
+            elementsSelectable
             onInit={setFlowInstance}
             onMoveEnd={(_event, viewport) => {
               if (!suppressViewportSave.current) setCanvasViewport(viewport)
