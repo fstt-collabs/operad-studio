@@ -74,6 +74,9 @@ type PipelineEditorViewProps = {
   runId?: string
 }
 
+const RUN_LOG_COLLAPSED_HEIGHT = 38
+const RUN_LOG_COLLAPSE_THRESHOLD = 96
+
 export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEditorViewProps) {
   const [panel, setPanel] = useState<'palette' | 'inspector' | null>(null)
   const [panelWidth, setPanelWidth] = useState(320)
@@ -350,14 +353,24 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   function beginLogResize(event: ReactPointerEvent<HTMLDivElement>) {
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
-    logResize.current = { pointerId: event.pointerId, startY: event.clientY, startHeight: logHeight }
+    logResize.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startHeight: logOpen ? logHeight : RUN_LOG_COLLAPSED_HEIGHT,
+    }
   }
 
   function updateLogResize(event: ReactPointerEvent<HTMLDivElement>) {
     const start = logResize.current
     if (!start || start.pointerId !== event.pointerId) return
+    const requestedHeight = start.startHeight + start.startY - event.clientY
+    if (requestedHeight < RUN_LOG_COLLAPSE_THRESHOLD) {
+      setLogOpen(false)
+      return
+    }
     const maxHeight = Math.min(480, Math.max(120, window.innerHeight * 0.55))
-    setLogHeight(Math.max(96, Math.min(maxHeight, start.startHeight + start.startY - event.clientY)))
+    setLogHeight(Math.min(maxHeight, requestedHeight))
+    setLogOpen(true)
   }
 
   function finishLogResize(event: ReactPointerEvent<HTMLDivElement>) {
@@ -370,12 +383,27 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
     if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
     event.preventDefault()
     const maxHeight = Math.min(480, Math.max(120, window.innerHeight * 0.55))
-    setLogHeight((current) => {
-      if (event.key === 'Home') return 96
-      if (event.key === 'End') return maxHeight
-      const delta = event.key === 'ArrowUp' ? 16 : -16
-      return Math.max(96, Math.min(maxHeight, current + delta))
-    })
+    if (event.key === 'Home') {
+      setLogOpen(false)
+      return
+    }
+    if (event.key === 'End') {
+      setLogHeight(maxHeight)
+      setLogOpen(true)
+      return
+    }
+    if (event.key === 'ArrowUp' && !logOpen) {
+      setLogHeight(RUN_LOG_COLLAPSE_THRESHOLD + 16)
+      setLogOpen(true)
+      return
+    }
+    if (!logOpen) return
+    if (event.key === 'ArrowDown' && logHeight <= RUN_LOG_COLLAPSE_THRESHOLD + 16) {
+      setLogOpen(false)
+      return
+    }
+    const delta = event.key === 'ArrowUp' ? 16 : -16
+    setLogHeight((current) => Math.min(maxHeight, current + delta))
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
@@ -680,13 +708,14 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
           </CardContent>
         </Card>}
       </div>
-      {logOpen && <div
+      <div
         role="separator"
         aria-label="Resize run log"
+        title="Drag to resize; drag down to collapse"
         aria-orientation="horizontal"
-        aria-valuemin={96}
+        aria-valuemin={RUN_LOG_COLLAPSED_HEIGHT}
         aria-valuemax={Math.round(Math.min(480, Math.max(120, window.innerHeight * 0.55)))}
-        aria-valuenow={Math.round(logHeight)}
+        aria-valuenow={Math.round(logOpen ? logHeight : RUN_LOG_COLLAPSED_HEIGHT)}
         tabIndex={0}
         className="editor-log-resizer"
         onPointerDown={beginLogResize}
@@ -694,7 +723,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
         onPointerUp={finishLogResize}
         onPointerCancel={finishLogResize}
         onKeyDown={handleLogResizeKeyDown}
-      />}
+      />
       <details className="editor-logs" style={logOpen ? { '--editor-log-height': `${logHeight}px` } as CSSProperties : undefined} open={logOpen} onToggle={(event) => setLogOpen(event.currentTarget.open)}>
         <summary>Run log <span aria-live="polite">{logStatus && <Badge variant={runStatusVariant(logStatus)} className="capitalize">{logStatus}</Badge>}</span></summary>
         {logError && <p role="status">{logError}</p>}
