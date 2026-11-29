@@ -33,6 +33,10 @@ LogSink = Callable[[str], None]
 
 class LoadCsvConfig(BaseModel):
     file_id: str = Field(min_length=1, description="Id of a data file in the run's project.")
+    text_columns: list[str] = Field(
+        default_factory=list,
+        description="Read these columns as text and keep leading zeros, empty cells, and NA.",
+    )
 
 
 class LoadJsonConfig(BaseModel):
@@ -160,7 +164,14 @@ def run_load_csv(
 ) -> Mapping[str, Any]:
     """Read a project data file as CSV and emit it as a dataset."""
     settings = LoadCsvConfig.model_validate(config)
-    frame = pd.read_csv(io.BytesIO(context.read_data_file(settings.file_id)))
+    data = io.BytesIO(context.read_data_file(settings.file_id))
+    frame = pd.read_csv(data)
+    if settings.text_columns:
+        _require_columns(frame, settings.text_columns)
+        # Missing-value inference is configured per read. Keep its defaults on other columns.
+        data.seek(0)
+        text = pd.read_csv(data, usecols=settings.text_columns, dtype=str, keep_default_na=False)
+        frame[text.columns] = text
     log(f"loaded {len(frame)} rows from {settings.file_id}")
     return {"data": Dataset(frame)}
 
