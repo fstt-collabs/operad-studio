@@ -46,14 +46,6 @@ export function RunHistoryView({ projectId }: RunHistoryViewProps) {
     comparisonRequest.current += 1
   }, [])
 
-  useEffect(() => {
-    comparisonRequest.current += 1
-    setSelectedRunIds([])
-    setComparisonRuns(null)
-    setComparisonLoading(false)
-    setComparisonError(null)
-  }, [projectId])
-
   function toggleRunSelection(runId: string) {
     comparisonRequest.current += 1
     setComparisonLoading(false)
