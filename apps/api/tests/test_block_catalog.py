@@ -9,9 +9,14 @@ from operad_studio.migrations.runner import migrate
 
 _BUILTIN_IDS = [
     "artifact.load",
+    "data.group_by",
+    "data.join",
+    "data.k_fold_split",
     "data.load_csv",
     "data.load_excel",
     "data.load_json",
+    "data.sample",
+    "data.train_test_split",
     "deep_learning.cnn_train",
     "deep_learning.load_checkpoint",
     "deep_learning.mlp_predict",
