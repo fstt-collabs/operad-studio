@@ -21,7 +21,8 @@ from operad_studio.api.models import (
 from operad_studio.api.run_store import RunStore
 from operad_studio.blocks import ANY, BlockDefinition, BlockRunnerRegistry, Port
 from operad_studio.migrations.runner import migrate
-from operad_studio.pipelines import PipelineExecutor
+from operad_studio.pipelines import PipelineExecutor, RunStatus
+from operad_studio.runs.recorder import RunRecorder
 from operad_studio.runs.supervisor import RunSupervisor
 
 
@@ -115,6 +116,32 @@ def test_list_and_detail_routes(client: TestClient) -> None:
     assert detail.status_code == 200
     assert detail.json()["pipeline"] == "demo"
     assert client.get("/api/runs/unknown").status_code == 404
+
+
+def test_run_detail_exposes_persisted_evaluation_metrics(client: TestClient) -> None:
+    supervisor = app.state.supervisor
+    recorder = RunRecorder(run_id=uuid.uuid4().hex)
+    recorder.subscribe(supervisor.store.observer(recorder))
+    supervisor.store.create_run(recorder.run_id, "demo", ["evaluate"])
+    recorder.start_run("demo", ["evaluate"])
+    recorder.start_block("evaluate")
+    recorder.finish_block(
+        "evaluate",
+        status=RunStatus.SUCCEEDED,
+        outputs={"metrics": {"kind": "metrics", "values": {"accuracy": 0.9, "roc_auc": None}}},
+    )
+    recorder.finish_run(RunStatus.SUCCEEDED)
+
+    response = client.get(f"/api/runs/{recorder.run_id}")
+
+    assert response.status_code == 200
+    assert response.json()["metrics"] == [
+        {
+            "block": "evaluate",
+            "status": "succeeded",
+            "values": {"accuracy": 0.9, "roc_auc": None},
+        }
+    ]
 
 
 def test_started_run_is_linked_to_the_pipeline_project(client: TestClient) -> None:
