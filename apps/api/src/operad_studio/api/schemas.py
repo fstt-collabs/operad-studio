@@ -106,8 +106,17 @@ class RunSummary(BaseModel):
     finished_at: datetime | None = None
 
 
+class RunMetrics(BaseModel):
+    """Named evaluation metrics produced by one block in a run."""
+
+    block: str
+    status: RunStatus
+    values: dict[str, float | None] = Field(default_factory=dict)
+
+
 class RunDetail(RunSummary):
     blocks: tuple[BlockRunRecord, ...] = ()
+    metrics: tuple[RunMetrics, ...] = ()
     logs: tuple[LogEntry, ...] = ()
     events: tuple[RunEvent, ...] = ()
 
