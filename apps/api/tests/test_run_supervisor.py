@@ -124,10 +124,12 @@ def _rendezvous_runner(
 ) -> Mapping[str, Any]:
     """Wait for another isolated run to appear, proving processes overlap."""
     Path(config["marker"]).write_text("ready")
-    deadline = time.monotonic() + 5
+    # Spawned workers import the whole block registry before running, which can
+    # take several seconds on a loaded machine. Give the peer time to start.
+    deadline = time.monotonic() + 20
     while time.monotonic() < deadline and not Path(config["peer"]).exists():
         time.sleep(0.01)
-    return {"value": 1}
+    return {"value": Path(config["peer"]).exists()}
 
 
 def _supervisor(
@@ -153,8 +155,10 @@ def _wait_for(
     run_id: str,
     predicate: Callable[[RunRecord], bool],
     *,
-    timeout: float = 10.0,
+    timeout: float = 30.0,
 ) -> RunRecord:
+    # A spawned worker imports the full block registry, including torch, before
+    # it can report any progress. Ten seconds is too tight on a loaded machine.
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         record = supervisor.get(run_id)
@@ -282,8 +286,13 @@ def test_concurrent_runs_can_execute_at_the_same_time(tmp_path: Path) -> None:
         first = supervisor.start(make_pipeline(first_marker, second_marker))
         second = supervisor.start(make_pipeline(second_marker, first_marker))
 
-        assert _wait_for(supervisor, first, _finished).status is RunStatus.SUCCEEDED
-        assert _wait_for(supervisor, second, _finished).status is RunStatus.SUCCEEDED
+        first_record = _wait_for(supervisor, first, _finished)
+        second_record = _wait_for(supervisor, second, _finished)
+        assert first_record.status is RunStatus.SUCCEEDED
+        assert second_record.status is RunStatus.SUCCEEDED
+        # Both workers had to see the other's marker: the runs really overlapped.
+        assert first_record.block("only").outputs["value"] is True
+        assert second_record.block("only").outputs["value"] is True
     finally:
         supervisor.shutdown(wait=True)
 
@@ -345,7 +354,7 @@ def test_cancel_discards_artifacts_from_the_killed_run(tmp_path: Path) -> None:
     )
     try:
         run_id = supervisor.start(pipeline)
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 30
         while not marker.exists() and time.monotonic() < deadline:
             time.sleep(0.01)
         assert marker.exists()
