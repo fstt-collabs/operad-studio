@@ -4,7 +4,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { api } from '../api/client'
-import type { ProjectContext, RunDetail, RunStatus, RunSummary } from '../api/types'
+import type { ProjectContext, RunDetail, RunStatus } from '../api/types'
+import { RunComparisonView } from './RunComparisonView'
 
 type RunHistoryViewProps = {
   projectId: string
@@ -15,6 +16,11 @@ export function RunHistoryView({ projectId }: RunHistoryViewProps) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
+  const [selectedRunIds, setSelectedRunIds] = useState<string[]>([])
+  const [comparisonRuns, setComparisonRuns] = useState<RunDetail[] | null>(null)
+  const [comparisonLoading, setComparisonLoading] = useState(false)
+  const [comparisonError, setComparisonError] = useState<string | null>(null)
+  const comparisonRequest = useRef(0)
 
   useEffect(() => {
     let cancelled = false
@@ -36,6 +42,46 @@ export function RunHistoryView({ projectId }: RunHistoryViewProps) {
     return () => { cancelled = true }
   }, [projectId, refreshKey])
 
+  useEffect(() => () => {
+    comparisonRequest.current += 1
+  }, [])
+
+  function toggleRunSelection(runId: string) {
+    comparisonRequest.current += 1
+    setComparisonLoading(false)
+    setComparisonRuns(null)
+    setComparisonError(null)
+    setSelectedRunIds((current) => current.includes(runId)
+      ? current.filter((selectedId) => selectedId !== runId)
+      : [...current, runId])
+  }
+
+  function clearRunSelection() {
+    comparisonRequest.current += 1
+    setSelectedRunIds([])
+    setComparisonRuns(null)
+    setComparisonLoading(false)
+    setComparisonError(null)
+  }
+
+  async function compareSelectedRuns() {
+    if (selectedRunIds.length < 2 || comparisonLoading) return
+    const requestId = ++comparisonRequest.current
+    setComparisonLoading(true)
+    setComparisonError(null)
+    setComparisonRuns(null)
+    try {
+      const details = await Promise.all(selectedRunIds.map((runId) => api.runs.get(runId)))
+      if (comparisonRequest.current === requestId) setComparisonRuns(details)
+    } catch (err) {
+      if (comparisonRequest.current === requestId) {
+        setComparisonError(err instanceof Error ? err.message : 'Could not load selected run details')
+      }
+    } finally {
+      if (comparisonRequest.current === requestId) setComparisonLoading(false)
+    }
+  }
+
   if (loading) return <Card role="status"><CardContent className="text-sm text-muted-foreground">Loading runs…</CardContent></Card>
   if (error || !context) return <RunError title="Could not load run history" message={error ?? 'Project not found'} projectId={projectId} />
 
@@ -51,32 +97,67 @@ export function RunHistoryView({ projectId }: RunHistoryViewProps) {
       <div className="flex justify-end">
         <Button variant="outline" onClick={() => setRefreshKey((current) => current + 1)}>Refresh</Button>
       </div>
-      {context.runs.length === 0 ? (
-        <Card><CardContent className="py-8 text-center text-muted-foreground">No runs yet. Start a run from a saved pipeline.</CardContent></Card>
-      ) : (
-        <Card>
-          <CardContent>
-            <ul className="divide-y">
-              {context.runs.map((run) => <RunListItem key={run.id} run={run} projectId={projectId} />)}
-            </ul>
-          </CardContent>
-        </Card>
-      )}
+      <Card>
+        <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <CardTitle><h2>Select runs to compare</h2></CardTitle>
+            <CardDescription>Select at least two runs. {selectedRunIds.length} selected.</CardDescription>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" disabled={selectedRunIds.length < 2 || comparisonLoading} onClick={() => void compareSelectedRuns()}>
+              {comparisonLoading ? 'Loading comparison…' : 'Compare selected runs'}
+            </Button>
+            <Button type="button" variant="outline" disabled={selectedRunIds.length === 0} onClick={clearRunSelection}>
+              Clear selection
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {context.runs.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No runs yet. Start a run from a saved pipeline.</p>
+          ) : (
+            <fieldset className="flex flex-col gap-1">
+              <legend className="mb-2 text-sm font-medium">Available runs</legend>
+              <ul className="divide-y">
+                {context.runs.map((run) => (
+                  <li key={run.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <input
+                        id={`compare-run-${run.id}`}
+                        type="checkbox"
+                        className="mt-1 size-4 shrink-0 accent-primary"
+                        checked={selectedRunIds.includes(run.id)}
+                        onChange={() => toggleRunSelection(run.id)}
+                        aria-label={`Select ${run.pipeline} run ${run.id} for comparison`}
+                      />
+                      <div className="min-w-0">
+                        <label htmlFor={`compare-run-${run.id}`} className="font-medium">{run.pipeline}</label>
+                        <p className="text-xs text-muted-foreground">{run.started_at ? formatDate(run.started_at) : 'Waiting to start'}</p>
+                        <a
+                          className="text-xs text-primary underline-offset-4 hover:underline"
+                          href={`#/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(run.id)}`}
+                        >
+                          Open run details
+                        </a>
+                      </div>
+                    </div>
+                    <Badge variant={statusVariant(run.status)}>{run.status}</Badge>
+                  </li>
+                ))}
+              </ul>
+            </fieldset>
+          )}
+        </CardContent>
+      </Card>
+      <RunComparisonView
+        projectId={projectId}
+        selectedCount={selectedRunIds.length}
+        runs={comparisonRuns}
+        loading={comparisonLoading}
+        error={comparisonError}
+        onRetry={() => void compareSelectedRuns()}
+      />
     </div>
-  )
-}
-
-function RunListItem({ run, projectId }: { run: RunSummary; projectId: string }) {
-  return (
-    <li className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
-      <div className="min-w-0">
-        <a className="font-medium text-primary underline-offset-4 hover:underline" href={`#/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(run.id)}`}>
-          {run.pipeline}
-        </a>
-        <p className="text-xs text-muted-foreground">{run.started_at ? formatDate(run.started_at) : 'Waiting to start'}</p>
-      </div>
-      <Badge variant={statusVariant(run.status)}>{run.status}</Badge>
-    </li>
   )
 }
 
