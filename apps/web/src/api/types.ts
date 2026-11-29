@@ -39,6 +39,7 @@ export type BlockInstance = {
   id: string
   block: string
   config: Record<string, unknown>
+  position?: { x: number; y: number }
 }
 
 export type PipelineDefinition = {

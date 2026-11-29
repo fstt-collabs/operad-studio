@@ -22,6 +22,15 @@ InstanceId = Annotated[str, Field(pattern=_INSTANCE_ID.pattern)]
 """Identifier of a block instance within one pipeline."""
 
 
+class BlockPosition(BaseModel):
+    """Canvas coordinates for one block instance, kept for the editor."""
+
+    model_config = ConfigDict(frozen=True)
+
+    x: float
+    y: float
+
+
 class BlockInstance(BaseModel):
     """One configured use of a block in a pipeline."""
 
@@ -30,6 +39,7 @@ class BlockInstance(BaseModel):
     id: InstanceId
     block: str = Field(min_length=1)
     config: dict[str, Any] = Field(default_factory=dict)
+    position: BlockPosition | None = None
 
 
 class PortRef(BaseModel):
