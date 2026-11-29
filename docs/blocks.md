@@ -31,7 +31,7 @@ A dataset is always copied before a block changes it, so upstream values are nev
 
 `BlockRegistry` maps ids to definitions with `register`, `get`, `list` (sorted for stable discovery), and membership/length. Duplicate ids are rejected. It holds no global state: callers create one and pass it along, which keeps tests isolated and leaves room for plugin loading later.
 
-`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`), the real blocks from `operad_studio.blocks.real`, the deep learning blocks from `operad_studio.blocks.deep_learning`, the visualization blocks from `operad_studio.blocks.visualization`, the model diagnostic blocks from `operad_studio.blocks.diagnostics`, the artifact loading blocks from `operad_studio.blocks.artifacts`, the model evaluation blocks from `operad_studio.blocks.evaluation`, the supervised training blocks from `operad_studio.blocks.supervised`, and the unsupervised training blocks from `operad_studio.blocks.unsupervised`:
+`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`) and the built-in blocks listed below.
 
 | Block id | What it does |
 | --- | --- |
@@ -41,12 +41,17 @@ A dataset is always copied before a block changes it, so upstream values are nev
 | `data.drop_columns` | Removes selected columns from a dataset. |
 | `data.encode_categorical` | Replaces selected categorical columns with one-hot indicator columns. |
 | `data.filter_rows` | Keeps rows matching a comparison such as equality, range, membership, or text containment. |
-| `data.load_csv` | Reads a project data file as CSV into a `Dataset`. |
-| `data.load_json` | Reads JSON or newline-delimited JSON from a project file into a `Dataset`. |
-| `data.load_excel` | Reads one sheet of a project `.xlsx` workbook into a `Dataset`. |
+| `data.group_by` | Groups rows and computes one or more aggregations per selected column. |
 | `data.handle_missing` | Drops incomplete rows or fills selected columns with a value, mean, median, or mode. |
+| `data.join` | Joins two datasets on shared keys or separate left and right keys. |
+| `data.k_fold_split` | Emits train and test subsets for one selected fold of a k-fold split. |
+| `data.load_csv` | Reads a project data file as CSV into a `Dataset`. |
+| `data.load_excel` | Reads one sheet of a project `.xlsx` workbook into a `Dataset`. |
+| `data.load_json` | Reads JSON or newline-delimited JSON from a project file into a `Dataset`. |
 | `data.rename_columns` | Renames selected dataset columns. |
+| `data.sample` | Selects a random fraction or exact number of dataset rows. |
 | `data.select_columns` | Keeps selected dataset columns in a configured order. |
+| `data.train_test_split` | Splits a dataset into train and test subsets, optionally stratified by a column. |
 | `features.scale` | Standardizes numeric columns into a new `Dataset`. |
 | `model.load` | Deserializes a persisted model or fitted transformer artifact into a `Model`. |
 | `model.train` | Fits a linear regression and emits a `Model` plus a fitted model artifact. |
@@ -63,6 +68,9 @@ A dataset is always copied before a block changes it, so upstream values are nev
 | `model.gaussian_mixture` | Fits a Gaussian mixture model and emits a `Model` plus a scikit-learn artifact. |
 | `model.pca` | Fits principal component analysis and emits a `Model` plus a scikit-learn artifact. |
 | `model.truncated_svd` | Fits truncated SVD dimensionality reduction and emits a `Model` plus a scikit-learn artifact. |
+| `model.predict` | Appends one prediction per row from a fitted estimator to a new `Dataset`. |
+| `model.predict_proba` | Appends a probability column for each class from a fitted classifier. |
+| `model.transform` | Applies a fitted transformer to the selected features while keeping other columns. |
 | `eval.classification_metrics` | Computes classification scores (accuracy, precision, recall, F1, ROC-AUC) for a fitted model. |
 | `eval.regression_metrics` | Computes regression scores (MAE, MSE, RMSE, R², MAPE) for a fitted regressor. |
 | `eval.cross_validate` | Evaluates an estimator via k-fold cross-validation and reports mean and std. |
@@ -93,7 +101,16 @@ The supervised training blocks in `operad_studio.blocks.supervised` fit scikit-l
 
 The unsupervised training blocks in `operad_studio.blocks.unsupervised` fit scikit-learn estimators on unlabelled numeric features and emit the fitted estimator as a `Model` plus a pickled `sklearn.model` artifact. They accept an optional `features` subset (empty means all numeric columns except non-numeric ones) and reject missing values in the selected columns. Clustering blocks emit fitted estimators whose labels come from `fit_predict`, while PCA and Truncated SVD expose `transform` for downstream data.
 
+The dataset operation blocks in `operad_studio.blocks.dataset` preserve the input data and emit new `Dataset` values. `data.train_test_split` outputs `train` and `test`; `stratify_column` can preserve class proportions. `data.k_fold_split` uses the one-based `fold` setting to emit one train/test pair from `n_splits` folds. `data.sample` accepts a fraction or an optional exact `n_samples` count, `data.join` supports inner, left, right, outer, and cross joins, and `data.group_by` applies one aggregation function to selected columns and names each output `<column>_<function>`.
+
 The preparation blocks in `operad_studio.blocks.preprocessing` also return new `Dataset` values. `data.select_columns` preserves the configured column order, `data.rename_columns` rejects output name collisions, and `data.drop_columns` removes configured columns. `data.filter_rows` supports equality and ordering comparisons, list membership, literal text containment, and missing-value checks; comparisons with missing values do not keep the row. `data.handle_missing` drops rows or fills missing values with a constant, mean, median, or first mode. `data.cast_columns` supports nullable string, integer, float, and boolean dtypes, pandas categories, and parsed datetimes. Boolean text accepts true/false, yes/no, y/n, and 1/0. `data.encode_categorical` one-hot encodes string, category, and boolean columns, with options to drop the first category or include a missing-value indicator. `data.date_features` can add year, month, month name, day, weekday number or name, day of year, ISO week, quarter, hour, minute, second, and weekend indicators; generated fields use `<source>_<feature>` names unless `prefix` is set. Type conversion, encoding, and date derivation fail when their output cannot be represented without silently losing data or replacing an existing column.
+
+Connect a trained or reloaded `Model` and an input `Dataset` to `model.predict`, `model.predict_proba`, or `model.transform`. They use the fitted feature names in their training order when available, so the dataset can include extra columns. Set `features` to select columns explicitly in training order, especially for estimators fitted without column names. If the estimator has no fitted feature names and `features` is empty, the blocks use all input columns.
+
+`model.predict` keeps the input rows and columns and appends `prediction` or the configured `prediction_column`. `model.predict_proba` keeps the same rows and columns and appends one column per class, using `probability_prefix` (default `probability_`) followed by the class label. The classifier must expose `predict_proba`. Both blocks reject output names that already exist in the dataset.
+
+`model.transform` calls the fitted estimator's `transform` method. The output keeps the input row index and any unselected columns, then adds the transformed feature columns. Column names come from the transformed DataFrame or `get_feature_names_out()` when available, with `feature_1`, `feature_2`, and so on as fallbacks. Sparse outputs stay sparse. To reuse a fitted transformer such as PCA from an earlier run, connect `artifact.load` to `model.load` and its `model` output to `model.transform`.
+
 The model diagnostic blocks emit a PNG on their `plot` output. Connect a fitted scikit-learn model from a training block or `model.load`. For the ROC, precision-recall, confusion matrix, and residual plots, also connect a labelled evaluation dataset to `data` and set `target` to the column with the true values. To override the model's fitted feature names, supply `features` in training order. Models without fitted names use all columns except the target by default.
 
 The ROC and precision-recall curves use `predict_proba` when available and fall back to `decision_function` with one score per class. Binary curves use the second fitted class as positive. Multiclass curves compare each class present in the dataset against the rest, and the dataset must contain at least two fitted classes.
