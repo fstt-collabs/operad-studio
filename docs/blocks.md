@@ -36,13 +36,21 @@ A dataset is always copied before a block changes it, so upstream values are nev
 | Block id | What it does |
 | --- | --- |
 | `artifact.load` | References a persisted artifact from an earlier run as an `ArtifactRef`. |
+| `data.cast_columns` | Converts selected columns to string, integer, float, boolean, datetime, or category types. |
+| `data.date_features` | Adds selected calendar or time parts from a date or timestamp column. |
+| `data.drop_columns` | Removes selected columns from a dataset. |
+| `data.encode_categorical` | Replaces selected categorical columns with one-hot indicator columns. |
+| `data.filter_rows` | Keeps rows matching a comparison such as equality, range, membership, or text containment. |
+| `data.group_by` | Groups rows and computes one or more aggregations per selected column. |
+| `data.handle_missing` | Drops incomplete rows or fills selected columns with a value, mean, median, or mode. |
+| `data.join` | Joins two datasets on shared keys or separate left and right keys. |
+| `data.k_fold_split` | Emits train and test subsets for one selected fold of a k-fold split. |
 | `data.load_csv` | Reads a project data file as CSV into a `Dataset`. |
 | `data.load_excel` | Reads one sheet of a project `.xlsx` workbook into a `Dataset`. |
 | `data.load_json` | Reads JSON or newline-delimited JSON from a project file into a `Dataset`. |
-| `data.group_by` | Groups rows and computes one or more aggregations per selected column. |
-| `data.join` | Joins two datasets on shared keys or separate left and right keys. |
-| `data.k_fold_split` | Emits train and test subsets for one selected fold of a k-fold split. |
+| `data.rename_columns` | Renames selected dataset columns. |
 | `data.sample` | Selects a random fraction or exact number of dataset rows. |
+| `data.select_columns` | Keeps selected dataset columns in a configured order. |
 | `data.train_test_split` | Splits a dataset into train and test subsets, optionally stratified by a column. |
 | `features.scale` | Standardizes numeric columns into a new `Dataset`. |
 | `model.load` | Deserializes a persisted model or fitted transformer artifact into a `Model`. |
@@ -94,6 +102,8 @@ The supervised training blocks in `operad_studio.blocks.supervised` fit scikit-l
 The unsupervised training blocks in `operad_studio.blocks.unsupervised` fit scikit-learn estimators on unlabelled numeric features and emit the fitted estimator as a `Model` plus a pickled `sklearn.model` artifact. They accept an optional `features` subset (empty means all numeric columns except non-numeric ones) and reject missing values in the selected columns. Clustering blocks emit fitted estimators whose labels come from `fit_predict`, while PCA and Truncated SVD expose `transform` for downstream data.
 
 The dataset operation blocks in `operad_studio.blocks.dataset` preserve the input data and emit new `Dataset` values. `data.train_test_split` outputs `train` and `test`; `stratify_column` can preserve class proportions. `data.k_fold_split` uses the one-based `fold` setting to emit one train/test pair from `n_splits` folds. `data.sample` accepts a fraction or an optional exact `n_samples` count, `data.join` supports inner, left, right, outer, and cross joins, and `data.group_by` applies one aggregation function to selected columns and names each output `<column>_<function>`.
+
+The preparation blocks in `operad_studio.blocks.preprocessing` also return new `Dataset` values. `data.select_columns` preserves the configured column order, `data.rename_columns` rejects output name collisions, and `data.drop_columns` removes configured columns. `data.filter_rows` supports equality and ordering comparisons, list membership, literal text containment, and missing-value checks; comparisons with missing values do not keep the row. `data.handle_missing` drops rows or fills missing values with a constant, mean, median, or first mode. `data.cast_columns` supports nullable string, integer, float, and boolean dtypes, pandas categories, and parsed datetimes. Boolean text accepts true/false, yes/no, y/n, and 1/0. `data.encode_categorical` one-hot encodes string, category, and boolean columns, with options to drop the first category or include a missing-value indicator. `data.date_features` can add year, month, month name, day, weekday number or name, day of year, ISO week, quarter, hour, minute, second, and weekend indicators; generated fields use `<source>_<feature>` names unless `prefix` is set. Type conversion, encoding, and date derivation fail when their output cannot be represented without silently losing data or replacing an existing column.
 
 Connect a trained or reloaded `Model` and an input `Dataset` to `model.predict`, `model.predict_proba`, or `model.transform`. They use the fitted feature names in their training order when available, so the dataset can include extra columns. Set `features` to select columns explicitly in training order, especially for estimators fitted without column names. If the estimator has no fitted feature names and `features` is empty, the blocks use all input columns.
 
