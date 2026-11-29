@@ -4,22 +4,24 @@ import type { Health } from '../api/types'
 type Props = {
   health: Health | null
   offline: boolean
+  compact?: boolean
 }
 
-export function HealthBadge({ health, offline }: Props) {
+export function HealthBadge({ health, offline, compact = false }: Props) {
+  const label = offline
+    ? (compact ? 'offline' : 'API offline')
+    : health
+      ? (compact ? health.version : `v${health.version} ${health.env}`)
+      : '…'
   return (
     <Badge
       render={
-        <a href="/api/docs" target="_blank" rel="noreferrer" title="Open the API documentation" />
+        <a href="/api/docs" target="_blank" rel="noreferrer" title={offline ? 'API is offline' : 'Open the API documentation'} />
       }
       variant="outline"
-      className="text-muted-foreground"
+      className={offline ? 'text-destructive' : 'text-muted-foreground'}
     >
-      <span
-        className={`size-2 rounded-full ${offline ? 'bg-destructive' : health ? 'bg-success' : 'bg-muted-foreground'}`}
-        aria-hidden="true"
-      />
-      {offline ? 'API offline' : health ? `v${health.version} · ${health.env}` : 'Checking API'}
+      {label}
     </Badge>
   )
 }
