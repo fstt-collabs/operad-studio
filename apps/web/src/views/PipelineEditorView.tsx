@@ -184,7 +184,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
           const loadedNodes = pipeline.definition.blocks.map((block, index) => {
             const definition = catalog.find((item) => item.id === block.block)
             if (!definition) return null
-            return createNode(block, definition, index, removeBlock)
+            return createNode(block, definition, index, removeBlock, block.position)
           }).filter((node): node is PipelineCanvasNode => node !== null)
           const loadedEdges = pipeline.definition.links.map((link) => linkToEdge(link))
           setNodes(loadedNodes)
@@ -802,7 +802,7 @@ function createNode(
   definition: BlockDefinition,
   index: number,
   onRemove: (id: string) => void,
-  position?: { x: number; y: number },
+  position?: { x: number; y: number } | null,
 ): PipelineCanvasNode {
   return {
     id: instance.id,
@@ -839,7 +839,12 @@ function makeDraft(name: string, nodes: PipelineCanvasNode[], edges: Edge[]): Pi
   })
   return {
     name: name.trim(),
-    blocks: nodes.map((node) => ({ id: node.id, block: node.data.definition.id, config: node.data.config })),
+    blocks: nodes.map((node) => ({
+      id: node.id,
+      block: node.data.definition.id,
+      config: node.data.config,
+      position: node.position,
+    })),
     links,
   }
 }
