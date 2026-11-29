@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from copy import copy
 from typing import Any
 
 import numpy as np
@@ -18,6 +19,8 @@ from sklearn.metrics import (
     precision_recall_curve,
     roc_curve,
 )
+from sklearn.pipeline import Pipeline
+from sklearn.svm import SVC, NuSVC
 
 from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike, Port
@@ -87,12 +90,29 @@ def _class_labels(estimator: Any, actual: pd.Series) -> NDArray[Any]:
     return labels
 
 
+def _classwise_decision_estimator(estimator: Any) -> Any:
+    """Use the fitted SVM's classwise scores without changing the shared model."""
+    if isinstance(estimator, (SVC, NuSVC)) and estimator.decision_function_shape == "ovo":
+        # Use scikit-learn's conversion of pairwise margins to one score per class.
+        return copy(estimator).set_params(decision_function_shape="ovr")
+    if isinstance(estimator, Pipeline) and estimator.steps:
+        name, final = estimator.steps[-1]
+        classwise = _classwise_decision_estimator(final)
+        if classwise is not final:
+            pipeline = copy(estimator)
+            pipeline.steps = [*estimator.steps[:-1], (name, classwise)]
+            return pipeline
+    return estimator
+
+
 def _class_scores(estimator: Any, x: pd.DataFrame, labels: NDArray[Any]) -> NDArray[np.float64]:
     predict_proba = getattr(estimator, "predict_proba", None)
     decision_function = getattr(estimator, "decision_function", None)
     if callable(predict_proba):
         scores = np.asarray(predict_proba(x), dtype=float)
     elif callable(decision_function):
+        if len(labels) > 2:
+            decision_function = _classwise_decision_estimator(estimator).decision_function
         scores = np.asarray(decision_function(x), dtype=float)
         if len(labels) == 2 and scores.ndim == 1:
             # A binary decision function ranks the second fitted class.
