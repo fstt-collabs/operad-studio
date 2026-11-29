@@ -366,6 +366,18 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
     event.currentTarget.releasePointerCapture(event.pointerId)
   }
 
+  function handleLogResizeKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    const maxHeight = Math.min(480, Math.max(120, window.innerHeight * 0.55))
+    setLogHeight((current) => {
+      if (event.key === 'Home') return 96
+      if (event.key === 'End') return maxHeight
+      const delta = event.key === 'ArrowUp' ? 16 : -16
+      return Math.max(96, Math.min(maxHeight, current + delta))
+    })
+  }
+
   function handleDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault()
     const blockId = event.dataTransfer.getData('application/operad-block')
@@ -675,11 +687,13 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
         aria-valuemin={96}
         aria-valuemax={Math.round(Math.min(480, Math.max(120, window.innerHeight * 0.55)))}
         aria-valuenow={Math.round(logHeight)}
+        tabIndex={0}
         className="editor-log-resizer"
         onPointerDown={beginLogResize}
         onPointerMove={updateLogResize}
         onPointerUp={finishLogResize}
         onPointerCancel={finishLogResize}
+        onKeyDown={handleLogResizeKeyDown}
       />}
       <details className="editor-logs" style={logOpen ? { '--editor-log-height': `${logHeight}px` } as CSSProperties : undefined} open={logOpen} onToggle={(event) => setLogOpen(event.currentTarget.open)}>
         <summary>Run log <span aria-live="polite">{logStatus && <Badge variant={runStatusVariant(logStatus)} className="capitalize">{logStatus}</Badge>}</span></summary>
