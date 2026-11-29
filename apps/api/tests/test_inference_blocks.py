@@ -3,8 +3,10 @@
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.decomposition import PCA
 from sklearn.linear_model import LinearRegression, LogisticRegression
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 
 from operad_studio.blocks.contracts import BlockDefinition
 from operad_studio.blocks.inference import (
@@ -131,6 +133,21 @@ def test_transform_preserves_other_columns_and_does_not_mutate_input(output_type
     expected = pd.DataFrame({"target": ["a", "b"], "x": [2.0, 0.0]}, index=frame.index)
     pd.testing.assert_frame_equal(as_dataset(result["data"]).frame, expected)
     pd.testing.assert_frame_equal(frame, original)
+
+
+def test_transform_falls_back_when_features_cannot_be_named() -> None:
+    training = pd.DataFrame({"x": [1.0, 2.0, 3.0], "y": [3.0, 1.0, 2.0]})
+    estimator = make_pipeline(FunctionTransformer(), PCA(n_components=1)).fit(training)
+    frame = pd.DataFrame({"x": [2.0], "y": [1.0], "id": ["keep"]}, index=[9])
+
+    result = run_transform(config={}, inputs={"data": Dataset(frame), "model": Model(estimator)})
+
+    output = as_dataset(result["data"]).frame
+    assert list(output.columns) == ["id", "feature_1"]
+    assert output.index.tolist() == [9]
+    assert output["feature_1"].tolist() == pytest.approx(
+        np.ravel(estimator.transform(frame[["x", "y"]]))
+    )
 
 
 def test_transform_keeps_sparse_features_and_their_names() -> None:
