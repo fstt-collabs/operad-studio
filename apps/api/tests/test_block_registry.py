@@ -212,7 +212,7 @@ def test_builtin_runner_registry_is_populated() -> None:
             "model.transform",
         )
     )
-    assert len(registry) == 62
+    assert len(registry) == 63
     assert not any(registry.accepts_log(block_id) for block_id in ("source", "transform", "sink"))
 
 
