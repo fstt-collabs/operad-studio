@@ -27,8 +27,21 @@ These are deliberately trivial: they make data flow visible in the run result wi
 | Block | Runner |
 | --- | --- |
 | `data.load_csv` | Reads a stored CSV into a `Dataset`. |
-| `data.load_json` | Reads stored JSON or newline-delimited JSON into a `Dataset`. |
 | `data.load_excel` | Reads one sheet of a stored `.xlsx` workbook into a `Dataset`. |
+| `data.cast_columns` | Converts selected columns to common pandas types. |
+| `data.date_features` | Adds selected calendar or time features. |
+| `data.drop_columns` | Removes selected columns. |
+| `data.encode_categorical` | One-hot encodes selected categorical columns. |
+| `data.filter_rows` | Keeps rows that match a comparison. |
+| `data.group_by` | Aggregates selected columns within groups. |
+| `data.handle_missing` | Drops incomplete rows or fills missing values. |
+| `data.join` | Joins two datasets on configured keys. |
+| `data.k_fold_split` | Emits train and test datasets for a selected fold. |
+| `data.load_json` | Reads stored JSON or newline-delimited JSON into a `Dataset`. |
+| `data.rename_columns` | Renames selected columns. |
+| `data.sample` | Samples rows from a dataset. |
+| `data.select_columns` | Keeps selected columns in a configured order. |
+| `data.train_test_split` | Emits train and test datasets, optionally stratified by a column. |
 | `features.scale` | Standardizes numeric columns into a new `Dataset`. |
 | `model.train` | Fits a linear regression, emits a `Model` and a model artifact. |
 | `export.file` | Writes an artifact to the outputs directory. |

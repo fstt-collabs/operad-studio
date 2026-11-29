@@ -8,9 +8,16 @@ from inspect import Parameter
 from operad_studio.blocks.artifacts import ARTIFACT_BLOCKS, ARTIFACT_RUNNERS
 from operad_studio.blocks.builtins import BUILTIN_BLOCKS, BUILTIN_RUNNERS
 from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike
+from operad_studio.blocks.dataset import DATASET_BLOCKS, DATASET_RUNNERS
 from operad_studio.blocks.deep_learning import DEEP_LEARNING_BLOCKS, DEEP_LEARNING_RUNNERS
+from operad_studio.blocks.deep_learning_data import (
+    DEEP_LEARNING_DATA_BLOCKS,
+    DEEP_LEARNING_DATA_RUNNERS,
+)
 from operad_studio.blocks.diagnostics import DIAGNOSTIC_BLOCKS, DIAGNOSTIC_RUNNERS
 from operad_studio.blocks.evaluation import EVAL_BLOCKS, EVAL_RUNNERS
+from operad_studio.blocks.inference import INFERENCE_BLOCKS, INFERENCE_RUNNERS
+from operad_studio.blocks.preprocessing import PREPROCESSING_BLOCKS, PREPROCESSING_RUNNERS
 from operad_studio.blocks.real import REAL_BLOCKS, REAL_RUNNERS
 from operad_studio.blocks.supervised import SUPERVISED_BLOCKS, SUPERVISED_RUNNERS
 from operad_studio.blocks.unsupervised import UNSUPERVISED_BLOCKS, UNSUPERVISED_RUNNERS
@@ -66,13 +73,17 @@ def builtin_registry() -> BlockRegistry:
     for block in (
         *BUILTIN_BLOCKS,
         *REAL_BLOCKS,
+        *DATASET_BLOCKS,
+        *PREPROCESSING_BLOCKS,
         *DEEP_LEARNING_BLOCKS,
+        *DEEP_LEARNING_DATA_BLOCKS,
         *VIZ_BLOCKS,
         *DIAGNOSTIC_BLOCKS,
         *ARTIFACT_BLOCKS,
         *EVAL_BLOCKS,
         *SUPERVISED_BLOCKS,
         *UNSUPERVISED_BLOCKS,
+        *INFERENCE_BLOCKS,
     ):
         registry.register(block)
     return registry
@@ -142,13 +153,17 @@ def builtin_runner_registry() -> BlockRunnerRegistry:
     for block_id, runner in {
         **BUILTIN_RUNNERS,
         **REAL_RUNNERS,
+        **DATASET_RUNNERS,
+        **PREPROCESSING_RUNNERS,
         **DEEP_LEARNING_RUNNERS,
+        **DEEP_LEARNING_DATA_RUNNERS,
         **VIZ_RUNNERS,
         **DIAGNOSTIC_RUNNERS,
         **ARTIFACT_RUNNERS,
         **EVAL_RUNNERS,
         **SUPERVISED_RUNNERS,
         **UNSUPERVISED_RUNNERS,
+        **INFERENCE_RUNNERS,
     }.items():
         registry.register(block_id, runner)
     return registry

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -14,6 +15,7 @@ from operad_studio.blocks import (
     ARTIFACT,
     DATASET,
     MODEL,
+    TENSOR_DATASET,
     Port,
     builtin_runner_registry,
 )
@@ -65,7 +67,9 @@ def _synthetic_classification_data(n: int = 40) -> Dataset:
 
 def test_cnn_block_definition() -> None:
     assert CNN_TRAIN.id == "deep_learning.cnn_train"
-    assert CNN_TRAIN.inputs == (Port(name="data", data_type=DATASET),)
+    assert CNN_TRAIN.inputs == (
+        Port(name="data", data_type=DATASET, alternative_types=(TENSOR_DATASET,)),
+    )
     assert CNN_TRAIN.outputs == (
         Port(name="model", data_type=MODEL),
         Port(name="model_file", data_type=ARTIFACT),
@@ -148,7 +152,9 @@ def test_run_cnn_train_classification(tmp_path: Any) -> None:
 
 def test_transformer_block_definition() -> None:
     assert TRANSFORMER_TRAIN.id == "deep_learning.transformer_train"
-    assert TRANSFORMER_TRAIN.inputs == (Port(name="data", data_type=DATASET),)
+    assert TRANSFORMER_TRAIN.inputs == (
+        Port(name="data", data_type=DATASET, alternative_types=(TENSOR_DATASET,)),
+    )
     assert TRANSFORMER_TRAIN.outputs == (
         Port(name="model", data_type=MODEL),
         Port(name="model_file", data_type=ARTIFACT),
@@ -296,6 +302,38 @@ def test_run_load_checkpoint_rejects_invalid_artifact(tmp_path: Any) -> None:
             context=context,
             log=lambda _: None,
         )
+
+
+def _touch_marker(path: str) -> None:
+    Path(path).touch()
+
+
+class _MarkerPayload:
+    """Pickle payload that creates a file while it is being unpickled."""
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        return (_touch_marker, (self.path,))
+
+
+def test_run_load_checkpoint_does_not_execute_artifact_payload(tmp_path: Any) -> None:
+    marker = tmp_path / "executed"
+    payload = io.BytesIO()
+    torch.save({"state_dict": {}, "payload": _MarkerPayload(str(marker))}, payload)
+    store = ArtifactStore(tmp_path / "artifacts")
+    ref = store.write(payload.getvalue(), kind="torch.checkpoint", block="b", run="r")
+    context = BlockContext(run_id="run-unsafe", block_id="load", artifacts=store)
+
+    with pytest.raises(ValueError, match="not a valid deep learning checkpoint"):
+        run_load_checkpoint(
+            config={},
+            inputs={"checkpoint": ref},
+            context=context,
+            log=lambda _: None,
+        )
+    assert not marker.exists()
 
 
 def test_cnn_train_handles_trailing_batch_of_one(tmp_path: Any) -> None:
