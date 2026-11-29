@@ -58,9 +58,14 @@ def test_builtin_registry_is_populated() -> None:
 
     assert [block.id for block in registry.list()] == [
         "artifact.load",
+        "data.group_by",
+        "data.join",
+        "data.k_fold_split",
         "data.load_csv",
         "data.load_excel",
         "data.load_json",
+        "data.sample",
+        "data.train_test_split",
         "deep_learning.cnn_train",
         "deep_learning.load_checkpoint",
         "deep_learning.mlp_predict",
@@ -83,9 +88,12 @@ def test_builtin_registry_is_populated() -> None:
         "model.load",
         "model.logistic_regression",
         "model.pca",
+        "model.predict",
+        "model.predict_proba",
         "model.random_forest",
         "model.svm",
         "model.train",
+        "model.transform",
         "model.truncated_svd",
         "sink",
         "source",
@@ -135,6 +143,11 @@ def test_builtin_runner_registry_is_populated() -> None:
             "data.load_csv",
             "data.load_json",
             "data.load_excel",
+            "data.train_test_split",
+            "data.k_fold_split",
+            "data.sample",
+            "data.join",
+            "data.group_by",
             "export.dataset",
             "features.scale",
             "model.load",
@@ -172,9 +185,12 @@ def test_builtin_runner_registry_is_populated() -> None:
             "model.gaussian_mixture",
             "model.pca",
             "model.truncated_svd",
+            "model.predict",
+            "model.predict_proba",
+            "model.transform",
         )
     )
-    assert len(registry) == 44
+    assert len(registry) == 52
     assert not any(registry.accepts_log(block_id) for block_id in ("source", "transform", "sink"))
 
 
