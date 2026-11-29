@@ -32,6 +32,7 @@ import { api } from '../api/client'
 import type {
   BlockDefinition,
   BlockInstance,
+  CanvasViewport,
   DataFileInfo,
   Link,
   PipelineDefinition,
@@ -94,6 +95,9 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   const [nodes, setNodes, onNodesChange] = useNodesState<PipelineCanvasNode>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [flowInstance, setFlowInstance] = useState<ReactFlowInstance<PipelineCanvasNode, Edge> | null>(null)
+  const [canvasViewport, setCanvasViewport] = useState<CanvasViewport | null>(null)
+  const restoredViewportFor = useRef<string | null>(null)
+  const suppressViewportSave = useRef(false)
   const [previousPositions, setPreviousPositions] = useState<Map<string, PipelineCanvasNode['position']> | null>(null)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [validation, setValidation] = useState<ValidationReport | null>(null)
@@ -145,8 +149,8 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
     [definitions],
   )
   const draft = useMemo(
-    () => makeDraft(name, nodes, edges),
-    [name, nodes, edges],
+    () => makeDraft(name, nodes, edges, canvasViewport),
+    [name, nodes, edges, canvasViewport],
   )
   const hasUnsavedChanges = savedSnapshot === null || serializeDraft(draft) !== savedSnapshot
   const isNewDraft = pipelineId === 'new' && !createdPipelineId
@@ -184,18 +188,21 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
           const loadedNodes = pipeline.definition.blocks.map((block, index) => {
             const definition = catalog.find((item) => item.id === block.block)
             if (!definition) return null
-            return createNode(block, definition, index, removeBlock)
+            return createNode(block, definition, index, removeBlock, block.position)
           }).filter((node): node is PipelineCanvasNode => node !== null)
           const loadedEdges = pipeline.definition.links.map((link) => linkToEdge(link))
           setNodes(loadedNodes)
           setEdges(loadedEdges)
-          setSavedSnapshot(serializeDraft(makeDraft(pipeline.name, loadedNodes, loadedEdges)))
+          const loadedViewport = pipeline.definition.viewport ?? null
+          setCanvasViewport(loadedViewport)
+          setSavedSnapshot(serializeDraft(makeDraft(pipeline.name, loadedNodes, loadedEdges, loadedViewport)))
         } else {
           setName('New pipeline')
           setRunDetail(null)
           setNodes([])
           setEdges([])
-          setSavedSnapshot(serializeDraft(makeDraft('New pipeline', [], [])))
+          setCanvasViewport(null)
+          setSavedSnapshot(serializeDraft(makeDraft('New pipeline', [], [], null)))
         }
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load the pipeline editor')
@@ -237,12 +244,21 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   }, [activeRun])
 
   useEffect(() => {
-    if (!flowInstance || nodes.length === 0) return
+    const routeKey = `${projectId}:${pipelineId}`
+    if (!flowInstance || loading || nodes.length === 0 || restoredViewportFor.current === routeKey) return
     const timer = window.setTimeout(() => {
-      void flowInstance.fitView({ duration: 180, padding: '8%' })
-    }, 180)
+      restoredViewportFor.current = routeKey
+      suppressViewportSave.current = true
+      const restore = canvasViewport
+        ? flowInstance.setViewport(canvasViewport, { duration: 0 })
+        : flowInstance.fitView({ duration: 180, padding: '8%' })
+      void restore.then(
+        () => { suppressViewportSave.current = false },
+        () => { suppressViewportSave.current = false },
+      )
+    }, 0)
     return () => window.clearTimeout(timer)
-  }, [flowInstance, nodes.length, panel, panelWidth])
+  }, [canvasViewport, flowInstance, loading, nodes.length, pipelineId, projectId])
 
   useEffect(() => {
     if (loading || definitions.length === 0) return
@@ -545,12 +561,14 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
             onEdgesChange={onEdgesChange}
             onConnect={handleConnect}
             onInit={setFlowInstance}
+            onMoveEnd={(_event, viewport) => {
+              if (!suppressViewportSave.current) setCanvasViewport(viewport)
+            }}
             onDrop={handleDrop}
             onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move' }}
             onNodeClick={(_event, node) => { setSelectedNodeId(node.id); setPanel('inspector') }}
             onPaneClick={() => { setSelectedNodeId(null); setPanel(null) }}
             isValidConnection={(connection) => isConnectionCompatible(connection, nodes, definitionById, edges)}
-            fitView
             minZoom={0.2}
             connectionLineType={ConnectionLineType.SmoothStep}
             aria-label="Pipeline canvas"
@@ -802,7 +820,7 @@ function createNode(
   definition: BlockDefinition,
   index: number,
   onRemove: (id: string) => void,
-  position?: { x: number; y: number },
+  position?: { x: number; y: number } | null,
 ): PipelineCanvasNode {
   return {
     id: instance.id,
@@ -827,7 +845,12 @@ function linkToEdge(link: Link): Edge {
   }
 }
 
-function makeDraft(name: string, nodes: PipelineCanvasNode[], edges: Edge[]): PipelineDefinition {
+function makeDraft(
+  name: string,
+  nodes: PipelineCanvasNode[],
+  edges: Edge[],
+  viewport: CanvasViewport | null,
+): PipelineDefinition {
   const links: Link[] = edges.flatMap((edge) => {
     const sourcePort = edge.sourceHandle?.replace(/^out:/, '')
     const targetPort = edge.targetHandle?.replace(/^in:/, '')
@@ -839,8 +862,14 @@ function makeDraft(name: string, nodes: PipelineCanvasNode[], edges: Edge[]): Pi
   })
   return {
     name: name.trim(),
-    blocks: nodes.map((node) => ({ id: node.id, block: node.data.definition.id, config: node.data.config })),
+    blocks: nodes.map((node) => ({
+      id: node.id,
+      block: node.data.definition.id,
+      config: node.data.config,
+      position: node.position,
+    })),
     links,
+    ...(viewport ? { viewport } : {}),
   }
 }
 
