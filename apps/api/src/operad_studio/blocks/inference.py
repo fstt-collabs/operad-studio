@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+from contextlib import suppress
 from typing import Any
 
 import numpy as np
@@ -159,9 +160,13 @@ def run_transform(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Ma
         get_names: Callable[[], Iterable[str]] | None = getattr(
             estimator, "get_feature_names_out", None
         )
+        columns: list[str] = []
         if callable(get_names):
-            columns = list(get_names())
-        else:
+            with suppress(AttributeError, TypeError, ValueError):
+                # Some estimators expose the method but cannot name outputs, e.g. a
+                # pipeline whose first step has no get_feature_names_out.
+                columns = [str(name) for name in get_names()]
+        if len(columns) != values.shape[1]:
             columns = [f"feature_{number}" for number in range(1, values.shape[1] + 1)]
         if sparse:
             transformed = pd.DataFrame.sparse.from_spmatrix(
