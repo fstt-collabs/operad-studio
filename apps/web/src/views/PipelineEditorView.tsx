@@ -78,6 +78,8 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   const [panel, setPanel] = useState<'palette' | 'inspector' | null>(null)
   const [panelWidth, setPanelWidth] = useState(320)
   const panelResize = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
+  const [logHeight, setLogHeight] = useState(180)
+  const logResize = useRef<{ pointerId: number; startY: number; startHeight: number } | null>(null)
   const [search, setSearch] = useState('')
   const paletteTrigger = useRef<HTMLButtonElement>(null)
   const [projectName, setProjectName] = useState('')
@@ -343,6 +345,25 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
     const delta = event.key === 'ArrowLeft' ? 16 : -16
     const maxWidth = Math.min(480, Math.max(240, window.innerWidth * 0.42))
     setPanelWidth((current) => Math.max(240, Math.min(maxWidth, current + delta)))
+  }
+
+  function beginLogResize(event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    logResize.current = { pointerId: event.pointerId, startY: event.clientY, startHeight: logHeight }
+  }
+
+  function updateLogResize(event: ReactPointerEvent<HTMLDivElement>) {
+    const start = logResize.current
+    if (!start || start.pointerId !== event.pointerId) return
+    const maxHeight = Math.min(480, Math.max(120, window.innerHeight * 0.55))
+    setLogHeight(Math.max(96, Math.min(maxHeight, start.startHeight + start.startY - event.clientY)))
+  }
+
+  function finishLogResize(event: ReactPointerEvent<HTMLDivElement>) {
+    if (logResize.current?.pointerId !== event.pointerId) return
+    logResize.current = null
+    event.currentTarget.releasePointerCapture(event.pointerId)
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
@@ -647,7 +668,20 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
           </CardContent>
         </Card>}
       </div>
-      <details className="editor-logs" open={logOpen} onToggle={(event) => setLogOpen(event.currentTarget.open)}>
+      {logOpen && <div
+        role="separator"
+        aria-label="Resize run log"
+        aria-orientation="horizontal"
+        aria-valuemin={96}
+        aria-valuemax={Math.round(Math.min(480, Math.max(120, window.innerHeight * 0.55)))}
+        aria-valuenow={Math.round(logHeight)}
+        className="editor-log-resizer"
+        onPointerDown={beginLogResize}
+        onPointerMove={updateLogResize}
+        onPointerUp={finishLogResize}
+        onPointerCancel={finishLogResize}
+      />}
+      <details className="editor-logs" style={logOpen ? { '--editor-log-height': `${logHeight}px` } as CSSProperties : undefined} open={logOpen} onToggle={(event) => setLogOpen(event.currentTarget.open)}>
         <summary>Run log <span aria-live="polite">{logStatus && <Badge variant={runStatusVariant(logStatus)} className="capitalize">{logStatus}</Badge>}</span></summary>
         {logError && <p role="status">{logError}</p>}
         {runDetail?.blocks.filter((block) => block.error).map((block) => <p key={block.block} className="text-destructive"><strong>{block.block}</strong> {block.error}</p>)}
