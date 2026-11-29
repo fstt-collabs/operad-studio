@@ -27,16 +27,29 @@ export type Link = {
   target: PortRef
 }
 
+export type CanvasPosition = {
+  x: number
+  y: number
+}
+
+export type CanvasViewport = {
+  x: number
+  y: number
+  zoom: number
+}
+
 export type BlockInstance = {
   id: string
   block: string
   config: Record<string, unknown>
+  position?: CanvasPosition | null
 }
 
 export type PipelineDefinition = {
   name: string
   blocks: BlockInstance[]
   links: Link[]
+  viewport?: CanvasViewport | null
 }
 
 export type PipelineInfo = {
