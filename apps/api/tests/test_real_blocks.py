@@ -418,12 +418,13 @@ def test_executor_passes_the_live_dataset_and_records_a_summary() -> None:
 
 
 def _run_stored_pipeline(
-    client: TestClient, pipeline_id: str, *, timeout: float = 10.0
+    client: TestClient, pipeline_id: str, *, timeout: float = 30.0
 ) -> dict[str, Any]:
     started = client.post("/api/runs", json={"pipeline_id": pipeline_id})
     assert started.status_code == 202
     run_id = started.json()["run_id"]
 
+    # A spawned worker imports the full block registry before reporting status.
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         response = client.get(f"/api/runs/{run_id}")
