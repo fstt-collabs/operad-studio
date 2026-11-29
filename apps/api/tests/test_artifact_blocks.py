@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import pickle
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.decomposition import PCA
 from sklearn.linear_model import LinearRegression
 from sklearn.preprocessing import StandardScaler
 
@@ -16,9 +19,10 @@ from operad_studio.artifacts.models import ArtifactRef
 from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.blocks.artifacts import run_artifact_load, run_model_load
 from operad_studio.blocks.context import BlockContext
+from operad_studio.blocks.contracts import BlockDefinition, Port
 from operad_studio.blocks.registry import builtin_registry, builtin_runner_registry
-from operad_studio.blocks.types import ARTIFACT, MODEL
-from operad_studio.blocks.values import Model
+from operad_studio.blocks.types import ARTIFACT, DATASET, MODEL
+from operad_studio.blocks.values import Dataset, Model, as_dataset
 from operad_studio.pipelines.executor import PipelineExecutor
 from operad_studio.pipelines.manager import PipelineManager
 from operad_studio.pipelines.models import BlockInstance, Link, PipelineDefinition, PortRef
@@ -181,13 +185,37 @@ def test_model_load_rejects_wrong_kind_and_non_artifact(
         )
 
 
+@pytest.mark.parametrize("block_id", ["model.predict", "model.transform"])
 def test_pipeline_reuses_persisted_artifact_across_runs(
-    store: ArtifactStore,
+    store: ArtifactStore, block_id: str
 ) -> None:
-    estimator = LinearRegression().fit(np.array([[1.0], [2.0], [3.0]]), np.array([3.0, 5.0, 7.0]))
+    training = pd.DataFrame({"x": [1.0, 2.0, 3.0]})
+    data = pd.DataFrame({"x": [4.0], "label": ["keep"]})
+    if block_id == "model.predict":
+        estimator = LinearRegression().fit(training, [3.0, 5.0, 7.0])
+        expected = data.assign(prediction=[9.0])
+    else:
+        estimator = PCA(n_components=1).fit(training)
+        expected = data.drop(columns="x").assign(pca0=[2.0])
     saved_ref: ArtifactRef = store.write(
         pickle.dumps(estimator), kind="sklearn.model", block="model.train", run="earlier-run"
     )
+
+    definitions = builtin_registry()
+    runners = builtin_runner_registry()
+    definitions.register(
+        BlockDefinition(
+            id="test.data",
+            name="Data",
+            version="0.1.0",
+            outputs=(Port(name="data", data_type=DATASET),),
+        )
+    )
+
+    def provide_data(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        return {"data": Dataset(data)}
+
+    runners.register("test.data", provide_data)
 
     pipeline_def = PipelineDefinition(
         name="reuse-model",
@@ -202,22 +230,32 @@ def test_pipeline_reuses_persisted_artifact_across_runs(
                 block="model.load",
                 config={"expected_kind": "sklearn.model"},
             ),
+            BlockInstance(id="data", block="test.data"),
+            BlockInstance(id="apply", block=block_id),
         ),
         links=(
             Link(
                 source=PortRef(block="load_art", port="artifact"),
                 target=PortRef(block="load_mod", port="artifact"),
             ),
+            Link(
+                source=PortRef(block="load_mod", port="model"),
+                target=PortRef(block="apply", port="model"),
+            ),
+            Link(
+                source=PortRef(block="data", port="data"),
+                target=PortRef(block="apply", port="data"),
+            ),
         ),
     )
 
-    wired = PipelineManager(builtin_registry()).parse(pipeline_def.model_dump())
-    executor = PipelineExecutor(builtin_runner_registry())
+    wired = PipelineManager(definitions).parse(pipeline_def.model_dump())
+    executor = PipelineExecutor(runners)
     result = executor.run(wired, context=BlockContext(run_id="run-reuse", artifacts=store))
 
     assert result.status.value == "succeeded"
-    assert [step.block for step in result.results] == ["load_art", "load_mod"]
-    loaded = result.results[1].outputs["model"]
+    outputs = {step.block: step.outputs for step in result.results}
+    loaded = outputs["load_mod"]["model"]
     assert isinstance(loaded, Model)
     assert loaded.artifact == saved_ref
-    assert loaded.estimator.predict(np.array([[4.0]]))[0] == pytest.approx(9.0)
+    pd.testing.assert_frame_equal(as_dataset(outputs["apply"]["data"]).frame, expected)
