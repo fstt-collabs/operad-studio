@@ -369,8 +369,16 @@ def test_cancel_discards_artifacts_from_the_killed_run(tmp_path: Path) -> None:
         assert supervisor.cancel(run_id) is True
         assert _wait_for(supervisor, run_id, _finished).status is RunStatus.CANCELLED
 
-        with pytest.raises(ArtifactNotFoundError):
-            artifacts.get_metadata(artifact_id)
+        # The watcher can finalize the run before its artifact cleanup finishes.
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                artifacts.get_metadata(artifact_id)
+            except ArtifactNotFoundError:
+                break
+            time.sleep(0.01)
+        else:
+            pytest.fail(f"artifact {artifact_id} was not discarded")
     finally:
         supervisor.shutdown(wait=True)
 
