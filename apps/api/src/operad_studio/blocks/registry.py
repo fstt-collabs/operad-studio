@@ -8,6 +8,7 @@ from inspect import Parameter
 from operad_studio.blocks.artifacts import ARTIFACT_BLOCKS, ARTIFACT_RUNNERS
 from operad_studio.blocks.builtins import BUILTIN_BLOCKS, BUILTIN_RUNNERS
 from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike
+from operad_studio.blocks.dataset import DATASET_BLOCKS, DATASET_RUNNERS
 from operad_studio.blocks.deep_learning import DEEP_LEARNING_BLOCKS, DEEP_LEARNING_RUNNERS
 from operad_studio.blocks.diagnostics import DIAGNOSTIC_BLOCKS, DIAGNOSTIC_RUNNERS
 from operad_studio.blocks.evaluation import EVAL_BLOCKS, EVAL_RUNNERS
@@ -67,6 +68,7 @@ def builtin_registry() -> BlockRegistry:
     for block in (
         *BUILTIN_BLOCKS,
         *REAL_BLOCKS,
+        *DATASET_BLOCKS,
         *DEEP_LEARNING_BLOCKS,
         *VIZ_BLOCKS,
         *DIAGNOSTIC_BLOCKS,
@@ -144,6 +146,7 @@ def builtin_runner_registry() -> BlockRunnerRegistry:
     for block_id, runner in {
         **BUILTIN_RUNNERS,
         **REAL_RUNNERS,
+        **DATASET_RUNNERS,
         **DEEP_LEARNING_RUNNERS,
         **VIZ_RUNNERS,
         **DIAGNOSTIC_RUNNERS,
