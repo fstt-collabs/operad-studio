@@ -14,8 +14,12 @@
 .board-panel-resizer:hover::after, .board-panel-resizer:focus-visible::after { background: var(--primary); opacity: .45; }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .board-start { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); }
-.editor-logs { background: var(--card); border-top: 1px solid var(--border); max-height: 24dvh; overflow: auto; font-size: .875rem; }
-.editor-logs summary { cursor: pointer; padding: .6rem 1rem; font-weight: 600; }
+.editor-log-resizer { flex: 0 0 8px; position: relative; z-index: 1; cursor: ns-resize; touch-action: none; outline: none; background: var(--card); }
+.editor-log-resizer::after { content: ""; position: absolute; top: 3px; left: 50%; width: 2.5rem; height: 2px; transform: translateX(-50%); border-radius: 999px; background: var(--muted-foreground); opacity: .55; }
+.editor-log-resizer:hover::after, .editor-log-resizer:focus-visible::after { top: 2px; height: 4px; background: var(--primary); opacity: .75; }
+.editor-logs { flex: 0 0 auto; height: var(--editor-log-height, auto); max-height: min(480px, 55dvh); overflow: auto; background: var(--card); border-top: 1px solid var(--border); font-size: .875rem; }
+.editor-logs:not([open]) { height: 38px; max-height: none; overflow: hidden; }
+.editor-logs summary { position: sticky; top: 0; z-index: 1; cursor: pointer; padding: .6rem 1rem; font-weight: 600; background: var(--card); }
 .editor-logs p, .editor-logs ol { padding: .5rem 1rem 1rem; overflow-wrap: anywhere; color: var(--muted-foreground); }
 .pipeline-canvas .react-flow { --xy-controls-button-background-color: var(--card); --xy-controls-button-color: var(--foreground); --xy-minimap-background-color: var(--card); --xy-minimap-node-background-color: var(--muted-foreground); }
 
