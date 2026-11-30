@@ -21,7 +21,7 @@ export default function App() {
       content = <PipelineEditorView projectId={route.projectId} pipelineId={route.pipelineId} runId={route.runId} />
       break
     case 'runs':
-      content = <RunHistoryView projectId={route.projectId} />
+      content = <RunHistoryView key={route.projectId} projectId={route.projectId} />
       break
     case 'run-detail':
       content = <RunDetailView projectId={route.projectId} runId={route.runId} />
