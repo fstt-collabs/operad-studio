@@ -1,0 +1,40 @@
+import type { ReactNode } from 'react'
+import { ArrowDown, ArrowUp } from 'lucide-react'
+import { Kbd } from '@/components/common/Kbd'
+import { Button } from '@/components/ui/button'
+import { DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+
+export function ShortcutsDialog() {
+  const shortcuts: Array<{ keys: ReactNode; label: string }> = [
+    { keys: 'Ctrl/Cmd + K', label: 'Command palette' },
+    { keys: 'Ctrl/Cmd + S', label: 'Save pipeline' },
+    { keys: 'Ctrl/Cmd + Enter', label: 'Save and run' },
+    { keys: 'Ctrl/Cmd + B', label: 'Toggle resources' },
+    { keys: 'Ctrl/Cmd + I', label: 'Toggle pipeline builder' },
+    { keys: 'Ctrl/Cmd + J', label: 'Toggle output' },
+    { keys: 'Ctrl/Cmd + Shift + M', label: 'Show issues' },
+    { keys: <><ArrowUp aria-hidden size={11} className="icon-align" /><ArrowDown aria-hidden size={11} className="icon-align" /> / Enter</>, label: 'Navigate the command palette' },
+    { keys: 'Delete', label: 'Remove selection' },
+    { keys: 'Escape', label: 'Clear selection or close dialog' },
+    { keys: '?', label: 'This reference' },
+  ]
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Keyboard shortcuts</DialogTitle>
+        <DialogDescription>Shortcuts are ignored while typing in a field.</DialogDescription>
+      </DialogHeader>
+      <ul className="flex list-none flex-col gap-1.5 text-sm">
+        {shortcuts.map(({ keys, label }) => (
+          <li key={label} className="flex items-center justify-between gap-4">
+            <Kbd>{keys}</Kbd>
+            <span>{label}</span>
+          </li>
+        ))}
+      </ul>
+      <DialogFooter>
+        <DialogClose render={<Button variant="outline" />}>Close</DialogClose>
+      </DialogFooter>
+    </>
+  )
+}

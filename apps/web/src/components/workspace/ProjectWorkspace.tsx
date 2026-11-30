@@ -1,0 +1,228 @@
+import type { CSSProperties } from 'react'
+import { ChevronUp, PanelRight } from 'lucide-react'
+import { PanelReveal } from '@/components/common/PanelReveal'
+import { ResizeHandle } from '@/components/common/ResizeHandle'
+import { BottomPanel } from './panels/BottomPanel'
+import { BuildSidebar } from './panels/BuildSidebar'
+import { ResourceSidebar } from './panels/ResourceSidebar'
+import { PipelineCanvas } from './canvas/PipelineCanvas'
+import { WorkspaceRail } from './chrome/WorkspaceRail'
+import { WorkspaceStatusBar } from './chrome/WorkspaceStatusBar'
+import { WorkspaceTopBar } from './chrome/WorkspaceTopBar'
+import { DialogHost } from './dialogs/DialogHost'
+import { WorkspaceProvider } from './state/WorkspaceProvider'
+import { useWorkspace } from './state/workspace-context'
+import { useWorkspaceController, type WorkspaceProps } from './state/useWorkspaceController'
+
+export function ProjectWorkspace(props: WorkspaceProps) {
+  const controller = useWorkspaceController(props)
+  return (
+    <WorkspaceProvider value={controller}>
+      <WorkspaceLayout />
+    </WorkspaceProvider>
+  )
+}
+
+function WorkspaceLayout() {
+  const ws = useWorkspace()
+
+  if (ws.contextQuery.isLoading) {
+    return <div className="grid h-dvh place-items-center text-sm text-muted-foreground" role="status">Loading project…</div>
+  }
+  if (!ws.context || ws.contextQuery.isError) {
+    return (
+      <div className="mx-auto mt-12 flex flex-col items-center gap-3 text-sm text-muted-foreground" role="status">
+        <p>Project unavailable.</p>
+        <a href="#/projects" className="text-primary underline underline-offset-4">Back to projects</a>
+      </div>
+    )
+  }
+
+  const style = {
+    '--ws-left': `${ws.leftPanel.size}px`,
+    '--ws-right': `${ws.rightPanel.size}px`,
+    '--ws-bottom': `${ws.bottomPanel.size}px`,
+  } as CSSProperties
+
+  const runInfo = ws.run ? {
+    status: ws.run.status,
+    done: ws.run.blocks.filter((block) => ['succeeded', 'failed', 'skipped', 'cancelled'].includes(block.status)).length,
+    total: ws.run.blocks.length,
+    startedAt: ws.run.started_at,
+    finishedAt: ws.run.finished_at,
+  } : null
+
+  return (
+    <div
+      className="grid h-dvh min-h-0 grid-cols-[3.5rem_minmax(0,1fr)] bg-background max-[599px]:grid-cols-1 max-[599px]:grid-rows-[auto_minmax(0,1fr)]"
+      style={style}
+    >
+      <WorkspaceRail
+        leftOpen={ws.leftOpen}
+        onToggleResources={() => ws.setLeftOpen((open) => !open)}
+        onProjects={() => { window.location.hash = '#/projects' }}
+        onCommand={ws.openCommandDialog}
+        onShortcuts={ws.openShortcutsDialog}
+        health={ws.health}
+        offline={ws.offline}
+      />
+      <div className="flex min-h-0 min-w-0 flex-col">
+        <WorkspaceTopBar
+          key={ws.pipelineId ?? 'new'}
+          projectName={ws.context.project.name}
+          pipelineName={ws.name}
+          hasPipeline={ws.pipelineId !== null && ws.pipelineId !== 'new'}
+          saving={ws.saving}
+          starting={ws.starting}
+          dirty={ws.dirty}
+          running={ws.running}
+          onNameChange={ws.setName}
+          onSave={ws.saveDraft}
+          onRun={ws.startRunFlow}
+          onRunDraft={ws.startDraftRunFlow}
+          onCancel={() => void ws.cancelActive()}
+          onOverflow={ws.handleOverflow}
+        />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="relative flex min-h-0 min-w-0 flex-1">
+            {ws.leftOpen && (
+              <>
+                <ResourceSidebar
+                  context={ws.context}
+                  section={ws.section}
+                  activePipelineId={ws.pipelineId ?? ''}
+                  onSection={ws.setSection}
+                  onOpenPipeline={ws.openPipeline}
+                  onCreatePipeline={ws.openNewPipelineDialog}
+                  onRenamePipeline={ws.openRenamePipelineDialog}
+                  onDeletePipeline={ws.requestDeletePipeline}
+                  onUpload={ws.openUploadDialog}
+                  canUseArtifact={ws.canUseArtifact}
+                  onOpenFile={ws.openFile}
+                  onUseArtifactId={ws.useArtifactId}
+                  onDeleteFile={ws.requestDeleteFile}
+                  onOpenRun={ws.openRun}
+                  onOpenArtifact={ws.previewArtifact}
+                />
+                <ResizeHandle panel={ws.leftPanel} orientation="vertical" label="Resize resources" expandKey="ArrowRight" />
+              </>
+            )}
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <PipelineCanvas
+                  nodes={ws.displayNodes}
+                  edges={ws.edges}
+                  validation={ws.validation}
+                  running={ws.running}
+                  progress={runInfo ? { done: runInfo.done, total: runInfo.total } : null}
+                  resetKey={ws.pipelineId ?? 'new'}
+                  portFocus={ws.portFocus}
+                  onNodesChange={ws.onNodesChange}
+                  onEdgesChange={ws.onEdgesChange}
+                  onConnect={ws.connect}
+                  onSelect={ws.select}
+                  onAddBlockAt={ws.addBlock}
+                  onBrowse={ws.browseBlocks}
+                  onImport={ws.openImportDialog}
+                  onLayout={ws.applyLayout}
+                  onUndoLayout={ws.undoLayout}
+                  canUndoLayout={ws.canUndoLayout}
+                  edgeStyle={ws.edgeStyle}
+                  onToggleEdgeStyle={ws.toggleEdgeStyle}
+                  definitions={ws.definitions}
+                />
+              </div>
+              {ws.bottomOpen && !ws.bottomCollapsed && (
+                <ResizeHandle panel={ws.bottomPanel} orientation="horizontal" label="Resize output" expandKey="ArrowUp" />
+              )}
+              {ws.bottomOpen && (
+                <BottomPanel
+                  tab={ws.activeBottomTab}
+                  onTabChange={(tab) => ws.updateRoute({ bottom: tab })}
+                  run={ws.run}
+                  running={ws.running}
+                  live={ws.live}
+                  preview={ws.preview}
+                  issues={ws.visibleIssues}
+                  validating={ws.validating}
+                  collapsed={ws.bottomCollapsed}
+                  onToggle={ws.toggleBottomCollapsed}
+                  onClose={ws.hideBottom}
+                  onFocusIssue={ws.focusIssue}
+                />
+              )}
+              {!ws.bottomOpen && (
+                <PanelReveal side="bottom" onClick={ws.showBottom} label="Show output">
+                  <ChevronUp />
+                </PanelReveal>
+              )}
+            </div>
+            {!ws.rightOpen && (
+              <PanelReveal side="right" onClick={() => ws.setRightOpen(true)} label="Show pipeline builder">
+                <PanelRight />
+              </PanelReveal>
+            )}
+            {ws.rightOpen && (
+              <>
+                <ResizeHandle panel={ws.rightPanel} orientation="vertical" label="Resize builder" expandKey="ArrowLeft" />
+                <BuildSidebar
+                  blocks={ws.blocks}
+                  dataFiles={ws.context.data_files}
+                  artifacts={ws.context.artifacts}
+                  selection={ws.selection}
+                  selectedNode={ws.selectedNode}
+                  selectedEdge={ws.selectedEdge}
+                  onAddBlock={ws.addBlock}
+                  onUpdateConfig={ws.updateConfig}
+                  onRemove={ws.removeSelection}
+                  onDuplicate={ws.duplicateSelection}
+                  onBack={ws.clearSelection}
+                  onClose={() => ws.setRightOpen(false)}
+                />
+              </>
+            )}
+          </div>
+        </div>
+        <WorkspaceStatusBar
+          dirty={ws.dirty}
+          issues={ws.visibleIssues}
+          run={runInfo}
+          nodeCount={ws.nodeCount}
+          edgeCount={ws.edgeCount}
+          version={ws.health?.version ?? '—'}
+          live={ws.live}
+          onCancel={() => void ws.cancelActive()}
+          onIssues={() => { ws.showBottom(); ws.updateRoute({ bottom: 'issues' }) }}
+          onOutput={ws.showBottom}
+          onRun={() => { ws.showBottom(); if (ws.run) ws.updateRoute({ run: ws.run.id, bottom: 'logs' }) }}
+        />
+      </div>
+      <DialogHost
+        dialog={ws.dialog}
+        onClose={ws.closeDialog}
+        projectId={ws.projectId}
+        projectName={ws.context.project.name}
+        context={ws.context}
+        blocks={ws.blocks}
+        validation={ws.validation}
+        selectedNode={ws.selectedNode}
+        onNewPipeline={ws.newPipeline}
+        onRenamePipeline={ws.renamePipeline}
+        onStartRun={(draft) => void (draft ? ws.runDraft() : ws.proceedWithRun())}
+        onRenameProject={ws.renameProjectByName}
+        onRequestDeleteProject={ws.requestDeleteProject}
+        onCancelRuns={ws.cancelRuns}
+        onOpenPipeline={ws.openPipeline}
+        onOpenFile={ws.openFile}
+        onOpenArtifact={ws.previewArtifact}
+        onOpenRun={ws.openRun}
+        onAddBlock={ws.addBlock}
+        onSave={ws.saveDraft}
+        onUpload={ws.openUploadDialog}
+        onNewPipelineDialog={ws.openNewPipelineDialog}
+        onFocusIssue={ws.focusIssue}
+        onImport={ws.importDefinition}
+      />
+    </div>
+  )
+}

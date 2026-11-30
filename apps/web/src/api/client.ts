@@ -9,8 +9,8 @@ import type {
   PipelineInfo,
   ProjectContext,
   ProjectInfo,
+  ProjectSummary,
   RunDetail,
-  RunEvent,
   RunSummary,
   StartedRun,
   StartRunRequest,
@@ -66,10 +66,15 @@ export const api = {
   health: () => request<Health>('/health'),
 
   projects: {
-    list: () => request<ProjectInfo[]>('/projects'),
+    list: () => request<ProjectSummary[]>('/projects'),
     create: (data: CreateProjectRequest) =>
       request<ProjectInfo>('/projects', {
         method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    rename: (projectId: string, data: CreateProjectRequest) =>
+      request<ProjectInfo>(`/projects/${encodeURIComponent(projectId)}`, {
+        method: 'PATCH',
         body: JSON.stringify(data),
       }),
     delete: (projectId: string) =>
@@ -139,13 +144,12 @@ export const api = {
       return request<RunSummary[]>(`/runs${query}`)
     },
     get: (runId: string) => request<RunDetail>(`/runs/${encodeURIComponent(runId)}`),
+    /** Live event stream for one run; resumes from `after` (an event id). */
+    streamUrl: (runId: string, after = 0) =>
+      `/api/runs/${encodeURIComponent(runId)}/stream${after > 0 ? `?after=${after}` : ''}`,
     cancel: (runId: string) =>
       request<RunSummary>(`/runs/${encodeURIComponent(runId)}/cancel`, {
         method: 'POST',
       }),
-    getEvents: async (runId: string): Promise<RunEvent[]> => {
-      const detail = await request<RunDetail>(`/runs/${encodeURIComponent(runId)}`)
-      return detail.events
-    },
   },
 }

@@ -6,6 +6,8 @@ This guide is not exhaustive and can go out of date. Investigate the code and as
 
 Operad Studio is a local, single-user web app: installed on the user's machine, run there, opened in a browser, with all data kept on that machine. It is a sort of visual wrapper around scikit-learn. A project holds data files and DAG pipelines built from blocks that load and transform data, fit models, make predictions, and produce charts, etc. Fitted models and other outputs become artifacts that later blocks can use. The backend is FastAPI, the frontend Vite/React, SQLite stores metadata, and files live on disk.
 
+It can be considered like an Electron app: a local, single-user desktop tool that happens to run in a browser. The UI should feel like a native utility, not a website — no marketing-style top bars or footers, and as little text as the task needs.
+
 This is context, not a spec, and may be out of date.
 
 ## Scope
@@ -31,7 +33,7 @@ Details that are easy to miss:
 - `POST /api/runs` takes a stored pipeline id, not an inline definition. Routes live under `/api`, and `/api` never falls through to the SPA.
 - Tests use the temporary `OPERAD_STUDIO_HOME` and database from `tests/conftest.py`, never the developer's real data.
 
-Frontend: strict TypeScript, no `any`, explicit prop types. The shell stays responsive and supports light/dark color schemes.
+Frontend: strict TypeScript, no `any`, explicit prop types. The shell stays responsive and supports light/dark color schemes. Before building any UI, check what shadcn already provides instead of hand-rolling it: `npx shadcn@latest search @shadcn -q <query> -t ui -c apps/web` searches the registry for components, `npx shadcn@latest info -c apps/web` shows the config and installed components, and `npx shadcn@latest add <component> -c apps/web` adds another. Use shadcn components whenever possible.
 
 The installers are dual-mode: a checkout installs from source, a standalone copy installs a release wheel. `install.sh` and `install.ps1` stay behaviorally aligned — same flags, app-home layout, launcher names, and migration step.
 

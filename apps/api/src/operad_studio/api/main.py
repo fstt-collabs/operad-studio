@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -31,6 +32,7 @@ from operad_studio.blocks.context import BlockContext
 from operad_studio.paths import get_paths
 from operad_studio.pipelines import PipelineExecutor
 from operad_studio.runs.pids import reap_orphans
+from operad_studio.runs.pipeline_process import prime_worker_process
 from operad_studio.runs.supervisor import RunSupervisor
 
 
@@ -65,6 +67,9 @@ def create_app() -> FastAPI:
         app.state.pipeline_store = PipelineStore()
         app.state.data_file_store = data_files
         app.state.artifact_store = artifacts
+        # Warm the worker machinery off the request path: the first run should
+        # not wait for the block libraries to import inside a fresh process.
+        threading.Thread(target=prime_worker_process, name="pipeline-prime", daemon=True).start()
         try:
             yield
         finally:

@@ -1,8 +1,13 @@
 """HTTP routes for starting and inspecting background pipeline runs."""
 
-from typing import Annotated
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from typing import Annotated, Any
 
+import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
 
 from operad_studio.api.pipeline_store import PipelineStore
 from operad_studio.api.schemas import RunDetail, RunSummary, StartedRun, StartRunRequest
@@ -12,6 +17,10 @@ from operad_studio.runs.models import RunRecord
 from operad_studio.runs.supervisor import RunSupervisor
 
 router = APIRouter(tags=["runs"])
+
+_TERMINAL = frozenset({RunStatus.SUCCEEDED, RunStatus.FAILED, RunStatus.CANCELLED, RunStatus.SKIPPED})
+_POLL_SECONDS = 0.1
+"""How often a stream checks the event log while a run is in flight."""
 
 
 def _get_supervisor(request: Request) -> RunSupervisor:
@@ -51,16 +60,30 @@ def start_run(
     store: PipelineStoreDep,
     registry: BlockRegistryDep,
 ) -> StartedRun:
-    """Validate a stored pipeline and start it in the background."""
-    stored = store.get(body.pipeline_id)
-    if stored is None:
-        raise HTTPException(status_code=404, detail=f"unknown pipeline {body.pipeline_id!r}")
+    """Validate a pipeline and start it in the background.
+
+    A stored ``pipeline_id`` runs that definition and is linked to its project.
+    An inline ``definition`` runs an unsaved draft without storing it; the
+    optional ``project_id`` gives it access to that project's files and
+    artifacts, matching what the same pipeline would see once saved.
+    """
+    project_id: str | None = None
+    if body.pipeline_id is not None:
+        stored = store.get(body.pipeline_id)
+        if stored is None:
+            raise HTTPException(status_code=404, detail=f"unknown pipeline {body.pipeline_id!r}")
+        source = stored.definition.model_dump(mode="json")
+        project_id = stored.project_id
+    else:
+        assert body.definition is not None
+        source = body.definition.model_dump(mode="json")
+        project_id = body.project_id
     try:
-        pipeline = PipelineManager(registry).parse(stored.definition.model_dump(mode="json"))
+        pipeline = PipelineManager(registry).parse(source)
     except PipelineDefinitionError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     return StartedRun(
-        run_id=supervisor.start(pipeline, project_id=stored.project_id),
+        run_id=supervisor.start(pipeline, project_id=project_id),
         status=RunStatus.PENDING,
     )
 
@@ -90,6 +113,113 @@ def get_run(run_id: str, supervisor: SupervisorDep) -> RunDetail:
         logs=record.logs,
         events=tuple(supervisor.store.events(run_id)),
     )
+
+
+@router.get("/runs/{run_id}/stream")
+async def stream_run(
+    run_id: str,
+    request: Request,
+    supervisor: SupervisorDep,
+    after: Annotated[int, Query(ge=0)] = 0,
+) -> StreamingResponse:
+    """Stream a run's events as they are written, then close.
+
+    This is ``text/event-stream``. Each message is one stored event, sent with
+    its database row id both as the SSE ``id`` and as a ``seq`` field. A client
+    that reconnects resumes from the ``Last-Event-ID`` header that
+    ``EventSource`` sends, or from ``?after=<id>``; either way it receives only
+    what it has not seen. A ``snapshot`` message carries the latest run record
+    (status, blocks, timings) so a client can paint state without re-fetching.
+    The stream ends once the run reaches a terminal status. The worker writes
+    events to SQLite from another process, so tailing the table is the only way
+    to see them; the polls here are short and indexed.
+    """
+    store = supervisor.store
+    if supervisor.get(run_id) is None:
+        raise HTTPException(status_code=404, detail=f"unknown run {run_id!r}")
+    resume = after
+    header = request.headers.get("last-event-id")
+    if header is not None and header.isdigit():
+        resume = max(resume, int(header))
+
+    async def event_source() -> AsyncIterator[bytes]:
+        cursor = resume
+        last_snapshot: str | None = None
+        yield _sse_message("run", {"run_id": run_id, "resumed_after": cursor})
+        while True:
+            record = supervisor.get(run_id)
+            if record is None:
+                return
+            batch = await anyio.to_thread.run_sync(store.events_after, run_id, cursor)
+            for event_id, event in batch:
+                cursor = event_id
+                payload = {**event.model_dump(mode="json"), "seq": event_id}
+                yield _sse_message("event", payload, event_id=event_id)
+            snapshot = _detail_payload(record)
+            encoded = json.dumps(snapshot, sort_keys=True)
+            if encoded != last_snapshot:
+                last_snapshot = encoded
+                yield _sse_message("snapshot", snapshot)
+            if record.status in _TERMINAL:
+                return
+            if await request.is_disconnected():
+                return
+            await asyncio.sleep(_POLL_SECONDS)
+
+    return StreamingResponse(
+        event_source(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+def _sse_message(event: str, data: dict[str, Any], *, event_id: int | None = None) -> bytes:
+    """Encode one server-sent event."""
+    lines = []
+    if event_id is not None:
+        lines.append(f"id: {event_id}")
+    lines.append(f"event: {event}")
+    lines.append(f"data: {json.dumps(data, separators=(',', ':'))}")
+    return ("\n".join(lines) + "\n\n").encode()
+
+
+def _detail_payload(record: RunRecord) -> dict[str, Any]:
+    """Serialize the live snapshot, matching :class:`RunDetail`.
+
+    Events are omitted: a streaming client receives them separately, and
+    resending the history on every tick would defeat the stream.
+    """
+    return {
+        "id": record.id,
+        "pipeline": record.pipeline,
+        "status": record.status.value,
+        "started_at": record.started_at.isoformat() if record.started_at else None,
+        "finished_at": record.finished_at.isoformat() if record.finished_at else None,
+        "blocks": [
+            {
+                "block": block.block,
+                "status": block.status.value,
+                "started_at": block.started_at.isoformat() if block.started_at else None,
+                "finished_at": block.finished_at.isoformat() if block.finished_at else None,
+                "outputs": block.outputs,
+                "error": block.error,
+                "logs": [
+                    {
+                        "at": entry.at.isoformat(),
+                        "message": entry.message,
+                        "block": entry.block,
+                    }
+                    for entry in block.logs
+                ],
+            }
+            for block in record.blocks
+        ],
+        "logs": [
+            {"at": entry.at.isoformat(), "message": entry.message, "block": entry.block}
+            for entry in record.logs
+        ],
+        "events": [],
+    }
 
 
 @router.post("/runs/{run_id}/cancel", status_code=status.HTTP_202_ACCEPTED)

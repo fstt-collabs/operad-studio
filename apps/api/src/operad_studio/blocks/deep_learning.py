@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import math
+import time
 from collections.abc import Callable, Mapping
 from typing import Annotated, Any, Literal
 
@@ -18,6 +19,42 @@ from operad_studio.blocks.types import ARTIFACT, DATASET, MODEL, TENSOR_DATASET
 from operad_studio.blocks.values import Dataset, Model, TensorDataset, as_artifact, as_dataset
 
 LogSink = Callable[[str], None]
+
+_LOG_INTERVAL_SECONDS = 2.0
+"""How often long training loops report progress.
+
+Logging every ``epochs // 5`` epochs is fine for a fast fit but leaves a slow
+one silent for minutes, and the run view has nothing to show. Reporting on a
+wall-clock cadence keeps a running fit visibly alive regardless of its speed.
+"""
+
+
+class _ProgressLog:
+    """Rate-limit progress lines so a slow training loop still reports.
+
+    Each call to :meth:`maybe` logs when the interval has elapsed since the
+    last line (or the last logged epoch), and :meth:`always` forces a line at a
+    milestone. This keeps a fit that takes minutes from looking hung.
+    """
+
+    def __init__(self, log: LogSink, *, total: int) -> None:
+        self._log = log
+        self._total = total
+        self._last = time.monotonic()
+        self._last_epoch = 0
+
+    def maybe(self, epoch: int, loss: float) -> None:
+        now = time.monotonic()
+        if now - self._last < _LOG_INTERVAL_SECONDS:
+            return
+        self._last = now
+        self._last_epoch = epoch
+        self._log(f"epoch {epoch}/{self._total} loss={loss:.4f}")
+
+    def always(self, epoch: int, loss: float) -> None:
+        self._last = time.monotonic()
+        self._last_epoch = epoch
+        self._log(f"epoch {epoch}/{self._total} loss={loss:.4f}")
 
 # ---------------------------------------------------------------------------
 # Config models
@@ -280,6 +317,7 @@ def _train_batches(
 ) -> None:
     optimiser = torch.optim.Adam(net.parameters(), lr=settings.learning_rate)
     n_samples = len(features)
+    progress = _ProgressLog(log, total=settings.epochs)
     net.train()
     for epoch in range(settings.epochs):
         perm = torch.randperm(n_samples)
@@ -297,8 +335,11 @@ def _train_batches(
             optimiser.step()
             epoch_loss += loss.item()
             n_batches += 1
-        if (epoch + 1) % max(1, settings.epochs // 5) == 0 or epoch == settings.epochs - 1:
-            log(f"epoch {epoch + 1}/{settings.epochs} loss={epoch_loss / n_batches:.4f}")
+        average = epoch_loss / n_batches if n_batches > 0 else math.nan
+        if epoch == settings.epochs - 1:
+            progress.always(epoch + 1, average)
+        else:
+            progress.maybe(epoch + 1, average)
 
 
 def _convolution_stack(
@@ -506,6 +547,7 @@ def run_mlp_train(
     optimiser = torch.optim.Adam(net.parameters(), lr=settings.learning_rate)
 
     net.train()
+    progress = _ProgressLog(log, total=settings.epochs)
     for epoch in range(settings.epochs):
         perm = torch.randperm(n_samples)
         epoch_loss = 0.0
@@ -521,9 +563,11 @@ def run_mlp_train(
             optimiser.step()
             epoch_loss += loss.item()
             n_batches += 1
-        if (epoch + 1) % max(1, settings.epochs // 5) == 0 or epoch == settings.epochs - 1:
-            avg = epoch_loss / n_batches if n_batches > 0 else math.nan
-            log(f"epoch {epoch + 1}/{settings.epochs} loss={avg:.4f}")
+        average = epoch_loss / n_batches if n_batches > 0 else math.nan
+        if epoch == settings.epochs - 1:
+            progress.always(epoch + 1, average)
+        else:
+            progress.maybe(epoch + 1, average)
 
     # Carry training metadata on the net object so inference can read it.
     _attach_inference_metadata(net, feature_cols=feature_cols, classes=classes, task=settings.task)
