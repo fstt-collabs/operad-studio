@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from pydantic import Base64Bytes, BaseModel, Field, field_validator
+from pydantic import Base64Bytes, BaseModel, Field, field_validator, model_validator
 
 from operad_studio.pipelines.models import BlockInstance, Link, PipelineDefinition, RunStatus
 from operad_studio.runs.events import RunEvent
@@ -22,6 +22,16 @@ class ProjectInfo(BaseModel):
     created_at: datetime
 
 
+class ProjectSummary(ProjectInfo):
+    """Project metadata for a list view, with counts and recent activity."""
+
+    pipeline_count: int = 0
+    data_file_count: int = 0
+    run_count: int = 0
+    modified_at: datetime
+    last_activity_at: datetime
+
+
 class CreateProjectRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 
@@ -32,6 +42,10 @@ class CreateProjectRequest(BaseModel):
         if not name:
             raise ValueError("name cannot be blank")
         return name
+
+
+class RenameProjectRequest(CreateProjectRequest):
+    """A new name for an existing project."""
 
 
 class PipelineInfo(BaseModel):
@@ -90,7 +104,23 @@ class CreateDataFileRequest(BaseModel):
 
 
 class StartRunRequest(BaseModel):
-    pipeline_id: str
+    """A stored pipeline to run, or an unsaved definition to run in place.
+
+    Exactly one of ``pipeline_id`` and ``definition`` is required. A stored id
+    inherits its project from the pipeline; an inline definition may name the
+    project whose files and artifacts it reads, so a draft run behaves like a
+    saved one without being stored.
+    """
+
+    pipeline_id: str | None = None
+    definition: PipelineDefinition | None = None
+    project_id: str | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one_source(self) -> StartRunRequest:
+        if (self.pipeline_id is None) == (self.definition is None):
+            raise ValueError("provide exactly one of pipeline_id or definition")
+        return self
 
 
 class StartedRun(BaseModel):

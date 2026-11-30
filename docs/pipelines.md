@@ -26,6 +26,7 @@ A definition is a JSON object with a `name`, a non-empty list of `blocks`, and a
 - `blocks[].id` is a per-pipeline identifier (lowercase identifier, e.g. `load`).
 - `blocks[].block` is a **block id** from the registry (e.g. `source`, or a dotted id such as `builtin.source`).
 - `blocks[].config` is a JSON object passed through to the block. It defaults to `{}`.
+- `blocks[].position` is an optional `{ "x": <number>, "y": <number> }` canvas coordinate used by the editor. It has no effect on execution; definitions without positions are laid out automatically.
 - A link names an output port on one instance (`source`) and an input port on another (`target`), each as `{ "block": <instance id>, "port": <name> }`.
 
 ## Validation

@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import TypeAdapter
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from operad_studio.api.db import SessionLocal
@@ -215,6 +215,31 @@ class RunStore:
                 .order_by(RunEventRecord.at, RunEventRecord.id)
             ).all()
             return [_parse_event(row) for row in rows]
+
+    def events_after(self, run_id: str, after_id: int) -> list[tuple[int, RunEvent]]:
+        """Return events of one run with a row id greater than ``after_id``.
+
+        The database id is the append cursor: it increases with each event and
+        never repeats, so a stream can ask only for what arrived since its last
+        batch instead of re-reading the whole run.
+        """
+        with self._sessions() as session:
+            rows = session.scalars(
+                select(RunEventRecord)
+                .where(RunEventRecord.run_id == run_id, RunEventRecord.id > after_id)
+                .order_by(RunEventRecord.id)
+            ).all()
+            return [(row.id, _parse_event(row)) for row in rows]
+
+    def last_event_id(self, run_id: str) -> int:
+        """Return the highest stored event id for a run, or zero if none."""
+        with self._sessions() as session:
+            return int(
+                session.scalar(
+                    select(func.max(RunEventRecord.id)).where(RunEventRecord.run_id == run_id)
+                )
+                or 0
+            )
 
     def recover_interrupted(self) -> list[str]:
         """Fail runs left pending or running by a previous process.
