@@ -22,13 +22,27 @@ InstanceId = Annotated[str, Field(pattern=_INSTANCE_ID.pattern)]
 """Identifier of a block instance within one pipeline."""
 
 
-class BlockPosition(BaseModel):
-    """Canvas coordinates for one block instance, kept for the editor."""
+class CanvasPosition(BaseModel):
+    """A block's position on the pipeline editor canvas."""
 
     model_config = ConfigDict(frozen=True)
 
     x: float
     y: float
+
+
+BlockPosition = CanvasPosition
+"""Backwards-compatible name for the block position model."""
+
+
+class CanvasViewport(BaseModel):
+    """The pan and zoom state of the pipeline editor canvas."""
+
+    model_config = ConfigDict(frozen=True)
+
+    x: float
+    y: float
+    zoom: float = Field(gt=0)
 
 
 class BlockInstance(BaseModel):
@@ -39,7 +53,7 @@ class BlockInstance(BaseModel):
     id: InstanceId
     block: str = Field(min_length=1)
     config: dict[str, Any] = Field(default_factory=dict)
-    position: BlockPosition | None = None
+    position: CanvasPosition | None = None
 
 
 class PortRef(BaseModel):
@@ -68,6 +82,7 @@ class PipelineDefinition(BaseModel):
     name: str = Field(min_length=1)
     blocks: tuple[BlockInstance, ...] = Field(min_length=1)
     links: tuple[Link, ...] = ()
+    viewport: CanvasViewport | None = None
 
 
 class InputBinding(BaseModel):
