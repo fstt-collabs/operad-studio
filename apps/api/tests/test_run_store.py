@@ -91,6 +91,30 @@ def test_store_persists_events_blocks_and_logs() -> None:
         assert run is not None and run.status is RunStatus.CANCELLED
 
 
+def test_store_round_trips_named_metrics_and_unavailable_values() -> None:
+    store = RunStore()
+    recorder = RunRecorder(run_id="run-metrics")
+    recorder.subscribe(store.observer(recorder))
+    store.create_run(recorder.run_id, "demo", ["evaluate"])
+
+    recorder.start_run("demo", ["evaluate"])
+    recorder.start_block("evaluate")
+    recorder.finish_block(
+        "evaluate",
+        status=RunStatus.SUCCEEDED,
+        outputs={"metrics": {"kind": "metrics", "values": {"accuracy": 0.9, "roc_auc": None}}},
+    )
+    recorder.finish_run(RunStatus.SUCCEEDED)
+
+    restored = store.get(recorder.run_id)
+
+    assert restored is not None
+    assert restored.block("evaluate").outputs["metrics"] == {
+        "kind": "metrics",
+        "values": {"accuracy": 0.9, "roc_auc": None},
+    }
+
+
 def test_persist_ignores_events_from_an_unknown_run() -> None:
     store = RunStore()
     recorder = RunRecorder(run_id="missing")
