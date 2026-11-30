@@ -182,12 +182,6 @@ export type BlockRunRecord = {
   logs: LogEntry[]
 }
 
-export type RunMetrics = {
-  block: string
-  status: RunStatus
-  values: Record<string, number | null>
-}
-
 export type RunEvent =
   | {
       kind: 'run_started'
@@ -239,7 +233,6 @@ export type RunEvent =
 
 export type RunDetail = RunSummary & {
   blocks: BlockRunRecord[]
-  metrics: RunMetrics[]
   logs: LogEntry[]
   events: RunEvent[]
 }
