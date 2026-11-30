@@ -1,24 +1,25 @@
 import type { ReactNode } from 'react'
-import { Download, Eye, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Download, Link2, Pencil, Plus, Trash2 } from 'lucide-react'
 import { api } from '@/api/client'
 import type { ArtifactInfo, DataFileInfo, PipelineInfo, ProjectContext, RunSummary } from '@/api/types'
 import { EmptyState } from '@/components/common/EmptyState'
 import { PanelHeader } from '@/components/common/PanelHeader'
-import { RowActions } from '@/components/common/RowActions'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import type { ResourceSection } from '@/components/workspace/types'
 import { Button } from '@/components/ui/button'
-import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/components/ui/item'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { formatBytes, isTextPreview } from '@/lib/files'
+import { formatBytes } from '@/lib/files'
 import { formatRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-export function ResourceSidebar({ context, section, activePipelineId, onSection, onOpenPipeline, onCreatePipeline, onRenamePipeline, onDeletePipeline, onUpload, onOpenFile, onDeleteFile, onOpenRun, onOpenArtifact }: {
+export function ResourceSidebar({ context, section, activePipelineId, canUseArtifact, onSection, onOpenPipeline, onCreatePipeline, onRenamePipeline, onDeletePipeline, onUpload, onOpenFile, onUseArtifactId, onDeleteFile, onOpenRun, onOpenArtifact }: {
   context: ProjectContext
   section: ResourceSection
   activePipelineId: string
+  canUseArtifact: boolean
   onSection: (section: ResourceSection) => void
   onOpenPipeline: (id: string) => void
   onCreatePipeline: () => void
@@ -26,6 +27,7 @@ export function ResourceSidebar({ context, section, activePipelineId, onSection,
   onDeletePipeline: (pipeline: PipelineInfo) => void
   onUpload: () => void
   onOpenFile: (file: DataFileInfo) => void
+  onUseArtifactId: (id: string) => void
   onDeleteFile: (file: DataFileInfo) => void
   onOpenRun: (run: RunSummary) => void
   onOpenArtifact: (artifact: ArtifactInfo) => void
@@ -70,7 +72,7 @@ export function ResourceSidebar({ context, section, activePipelineId, onSection,
           ))}
         </TabsList>
       </Tabs>
-      <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pt-1.5 pb-2.5">
+      <ScrollArea className="min-h-0 flex-1" viewportClassName="px-1.5 pt-1.5 pb-2.5">
         {section === 'pipelines' && (
           context.pipelines.length === 0 ? <EmptyState variant="inline" description="No pipelines yet." /> : (
             <ItemGroup className="gap-0.5">
@@ -81,16 +83,16 @@ export function ResourceSidebar({ context, section, activePipelineId, onSection,
                   subtitle={`Updated ${formatRelative(pipeline.updated_at)}`}
                   active={pipeline.id === activePipelineId}
                   onClick={() => onOpenPipeline(pipeline.id)}
-                  actions={
-                    <RowActions label="More actions" contentClassName="w-40">
-                      <DropdownMenuItem onClick={() => onRenamePipeline(pipeline)}>
+                  menu={
+                    <>
+                      <ContextMenuItem onClick={() => onRenamePipeline(pipeline)}>
                         <Pencil aria-hidden className="icon-align" />Rename
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem variant="destructive" onClick={() => onDeletePipeline(pipeline)}>
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem variant="destructive" onClick={() => onDeletePipeline(pipeline)}>
                         <Trash2 aria-hidden className="icon-align" />Delete
-                      </DropdownMenuItem>
-                    </RowActions>
+                      </ContextMenuItem>
+                    </>
                   }
                 />
               ))}
@@ -106,21 +108,16 @@ export function ResourceSidebar({ context, section, activePipelineId, onSection,
                   title={file.name}
                   subtitle={`${formatBytes(file.size)} ${formatRelative(file.created_at)}`}
                   onClick={() => onOpenFile(file)}
-                  actions={
-                    <RowActions label="More actions" contentClassName="w-40">
-                      {isTextPreview(file.name) && (
-                        <DropdownMenuItem onClick={() => onOpenFile(file)}>
-                          <Eye aria-hidden className="icon-align" />Preview
-                        </DropdownMenuItem>
-                      )}
-                      <DropdownMenuItem render={<a href={api.dataFiles.getContentUrl(file.id)} download={file.name} />}>
+                  menu={
+                    <>
+                      <ContextMenuItem render={<a href={api.dataFiles.getContentUrl(file.id)} download={file.name} />}>
                         <Download aria-hidden className="icon-align" />Download
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem variant="destructive" onClick={() => onDeleteFile(file)}>
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem variant="destructive" onClick={() => onDeleteFile(file)}>
                         <Trash2 aria-hidden className="icon-align" />Delete
-                      </DropdownMenuItem>
-                    </RowActions>
+                      </ContextMenuItem>
+                    </>
                   }
                 />
               ))}
@@ -152,35 +149,41 @@ export function ResourceSidebar({ context, section, activePipelineId, onSection,
                   hint={artifact.block}
                   subtitle={`${artifact.block} ${formatBytes(artifact.size)}`}
                   onClick={() => onOpenArtifact(artifact)}
-                  actions={
-                    <RowActions label="More actions" contentClassName="w-40">
-                      <DropdownMenuItem onClick={() => onOpenArtifact(artifact)}>
-                        <Eye aria-hidden className="icon-align" />Preview
-                      </DropdownMenuItem>
-                      <DropdownMenuItem render={<a href={api.artifacts.getContentUrl(artifact.id)} download={`artifact-${artifact.id}`} />}>
+                  menu={
+                    <>
+                      {canUseArtifact && (
+                        <>
+                          <ContextMenuItem onClick={() => onUseArtifactId(artifact.id)}>
+                            <Link2 aria-hidden className="icon-align" />Use id in block
+                          </ContextMenuItem>
+                          <ContextMenuSeparator />
+                        </>
+                      )}
+                      <ContextMenuItem render={<a href={api.artifacts.getContentUrl(artifact.id)} download={`artifact-${artifact.id}`} />}>
                         <Download aria-hidden className="icon-align" />Download
-                      </DropdownMenuItem>
-                    </RowActions>
+                      </ContextMenuItem>
+                    </>
                   }
                 />
               ))}
             </ItemGroup>
           )
         )}
-      </div>
+      </ScrollArea>
     </aside>
   )
 }
 
-function ResourceItem({ title, subtitle, hint, active = false, onClick, actions }: {
+function ResourceItem({ title, subtitle, hint, active = false, onClick, actions, menu }: {
   title: string
   subtitle?: string
   hint?: string
   active?: boolean
   onClick: () => void
   actions?: ReactNode
+  menu?: ReactNode
 }) {
-  return (
+  const item = (
     <Item
       role="listitem"
       size="xs"
@@ -203,5 +206,14 @@ function ResourceItem({ title, subtitle, hint, active = false, onClick, actions 
       </ItemContent>
       {actions && <ItemActions className="shrink-0 pr-0.5">{actions}</ItemActions>}
     </Item>
+  )
+
+  if (!menu) return item
+
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger render={item} />
+      <ContextMenuContent className="w-44">{menu}</ContextMenuContent>
+    </ContextMenu>
   )
 }

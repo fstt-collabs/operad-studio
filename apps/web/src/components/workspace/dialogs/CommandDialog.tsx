@@ -4,6 +4,7 @@ import { EmptyState } from '@/components/common/EmptyState'
 import { GroupHeading } from '@/components/common/GroupHeading'
 import { SearchInput } from '@/components/common/SearchInput'
 import { DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { cn } from '@/lib/utils'
 
 type CommandEntry = {
@@ -102,33 +103,35 @@ export function CommandDialog({ context, blocks, onOpenPipeline, onOpenFile, onO
         placeholder="Search…"
         ariaLabel="Search commands"
       />
-      <div ref={listRef} className="flex max-h-[55vh] flex-col gap-1 overflow-y-auto">
-        {groups.size === 0 && <EmptyState variant="inline" description={`Nothing matches “${query}”.`} />}
-        {[...groups].map(([group, items]) => (
-          <section key={group}>
-            <GroupHeading>{group}</GroupHeading>
-            <ul className="flex list-none flex-col gap-0.5">
-              {items.map(({ entry, index }) => (
-                <li key={entry.id}>
-                  <button
-                    type="button"
-                    data-command-index={index}
-                    className={cn(
-                      'flex w-full justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted',
-                      index === active && 'bg-muted outline outline-1 outline-border',
-                    )}
-                    onMouseEnter={() => setSelection({ query, index })}
-                    onClick={() => choose(entry)}
-                  >
-                    <span>{entry.label}</span>
-                    {entry.detail && <small className="text-muted-foreground">{entry.detail}</small>}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
+      <ScrollArea className="max-h-[55vh]">
+        <div ref={listRef} className="flex flex-col gap-1">
+          {groups.size === 0 && <EmptyState variant="inline" description={`Nothing matches “${query}”.`} />}
+          {[...groups].map(([group, items]) => (
+            <section key={group}>
+              <GroupHeading>{group}</GroupHeading>
+              <ul className="flex list-none flex-col gap-0.5">
+                {items.map(({ entry, index }) => (
+                  <li key={entry.id}>
+                    <button
+                      type="button"
+                      data-command-index={index}
+                      className={cn(
+                        'flex w-full justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted',
+                        index === active && 'bg-muted outline outline-1 outline-border',
+                      )}
+                      onMouseEnter={() => setSelection({ query, index })}
+                      onClick={() => choose(entry)}
+                    >
+                      <span>{entry.label}</span>
+                      {entry.detail && <small className="text-muted-foreground">{entry.detail}</small>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      </ScrollArea>
     </>
   )
 }

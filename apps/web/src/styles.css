@@ -66,6 +66,9 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    /* Native OS scrollbar (keeps the arrow buttons) at the smallest native
+       size. Scroll containers reserve their own gutter so nothing shifts. */
+    scrollbar-width: thin;
   }
 
   body {

@@ -14,11 +14,8 @@ import { NameDialog } from '@/components/common/NameDialog'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import type { CanvasNode } from '@/lib/graph'
 import type { DialogState } from '@/components/workspace/types'
-import { ArtifactDialog } from './ArtifactDialog'
 import { CommandDialog } from './CommandDialog'
-import { FileDialog } from './FileDialog'
 import { ImportDialog } from './ImportDialog'
-import { RunDialog } from './RunDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { UploadDialog } from './UploadDialog'
 import { ValidationDialog } from './ValidationDialog'
@@ -34,23 +31,20 @@ type Props = {
   blocks: BlockDefinition[]
   validation: ValidationReport | null
   selectedNode: CanvasNode | null
-  canUseArtifact: boolean
   onNewPipeline: (name: string) => void
   onRenamePipeline: (pipeline: PipelineInfo, name: string) => Promise<void>
-  onStartRun: () => void
+  onStartRun: (draft?: boolean) => void
   onRenameProject: (name: string) => Promise<void>
   onRequestDeleteProject: () => void
   onCancelRuns: (runs: RunSummary[]) => Promise<void>
   onOpenPipeline: (id: string) => void
   onOpenFile: (file: DataFileInfo) => void
   onOpenArtifact: (artifact: ArtifactInfo) => void
-  onPreviewArtifact: (artifact: ArtifactInfo) => void
   onOpenRun: (run: RunSummary) => void
   onAddBlock: (definition: BlockDefinition) => void
   onSave: () => void
   onUpload: () => void
   onNewPipelineDialog: () => void
-  onUseArtifactId: (id: string) => void
   onFocusIssue: (issue: ValidationIssue) => void
   onImport: (definition: PipelineDefinition) => void
 }
@@ -122,30 +116,14 @@ export function DialogHost(props: Props) {
           <ImportDialog blocks={props.blocks} onImport={props.onImport} onClose={onClose} />
         </DialogContent>
       )}
-      {dialog?.kind === 'file' && (
-        <DialogContent key={`file-${dialog.file.id}`}>
-          <FileDialog file={dialog.file} onPreview={props.onOpenFile} />
-        </DialogContent>
-      )}
-      {dialog?.kind === 'artifact' && (
-        <DialogContent key={`artifact-${dialog.artifact.id}`}>
-          <ArtifactDialog
-            artifact={dialog.artifact}
-            canUse={props.canUseArtifact}
-            onUse={props.onUseArtifactId}
-            onPreview={() => props.onPreviewArtifact(dialog.artifact)}
-            onClose={onClose}
-          />
-        </DialogContent>
-      )}
-      {dialog?.kind === 'run' && (
-        <DialogContent key={`run-${dialog.run.id}`} className="sm:max-w-2xl">
-          <RunDialog run={dialog.run} onOpenInOutput={props.onOpenRun} />
-        </DialogContent>
-      )}
       {dialog?.kind === 'run-warning' && (
         <DialogContent key="run-warning">
-          <WarningDialog issues={dialog.issues} onConfirm={props.onStartRun} onClose={onClose} />
+          <WarningDialog
+            issues={dialog.issues}
+            draft={dialog.draft ?? false}
+            onConfirm={() => props.onStartRun(dialog.draft ?? false)}
+            onClose={onClose}
+          />
         </DialogContent>
       )}
       {dialog?.kind === 'validation' && (

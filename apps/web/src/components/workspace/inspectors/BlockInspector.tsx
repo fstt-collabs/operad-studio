@@ -5,6 +5,7 @@ import { DangerButton } from '@/components/common/DangerButton'
 import { EmptyState } from '@/components/common/EmptyState'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { Button } from '@/components/ui/button'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { BlockGlyph } from '@/components/workspace/BlockGlyph'
 import { InspectorSection } from '@/components/workspace/panels/InspectorSection'
 import { formatType } from '@/lib/blocks'
@@ -26,7 +27,7 @@ export function BlockInspector({ node, files, artifacts, onChange, onDuplicate, 
   const portCount = definition.inputs.length + definition.outputs.length
 
   return (
-    <div className="flex flex-col gap-2 overflow-y-auto px-3 pt-2.5 pb-5">
+    <ScrollArea className="min-h-0 flex-1" viewportClassName="space-y-2 px-3 pt-2.5 pb-5">
       <section className="flex min-w-0 items-start gap-2">
         <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
           <BlockGlyph blockId={definition.id} size={17} />
@@ -127,6 +128,6 @@ export function BlockInspector({ node, files, artifacts, onChange, onDuplicate, 
           <Trash2 aria-hidden className="icon-align" />Remove
         </DangerButton>
       </div>
-    </div>
+    </ScrollArea>
   )
 }

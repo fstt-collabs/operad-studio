@@ -5,7 +5,7 @@ export function formatBytes(size: number): string {
 }
 
 export function isTextPreview(name: string): boolean {
-  return /\.(csv|tsv|txt|json|jsonl|md|log|yaml|yml)$/i.test(name)
+  return /\.(csv|tsv|tab|txt|json|jsonl|md|log|yaml|yml)$/i.test(name)
 }
 
 export function isVisualArtifact(kind: string): boolean {
