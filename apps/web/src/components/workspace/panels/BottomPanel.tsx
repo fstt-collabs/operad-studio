@@ -1,0 +1,150 @@
+import { ChevronDown, ChevronUp, CircleX, Eye, ListOrdered, ScrollText, TriangleAlert, X, type LucideIcon } from 'lucide-react'
+import { ContentPreview } from '@/components/common/ContentPreview'
+import { CountPill } from '@/components/common/CountPill'
+import { EmptyState } from '@/components/common/EmptyState'
+import { GroupHeading } from '@/components/common/GroupHeading'
+import { StatusText } from '@/components/common/StatusText'
+import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import type { RunDetail, ValidationIssue } from '@/api/types'
+import { cn } from '@/lib/utils'
+import type { BottomTab, PreviewTarget } from '@/components/workspace/types'
+import { IssueList, ValidationEmpty } from '@/components/workspace/IssueList'
+import { RunLog } from '@/components/workspace/run-output/RunLog'
+import { RunProgress } from '@/components/workspace/run-output/RunProgress'
+import { RunTimeline } from '@/components/workspace/run-output/RunTimeline'
+
+export function BottomPanel({ tab, onTabChange, run, running, live, preview, issues, validating, collapsed, onToggle, onClose, onFocusIssue }: {
+  tab: BottomTab
+  onTabChange: (tab: BottomTab) => void
+  run: RunDetail | null
+  running: boolean
+  live: boolean
+  preview: PreviewTarget
+  issues: ValidationIssue[]
+  validating: boolean
+  collapsed: boolean
+  onToggle: () => void
+  onClose: () => void
+  onFocusIssue: (issue: ValidationIssue) => void
+}) {
+  const tabs: Array<{ id: BottomTab; label: string; icon: LucideIcon }> = [
+    { id: 'issues', label: 'Issues', icon: TriangleAlert },
+    { id: 'logs', label: 'Logs', icon: ScrollText },
+    { id: 'timeline', label: 'Timeline', icon: ListOrdered },
+    { id: 'preview', label: 'Preview', icon: Eye },
+  ]
+  const errors = issues.filter((issue) => issue.severity === 'error').length
+  const warnings = issues.length - errors
+  return (
+    <Tabs
+      value={tab}
+      onValueChange={(value) => onTabChange(value as BottomTab)}
+      className={cn(
+        'flex-none flex-col gap-0 rounded-none border-t border-border bg-card',
+        collapsed ? 'h-auto' : 'h-(--ws-bottom)',
+      )}
+      aria-label="Issues and run output"
+    >
+      <div className="flex min-h-9 items-center justify-between gap-2 border-b border-border px-2 py-1">
+        <TabsList variant="line" className="h-auto gap-0.5 p-0">
+          {tabs.map(({ id, label, icon: Icon }) => (
+            <TabsTrigger
+              key={id}
+              value={id}
+              className="h-auto gap-1.5 rounded-t-md px-2.5 py-1.5 text-xs leading-tight font-medium [&>svg]:opacity-70 data-[active]:[&>svg]:text-primary data-[active]:[&>svg]:opacity-100"
+            >
+              <Icon aria-hidden className="size-3.5" />
+              <span>{label}</span>
+              {id === 'issues' && issues.length > 0 && (
+                <span className="ml-0.5 inline-flex items-center gap-0.5">
+                  {errors > 0 && (
+                    <CountPill tone="error" title={`${errors} errors`}>
+                      <CircleX aria-hidden className="size-3 icon-align-tight" />
+                      {errors}
+                    </CountPill>
+                  )}
+                  {warnings > 0 && (
+                    <CountPill tone="warning" title={`${warnings} warnings`}>
+                      <TriangleAlert aria-hidden className="size-3 icon-align-tight" />
+                      {warnings}
+                    </CountPill>
+                  )}
+                </span>
+              )}
+              {id === 'preview' && preview && <span className="size-1.5 rounded-full bg-primary" aria-hidden />}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        <div className="flex items-center gap-1">
+          {run && (running || run.status === 'succeeded' || run.status === 'failed' || run.status === 'cancelled') && (
+            <RunIndicator run={run} running={running} />
+          )}
+          <Button size="icon-xs" variant="ghost" onClick={onToggle} aria-label={collapsed ? 'Expand output' : 'Collapse output'}>
+            {collapsed ? <ChevronUp /> : <ChevronDown />}
+          </Button>
+          <Button size="icon-xs" variant="ghost" onClick={onClose} aria-label="Hide output">
+            <X />
+          </Button>
+        </div>
+      </div>
+      {!collapsed && (
+        <div className="flex min-h-0 flex-1 flex-col px-2.5 py-1.5">
+          <TabsContent value="issues" className="min-h-0 overflow-auto">
+            <IssuesPanel issues={issues} validating={validating} onFocusIssue={onFocusIssue} />
+          </TabsContent>
+          <TabsContent value="logs" className="min-h-0 overflow-hidden">
+            <RunLog run={run} running={running} live={live} />
+          </TabsContent>
+          <TabsContent value="timeline" className="min-h-0 overflow-auto">
+            <RunTimeline run={run} />
+          </TabsContent>
+          <TabsContent value="preview" className="min-h-0 overflow-auto">
+            <ContentPreview target={preview} />
+          </TabsContent>
+        </div>
+      )}
+    </Tabs>
+  )
+}
+
+function RunIndicator({ run, running }: { run: RunDetail; running: boolean }) {
+  const done = run.blocks.filter((block) =>
+    ['succeeded', 'failed', 'skipped', 'cancelled'].includes(block.status),
+  ).length
+  const total = run.blocks.length
+  return (
+    <span className="flex items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-[.65rem] leading-none tracking-wide uppercase">
+      <StatusText status={run.status} className="text-[.65rem] uppercase" />
+      <span className="tabular-nums text-muted-foreground">{done}/{total}</span>
+      {running && <RunProgress status={run.status} done={done} total={total} className="ml-0.5 w-12" />}
+    </span>
+  )
+}
+
+function IssuesPanel({ issues, validating, onFocusIssue }: {
+  issues: ValidationIssue[]
+  validating: boolean
+  onFocusIssue: (issue: ValidationIssue) => void
+}) {
+  if (validating) return <EmptyState variant="inline" description="Checking pipeline…" />
+  if (issues.length === 0) return <ValidationEmpty />
+  const errors = issues.filter((issue) => issue.severity === 'error')
+  const warnings = issues.filter((issue) => issue.severity === 'warning')
+  return (
+    <div className="flex flex-col gap-2">
+      {errors.length > 0 && (
+        <section>
+          <GroupHeading count={errors.length}>Errors</GroupHeading>
+          <IssueList issues={errors} onSelect={onFocusIssue} />
+        </section>
+      )}
+      {warnings.length > 0 && (
+        <section>
+          <GroupHeading count={warnings.length}>Warnings</GroupHeading>
+          <IssueList issues={warnings} onSelect={onFocusIssue} />
+        </section>
+      )}
+    </div>
+  )
+}

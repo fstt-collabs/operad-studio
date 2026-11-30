@@ -14,6 +14,7 @@ from operad_studio.pipelines.executor import PipelineExecutor
 from operad_studio.pipelines.manager import PipelineManager
 from operad_studio.pipelines.models import (
     BlockInstance,
+    BlockPosition,
     BlockResult,
     InputBinding,
     Link,
@@ -28,6 +29,7 @@ from operad_studio.pipelines.validation import ValidationIssue, ValidationReport
 
 __all__ = [
     "BlockInstance",
+    "BlockPosition",
     "BlockResult",
     "CycleError",
     "DuplicateBlockInstanceError",

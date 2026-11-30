@@ -31,6 +31,10 @@ class CanvasPosition(BaseModel):
     y: float
 
 
+BlockPosition = CanvasPosition
+"""Backwards-compatible name for the block position model."""
+
+
 class CanvasViewport(BaseModel):
     """The pan and zoom state of the pipeline editor canvas."""
 

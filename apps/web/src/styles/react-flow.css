@@ -1,0 +1,59 @@
+/* React Flow theming. This file only targets React Flow's own classes and
+   CSS variables; all app layout lives in Tailwind utilities. */
+
+.react-flow {
+  color-scheme: inherit;
+  --xy-background-color: var(--muted);
+  --xy-controls-button-background-color: var(--card);
+  --xy-controls-button-background-color-hover: var(--muted);
+  --xy-controls-button-color: var(--foreground);
+  --xy-minimap-background-color: var(--card);
+  --xy-minimap-node-background-color: var(--muted-foreground);
+  --xy-edge-stroke: color-mix(in srgb, var(--muted-foreground) 65%, transparent);
+  --xy-edge-stroke-width: 2;
+  --xy-edge-stroke-selected: var(--primary);
+  --xy-connectionline-stroke: var(--primary);
+  --xy-connectionline-stroke-width: 2;
+  /* Flat theme: React Flow's controls and nodes rely on borders, not shadows. */
+  --xy-controls-box-shadow: none;
+  --xy-node-boxshadow-hover: none;
+  --xy-node-boxshadow-selected: none;
+}
+
+.react-flow__controls-button {
+  width: 2rem;
+  height: 2rem;
+  padding: 0.4rem;
+}
+
+.react-flow__controls-button svg {
+  max-width: 1rem;
+  max-height: 1rem;
+}
+
+.react-flow__handle {
+  width: 10px;
+  height: 10px;
+  background: var(--card);
+  border: 2px solid var(--primary);
+}
+
+.react-flow__handle.is-focused {
+  border-color: var(--destructive);
+  animation: pulse-ring 1.1s ease-in-out infinite;
+}
+
+.react-flow__minimap .mini-issue,
+.react-flow__minimap .mini-failed {
+  fill: var(--destructive);
+}
+
+.react-flow__minimap .mini-ok {
+  fill: var(--success);
+}
+
+@keyframes pulse-ring {
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--destructive) 25%, transparent);
+  }
+}

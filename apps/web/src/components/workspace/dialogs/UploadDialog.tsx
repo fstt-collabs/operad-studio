@@ -1,0 +1,45 @@
+import { useState, type FormEvent } from 'react'
+import { toast } from 'sonner'
+import { useUploadDataFile } from '@/api/hooks'
+import { DialogButtons } from '@/components/common/DialogButtons'
+import { FormField } from '@/components/common/FormField'
+import { DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { errorMessage } from '@/lib/errors'
+import { formatBytes, readFileAsBase64 } from '@/lib/files'
+
+export function UploadDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+  const upload = useUploadDataFile(projectId)
+  const [file, setFile] = useState<File | null>(null)
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!file) return
+    try {
+      const content = await readFileAsBase64(file)
+      await upload.mutateAsync({ name: file.name, content })
+      onClose()
+    } catch (err) {
+      toast.error(errorMessage(err), { id: 'upload-file' })
+    }
+  }
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Upload data file</DialogTitle>
+        <DialogDescription>The file stays on this machine under the project's data directory.</DialogDescription>
+      </DialogHeader>
+      <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-6">
+        <FormField id="upload-file" label="File" required>
+          <Input id="upload-file" type="file" onChange={(event) => setFile(event.target.files?.[0] ?? null)} required />
+        </FormField>
+        {file && <p className="text-xs text-muted-foreground">{file.name} {formatBytes(file.size)}</p>}
+        <DialogButtons
+          submitLabel="Upload"
+          busy={upload.isPending}
+          busyLabel="Uploading…"
+          submitDisabled={!file}
+        />
+      </form>
+    </>
+  )
+}

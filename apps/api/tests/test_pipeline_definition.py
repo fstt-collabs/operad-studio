@@ -37,6 +37,24 @@ def test_definition_parses_blocks_and_links() -> None:
     )
 
 
+def test_block_position_is_optional_and_round_trips() -> None:
+    definition = PipelineDefinition.model_validate(
+        {
+            "name": "positioned",
+            "blocks": [
+                {"id": "load", "block": "source", "position": {"x": 128, "y": 64}},
+                {"id": "save", "block": "sink"},
+            ],
+            "links": [],
+        }
+    )
+
+    assert definition.blocks[0].position is not None
+    assert (definition.blocks[0].position.x, definition.blocks[0].position.y) == (128, 64)
+    assert definition.blocks[1].position is None
+    assert definition.model_dump(mode="json")["blocks"][0]["position"] == {"x": 128, "y": 64}
+
+
 def test_instance_ids_follow_the_identifier_pattern() -> None:
     with pytest.raises(ValidationError):
         BlockInstance(id="Bad Id", block="source")
