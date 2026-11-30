@@ -11,10 +11,10 @@ import {
   usePipeline,
   useProjectContext,
   useRenameProject,
-  useRun,
   useSavePipeline,
   useStartRun,
 } from '@/api/hooks'
+import { useLiveRun } from '@/api/useLiveRun'
 import type {
   ArtifactInfo,
   BlockDefinition,
@@ -65,7 +65,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const contextQuery = useProjectContext(projectId)
   const catalogQuery = useBlockCatalog()
   const pipelineQuery = usePipeline(pipelineId ?? null)
-  const runQuery = useRun(runId ?? null)
+  const live = useLiveRun(runId ?? null)
   const { health, offline } = useHealth()
 
   const savePipeline = useSavePipeline(projectId)
@@ -74,6 +74,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const deleteProject = useDeleteProject()
   const renameProject = useRenameProject(projectId)
   const startRun = useStartRun(projectId)
+  const startDraftRun = useStartRun(projectId)
   const cancelRun = useCancelRun(projectId)
 
   const [name, setName] = useState('New pipeline')
@@ -116,8 +117,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const definitions = useMemo(() => new Map(blocks.map((block) => [block.id, block])), [blocks])
   const draft = useMemo(() => graphToDefinition(name, nodes, edges), [name, nodes, edges])
   const dirty = savedSnapshot === null || JSON.stringify(draft) !== savedSnapshot
-  const run = runQuery.data ?? null
-  const running = run ? isActiveStatus(run.status) : false
+  const run = live.run
+  const running = live.running
   const noBlocksIssue = validation?.issues.find((issue) => issue.code === 'no_blocks') ?? null
   const visibleIssues = useMemo(() => validation?.issues ?? [], [validation])
 
@@ -375,6 +376,30 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     }
   }
 
+  async function runDraft() {
+    const errors = (validation?.issues ?? []).filter((issue) => issue.severity === 'error')
+    const blocking = errors.filter((issue) => issue.code !== 'no_blocks')
+    if (blocking.length > 0) {
+      setDialog({ kind: 'validation', issues: blocking })
+      setSelection(null)
+      setPortFocus(null)
+      showBottom()
+      updateRoute({ bottom: 'issues' })
+      return
+    }
+    if (errors.length > 0) {
+      toast.error(noBlocksIssue?.message ?? 'Add at least one block before running.', { id: 'run-draft' })
+      return
+    }
+    try {
+      const started = await startDraftRun.mutateAsync({ definition: draft, project_id: projectId })
+      showBottom()
+      updateRoute({ run: started.run_id, bottom: 'logs' })
+    } catch (err) {
+      showNotice('error', errorMessage(err, 'Could not start the run'), 'start-run')
+    }
+  }
+
   function startRunFlow() {
     if ((validation?.issues ?? []).some((issue) => issue.severity === 'error')) {
       void persistDraft(false)
@@ -386,6 +411,20 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       return
     }
     void proceedWithRun()
+  }
+
+  function startDraftRunFlow() {
+    const warnings = (validation?.issues ?? []).filter((issue) => issue.severity === 'warning')
+    const errors = (validation?.issues ?? []).filter((issue) => issue.severity === 'error')
+    if (errors.length > 0) {
+      void runDraft()
+      return
+    }
+    if (warnings.length > 0) {
+      setDialog({ kind: 'run-warning', issues: warnings, draft: true })
+      return
+    }
+    void runDraft()
   }
 
   async function cancelActive() {
@@ -629,6 +668,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     dirty,
     run,
     running,
+    live: live.live && running,
+    connecting: live.connecting,
     validation,
     visibleIssues,
     validating,
@@ -682,7 +723,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     saveDraft: () => void persistDraft(true),
     persistDraft,
     proceedWithRun,
+    runDraft,
     startRunFlow,
+    startDraftRunFlow,
     cancelActive,
     requestDeletePipeline,
     requestDeleteFile,
@@ -700,9 +743,6 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     openNewPipelineDialog: () => setDialog({ kind: 'pipeline', mode: 'create', name: uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? []) }),
     openRenamePipelineDialog: (pipeline: PipelineInfo) => setDialog({ kind: 'pipeline', mode: 'rename', pipeline, name: pipeline.name }),
     openUploadDialog: () => setDialog({ kind: 'upload' }),
-    openFileDialog: (file: DataFileInfo) => setDialog({ kind: 'file', file }),
-    openRunDialog: (item: RunSummary) => setDialog({ kind: 'run', run: item }),
-    openArtifactDialog: (artifact: ArtifactInfo) => setDialog({ kind: 'artifact', artifact }),
     openCommandDialog: () => setDialog({ kind: 'command' }),
     openShortcutsDialog: () => setDialog({ kind: 'shortcuts' }),
     openImportDialog: () => setDialog({ kind: 'import' }),

@@ -12,6 +12,13 @@ The child rebuilds its services from a small picklable spec and writes progress
 straight to SQLite through a recorder, so killing it loses no events from blocks
 that already finished. Spawned runners must be importable module-level callables;
 ``RunSupervisor(isolate=False)`` keeps the in-process path for custom runners.
+
+Cold-starting a worker costs as much as importing every block library, which on
+a first-class machine is ten seconds or more before the first event is written.
+On platforms with ``forkserver`` the worker is forked from a server process that
+preloads the block and pipeline packages, so only the first worker pays that
+cost; the rest start in about a second. ``prime_worker_process()`` pays it once
+at application startup so a user never waits for it.
 """
 
 from __future__ import annotations
@@ -19,7 +26,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from multiprocessing import get_context
+from multiprocessing import get_all_start_methods, get_context
 from multiprocessing.process import BaseProcess
 from multiprocessing.queues import Queue
 from pathlib import Path
@@ -154,10 +161,69 @@ class PipelineProcessCall:
         return True
 
 
+_PRELOAD = (
+    "operad_studio.blocks",
+    "operad_studio.pipelines",
+)
+"""Modules the forkserver imports once so every worker starts warm.
+
+They are the expensive imports: the block packages pull in torch, scikit-learn,
+pandas and matplotlib. They deliberately exclude anything that opens a
+database engine, so a worker forks with no inherited connection; the child
+imports its own stores as it runs.
+"""
+
+_PRIME_TIMEOUT = 120.0
+
+
+def _worker_context():
+    """Return the process context used to start pipeline workers.
+
+    ``forkserver`` forks from a process that has already imported the heavy
+    block libraries, which turns a ten-second cold start into about 0.1 s. It
+    is unavailable on Windows, where ``spawn`` is the only option.
+    """
+    if "forkserver" in get_all_start_methods():
+        context = get_context("forkserver")
+        context.set_forkserver_preload(list(_PRELOAD))
+        return context
+    return get_context("spawn")
+
+
+def _prime_worker() -> None:
+    """Child body for :func:`prime_worker_process`: pay the import cost."""
+    limit_native_threads()
+    from operad_studio.blocks import builtin_runner_registry
+
+    builtin_runner_registry()
+
+
+def prime_worker_process() -> None:
+    """Warm the worker machinery so the first real run starts promptly.
+
+    With ``forkserver`` this starts the server and one throwaway worker, so the
+    preload is paid once here instead of on a user's first run. With ``spawn`` it
+    only warms the OS file cache for the block libraries. Priming is an
+    optimization: any failure is ignored rather than blocking startup.
+    """
+    try:
+        context = _worker_context()
+        queue: Queue[Any] = context.Queue()
+        process = context.Process(target=_prime_worker, name="pipeline-prime", daemon=True)
+        process.start()
+        process.join(timeout=_PRIME_TIMEOUT)
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=1)
+        queue.close()
+    except Exception:
+        pass
+
+
 def start_pipeline(spec: PipelineProcessSpec) -> PipelineProcessCall:
     """Spawn a worker for ``spec`` and return its cancelable handle."""
     limit_native_threads()
-    context = get_context("spawn")
+    context = _worker_context()
     queue: Queue[dict[str, Any]] = context.Queue()
     process = context.Process(
         target=_run_pipeline,

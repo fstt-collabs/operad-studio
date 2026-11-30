@@ -19,6 +19,7 @@ import { Spinner } from '@/components/common/Spinner'
 import { Button } from '@/components/ui/button'
 import { isConnectionCompatible, type CanvasNode, type EdgeStyle } from '@/lib/graph'
 import type { CanvasSelection, PortFocus } from '@/components/workspace/types'
+import { RunProgress } from '@/components/workspace/run-output/RunProgress'
 import { BlockNode } from './BlockNode'
 
 type Props = {
@@ -26,6 +27,7 @@ type Props = {
   edges: Edge[]
   validation: ValidationReport | null
   running: boolean
+  progress: { done: number; total: number } | null
   resetKey: string
   portFocus: PortFocus
   onNodesChange: OnNodesChange<CanvasNode>
@@ -53,7 +55,7 @@ export function PipelineCanvas(props: Props) {
   )
 }
 
-function Canvas({ nodes, edges, validation, running, resetKey, portFocus, onNodesChange, onEdgesChange, onConnect, onSelect, onAddBlockAt, onBrowse, onImport, onLayout, onUndoLayout, canUndoLayout, edgeStyle, onToggleEdgeStyle, definitions }: Props) {
+function Canvas({ nodes, edges, validation, running, progress, resetKey, portFocus, onNodesChange, onEdgesChange, onConnect, onSelect, onAddBlockAt, onBrowse, onImport, onLayout, onUndoLayout, canUndoLayout, edgeStyle, onToggleEdgeStyle, definitions }: Props) {
   const [ready, setReady] = useState(false)
   const [dropActive, setDropActive] = useState(false)
   const instance = useReactFlow<CanvasNode, Edge>()
@@ -194,8 +196,19 @@ function Canvas({ nodes, edges, validation, running, resetKey, portFocus, onNode
         />
       )}
       {running && (
-        <div className="absolute top-2 right-2 flex items-center gap-1.5 rounded-full border border-border bg-card px-2 py-1 text-xs" role="status">
-          <Spinner /> Pipeline running
+        <div
+          className="absolute top-2 right-2 flex items-center gap-2 rounded-full border border-border bg-card/95 px-2.5 py-1 text-xs"
+          role="status"
+          aria-live="polite"
+        >
+          <Spinner />
+          <span className="font-medium">Running</span>
+          {progress && (
+            <>
+              <span className="text-muted-foreground tabular-nums">{progress.done}/{progress.total}</span>
+              <RunProgress status="running" done={progress.done} total={progress.total} className="w-16" />
+            </>
+          )}
         </div>
       )}
     </div>

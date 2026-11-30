@@ -3,12 +3,21 @@ import { Button } from '@/components/ui/button'
 import { DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { IssueList } from '@/components/workspace/IssueList'
 
-export function WarningDialog({ issues, onConfirm, onClose }: { issues: ValidationIssue[]; onConfirm: () => void; onClose: () => void }) {
+export function WarningDialog({ issues, draft = false, onConfirm, onClose }: {
+  issues: ValidationIssue[]
+  draft?: boolean
+  onConfirm: () => void
+  onClose: () => void
+}) {
   return (
     <>
       <DialogHeader>
         <DialogTitle>Run with warnings?</DialogTitle>
-        <DialogDescription>The pipeline will be saved before it runs. These inputs are not connected yet.</DialogDescription>
+        <DialogDescription>
+          {draft
+            ? 'These inputs are not connected yet. The run uses the current canvas without saving it.'
+            : 'The pipeline will be saved before it runs. These inputs are not connected yet.'}
+        </DialogDescription>
       </DialogHeader>
       <IssueList issues={issues} />
       <DialogFooter>

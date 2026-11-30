@@ -3,6 +3,7 @@ import { ContentPreview } from '@/components/common/ContentPreview'
 import { CountPill } from '@/components/common/CountPill'
 import { EmptyState } from '@/components/common/EmptyState'
 import { GroupHeading } from '@/components/common/GroupHeading'
+import { StatusText } from '@/components/common/StatusText'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { RunDetail, ValidationIssue } from '@/api/types'
@@ -10,13 +11,15 @@ import { cn } from '@/lib/utils'
 import type { BottomTab, PreviewTarget } from '@/components/workspace/types'
 import { IssueList, ValidationEmpty } from '@/components/workspace/IssueList'
 import { RunLog } from '@/components/workspace/run-output/RunLog'
+import { RunProgress } from '@/components/workspace/run-output/RunProgress'
 import { RunTimeline } from '@/components/workspace/run-output/RunTimeline'
 
-export function BottomPanel({ tab, onTabChange, run, running, preview, issues, validating, collapsed, onToggle, onClose, onFocusIssue }: {
+export function BottomPanel({ tab, onTabChange, run, running, live, preview, issues, validating, collapsed, onToggle, onClose, onFocusIssue }: {
   tab: BottomTab
   onTabChange: (tab: BottomTab) => void
   run: RunDetail | null
   running: boolean
+  live: boolean
   preview: PreviewTarget
   issues: ValidationIssue[]
   validating: boolean
@@ -74,7 +77,9 @@ export function BottomPanel({ tab, onTabChange, run, running, preview, issues, v
           ))}
         </TabsList>
         <div className="flex items-center gap-1">
-          {running && <span className="text-[.65rem] tracking-wider text-success uppercase">live</span>}
+          {run && (running || run.status === 'succeeded' || run.status === 'failed' || run.status === 'cancelled') && (
+            <RunIndicator run={run} running={running} />
+          )}
           <Button size="icon-xs" variant="ghost" onClick={onToggle} aria-label={collapsed ? 'Expand output' : 'Collapse output'}>
             {collapsed ? <ChevronUp /> : <ChevronDown />}
           </Button>
@@ -84,16 +89,36 @@ export function BottomPanel({ tab, onTabChange, run, running, preview, issues, v
         </div>
       </div>
       {!collapsed && (
-        <div className="min-h-0 flex-1 overflow-auto px-2.5 py-1.5">
-          <TabsContent value="issues">
+        <div className="flex min-h-0 flex-1 flex-col px-2.5 py-1.5">
+          <TabsContent value="issues" className="min-h-0 overflow-auto">
             <IssuesPanel issues={issues} validating={validating} onFocusIssue={onFocusIssue} />
           </TabsContent>
-          <TabsContent value="logs"><RunLog run={run} /></TabsContent>
-          <TabsContent value="timeline"><RunTimeline run={run} /></TabsContent>
-          <TabsContent value="preview"><ContentPreview target={preview} /></TabsContent>
+          <TabsContent value="logs" className="min-h-0 overflow-hidden">
+            <RunLog run={run} running={running} live={live} />
+          </TabsContent>
+          <TabsContent value="timeline" className="min-h-0 overflow-auto">
+            <RunTimeline run={run} />
+          </TabsContent>
+          <TabsContent value="preview" className="min-h-0 overflow-auto">
+            <ContentPreview target={preview} />
+          </TabsContent>
         </div>
       )}
     </Tabs>
+  )
+}
+
+function RunIndicator({ run, running }: { run: RunDetail; running: boolean }) {
+  const done = run.blocks.filter((block) =>
+    ['succeeded', 'failed', 'skipped', 'cancelled'].includes(block.status),
+  ).length
+  const total = run.blocks.length
+  return (
+    <span className="flex items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-[.65rem] leading-none tracking-wide uppercase">
+      <StatusText status={run.status} className="text-[.65rem] uppercase" />
+      <span className="tabular-nums text-muted-foreground">{done}/{total}</span>
+      {running && <RunProgress status={run.status} done={done} total={total} className="ml-0.5 w-12" />}
+    </span>
   )
 }
 

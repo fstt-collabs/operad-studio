@@ -8,14 +8,17 @@ import { cn } from '@/lib/utils'
 
 export function BlockNode({ id, data, selected }: NodeProps<CanvasNode>) {
   const status = data.runStatus
+  const running = status === 'running' || status === 'pending'
   const state = status === 'succeeded' ? 'ok' : status === 'failed' || status === 'cancelled' ? 'bad' : null
   return (
     <div
       className={cn(
-        'min-w-56 overflow-hidden rounded-xl border border-border bg-card transition-[border-color,transform] duration-150 hover:border-primary/45',
+        'relative min-w-56 overflow-hidden rounded-xl border border-border bg-card transition-colors duration-150 hover:border-primary/45',
         selected && 'outline outline-2 outline-offset-2 outline-ring',
         data.hasIssue && 'border-destructive',
         status === 'running' && 'border-primary',
+        status === 'succeeded' && 'border-success/60',
+        (status === 'failed' || status === 'cancelled') && 'border-destructive/70',
       )}
     >
       {data.definition.inputs.map((port, index) => (
@@ -51,11 +54,13 @@ export function BlockNode({ id, data, selected }: NodeProps<CanvasNode>) {
           <strong className="text-sm font-semibold">{data.definition.name}</strong>
           <small className="text-xs break-words text-muted-foreground">{id} {data.definition.id}</small>
         </div>
-        {state && (
+        {running ? (
+          <span className="size-2 shrink-0 rounded-full bg-primary" aria-label="running" />
+        ) : state ? (
           <span className={cn('grid shrink-0 place-items-center', state === 'ok' ? 'text-success' : 'text-destructive')}>
             {state === 'ok' ? <CircleCheck aria-hidden size={14} /> : <TriangleAlert aria-hidden size={14} />}
           </span>
-        )}
+        ) : null}
       </div>
       <div className="flex justify-between gap-2.5 px-2.5 py-1.5 text-xs text-muted-foreground">
         <div>
@@ -75,7 +80,15 @@ export function BlockNode({ id, data, selected }: NodeProps<CanvasNode>) {
           ))}
         </div>
       </div>
-      {status && status !== 'succeeded' && <StatusBadge status={status} className="mx-2.5 mt-1 mb-1" />}
+      {status && status !== 'succeeded' && status !== 'running' && (
+        <div className="mx-2.5 mt-1 mb-1 flex items-center gap-1.5">
+          {status === 'skipped' ? (
+            <span className="text-xs text-muted-foreground">skipped</span>
+          ) : (
+            <StatusBadge status={status} />
+          )}
+        </div>
+      )}
       {data.runError && <p className="px-2.5 pb-2 text-xs break-words text-destructive">{data.runError}</p>}
     </div>
   )

@@ -1,12 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './client'
 import { queryKeys } from './keys'
-import type {
-  CreateDataFileRequest,
-  CreatePipelineRequest,
-  PipelineDetail,
-  RunDetail,
-} from './types'
+import type { CreateDataFileRequest, CreatePipelineRequest, PipelineDetail } from './types'
 
 export function useProjects() {
   return useQuery({
@@ -50,19 +45,6 @@ export function usePipeline(pipelineId: string | null) {
     queryFn: () => api.pipelines.get(pipelineId as string),
     enabled: pipelineId !== null && pipelineId !== 'new',
     meta: { errorMessage: 'Could not load the pipeline.' },
-  })
-}
-
-export function useRun(runId: string | null) {
-  return useQuery({
-    queryKey: queryKeys.run(runId ?? ''),
-    queryFn: () => api.runs.get(runId as string),
-    enabled: runId !== null,
-    meta: { errorMessage: 'Could not load the run.' },
-    refetchInterval: (query) => {
-      const status = (query.state.data as RunDetail | undefined)?.status
-      return status === 'pending' || status === 'running' ? 1000 : false
-    },
   })
 }
 
@@ -126,9 +108,8 @@ export function useCancelRun(projectId: string) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (runId: string) => api.runs.cancel(runId),
-    onSuccess: (summary) => {
+    onSuccess: () => {
       void client.invalidateQueries({ queryKey: queryKeys.projectContext(projectId) })
-      void client.invalidateQueries({ queryKey: queryKeys.run(summary.id) })
     },
   })
 }

@@ -158,7 +158,12 @@ export type RunStatus =
   | 'skipped'
 
 export type StartRunRequest = {
-  pipeline_id: string
+  /** Run a stored pipeline. Mutually exclusive with `definition`. */
+  pipeline_id?: string
+  /** Run an unsaved draft in place without storing it. */
+  definition?: PipelineDefinition
+  /** Project whose files and artifacts a draft run may use. */
+  project_id?: string
 }
 
 export type StartedRun = {
@@ -244,6 +249,15 @@ export type RunDetail = RunSummary & {
   logs: LogEntry[]
   events: RunEvent[]
 }
+
+/** A run event as delivered by the stream, carrying its append cursor. */
+export type StreamedRunEvent = RunEvent & { seq: number }
+
+/** One message of `GET /api/runs/{id}/stream` (`text/event-stream`). */
+export type RunStreamMessage =
+  | { type: 'run'; run_id: string; resumed_after: number }
+  | { type: 'event'; event: StreamedRunEvent }
+  | { type: 'snapshot'; run: RunDetail }
 
 export type ArtifactInfo = {
   id: string

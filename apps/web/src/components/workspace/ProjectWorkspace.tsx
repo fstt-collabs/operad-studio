@@ -74,9 +74,13 @@ function WorkspaceLayout() {
           hasPipeline={ws.pipelineId !== null && ws.pipelineId !== 'new'}
           saving={ws.saving}
           starting={ws.starting}
+          dirty={ws.dirty}
+          running={ws.running}
           onNameChange={ws.setName}
           onSave={ws.saveDraft}
           onRun={ws.startRunFlow}
+          onRunDraft={ws.startDraftRunFlow}
+          onCancel={() => void ws.cancelActive()}
           onOverflow={ws.handleOverflow}
         />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -93,10 +97,12 @@ function WorkspaceLayout() {
                   onRenamePipeline={ws.openRenamePipelineDialog}
                   onDeletePipeline={ws.requestDeletePipeline}
                   onUpload={ws.openUploadDialog}
-                  onOpenFile={ws.openFileDialog}
+                  canUseArtifact={ws.canUseArtifact}
+                  onOpenFile={ws.openFile}
+                  onUseArtifactId={ws.useArtifactId}
                   onDeleteFile={ws.requestDeleteFile}
-                  onOpenRun={ws.openRunDialog}
-                  onOpenArtifact={ws.openArtifactDialog}
+                  onOpenRun={ws.openRun}
+                  onOpenArtifact={ws.previewArtifact}
                 />
                 <ResizeHandle panel={ws.leftPanel} orientation="vertical" label="Resize resources" expandKey="ArrowRight" />
               </>
@@ -108,6 +114,7 @@ function WorkspaceLayout() {
                   edges={ws.edges}
                   validation={ws.validation}
                   running={ws.running}
+                  progress={runInfo ? { done: runInfo.done, total: runInfo.total } : null}
                   resetKey={ws.pipelineId ?? 'new'}
                   portFocus={ws.portFocus}
                   onNodesChange={ws.onNodesChange}
@@ -134,6 +141,7 @@ function WorkspaceLayout() {
                   onTabChange={(tab) => ws.updateRoute({ bottom: tab })}
                   run={ws.run}
                   running={ws.running}
+                  live={ws.live}
                   preview={ws.preview}
                   issues={ws.visibleIssues}
                   validating={ws.validating}
@@ -182,10 +190,11 @@ function WorkspaceLayout() {
           nodeCount={ws.nodeCount}
           edgeCount={ws.edgeCount}
           version={ws.health?.version ?? '—'}
+          live={ws.live}
           onCancel={() => void ws.cancelActive()}
           onIssues={() => { ws.showBottom(); ws.updateRoute({ bottom: 'issues' }) }}
           onOutput={ws.showBottom}
-          onRun={() => { ws.showBottom(); if (ws.run) ws.openRunDialog(ws.run) }}
+          onRun={() => { ws.showBottom(); if (ws.run) ws.updateRoute({ run: ws.run.id, bottom: 'logs' }) }}
         />
       </div>
       <DialogHost
@@ -197,23 +206,20 @@ function WorkspaceLayout() {
         blocks={ws.blocks}
         validation={ws.validation}
         selectedNode={ws.selectedNode}
-        canUseArtifact={ws.canUseArtifact}
         onNewPipeline={ws.newPipeline}
         onRenamePipeline={ws.renamePipeline}
-        onStartRun={() => void ws.proceedWithRun()}
+        onStartRun={(draft) => void (draft ? ws.runDraft() : ws.proceedWithRun())}
         onRenameProject={ws.renameProjectByName}
         onRequestDeleteProject={ws.requestDeleteProject}
         onCancelRuns={ws.cancelRuns}
         onOpenPipeline={ws.openPipeline}
         onOpenFile={ws.openFile}
-        onOpenArtifact={ws.openArtifactDialog}
-        onPreviewArtifact={ws.previewArtifact}
+        onOpenArtifact={ws.previewArtifact}
         onOpenRun={ws.openRun}
         onAddBlock={ws.addBlock}
         onSave={ws.saveDraft}
         onUpload={ws.openUploadDialog}
         onNewPipelineDialog={ws.openNewPipelineDialog}
-        onUseArtifactId={ws.useArtifactId}
         onFocusIssue={ws.focusIssue}
         onImport={ws.importDefinition}
       />

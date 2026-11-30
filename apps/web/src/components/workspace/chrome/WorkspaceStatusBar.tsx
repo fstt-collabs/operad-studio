@@ -3,14 +3,17 @@ import { CircleCheck, CircleX, Search, Square, TriangleAlert } from 'lucide-reac
 import type { RunStatus, ValidationIssue } from '@/api/types'
 import { StatusText } from '@/components/common/StatusText'
 import { Button } from '@/components/ui/button'
+import { RunProgress } from '@/components/workspace/run-output/RunProgress'
+import { cn } from '@/lib/utils'
 
-export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, version, onCancel, onIssues, onOutput, onRun }: {
+export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, version, live, onCancel, onIssues, onOutput, onRun }: {
   dirty: boolean
   issues: ValidationIssue[]
   run: { status: RunStatus; done: number; total: number; startedAt: string | null; finishedAt: string | null } | null
   nodeCount: number
   edgeCount: number
   version: string
+  live: boolean
   onCancel: () => void
   onIssues: () => void
   onOutput: () => void
@@ -39,9 +42,13 @@ export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, v
             <StatusText status={run.status} />
             <span>{run.done}/{run.total}</span>
             <RunClock startedAt={run.startedAt} finishedAt={run.finishedAt} />
+            {active && <LiveDot live={live} />}
           </Button>
         ) : (
           <span className="text-muted-foreground">No active run</span>
+        )}
+        {run && active && (
+          <RunProgress status={run.status} done={run.done} total={run.total} className="w-24 max-[899px]:hidden" />
         )}
         {active && (
           <Button size="xs" variant="outline" onClick={onCancel}>
@@ -63,11 +70,21 @@ export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, v
   )
 }
 
+function LiveDot({ live }: { live: boolean }) {
+  return (
+    <span
+      className={cn('size-1.5 rounded-full', live ? 'bg-success' : 'bg-muted-foreground')}
+      title={live ? 'Receiving live progress' : 'Connecting to the run stream'}
+      aria-label={live ? 'Live' : 'Connecting'}
+    />
+  )
+}
+
 function RunClock({ startedAt, finishedAt }: { startedAt: string | null; finishedAt: string | null }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (finishedAt) return
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    const timer = window.setInterval(() => setNow(Date.now()), 250)
     return () => window.clearInterval(timer)
   }, [finishedAt])
   if (!startedAt) return <>—</>

@@ -11,7 +11,6 @@ import type {
   ProjectInfo,
   ProjectSummary,
   RunDetail,
-  RunEvent,
   RunSummary,
   StartedRun,
   StartRunRequest,
@@ -145,13 +144,12 @@ export const api = {
       return request<RunSummary[]>(`/runs${query}`)
     },
     get: (runId: string) => request<RunDetail>(`/runs/${encodeURIComponent(runId)}`),
+    /** Live event stream for one run; resumes from `after` (an event id). */
+    streamUrl: (runId: string, after = 0) =>
+      `/api/runs/${encodeURIComponent(runId)}/stream${after > 0 ? `?after=${after}` : ''}`,
     cancel: (runId: string) =>
       request<RunSummary>(`/runs/${encodeURIComponent(runId)}/cancel`, {
         method: 'POST',
       }),
-    getEvents: async (runId: string): Promise<RunEvent[]> => {
-      const detail = await request<RunDetail>(`/runs/${encodeURIComponent(runId)}`)
-      return detail.events
-    },
   },
 }

@@ -1,6 +1,4 @@
 import type {
-  ArtifactInfo,
-  DataFileInfo,
   IssueSide,
   PipelineInfo,
   RunSummary,
@@ -25,10 +23,7 @@ export type DialogState =
   | { kind: 'pipeline'; mode: 'rename'; pipeline: PipelineInfo; name: string }
   | { kind: 'upload' }
   | { kind: 'import' }
-  | { kind: 'file'; file: DataFileInfo }
-  | { kind: 'artifact'; artifact: ArtifactInfo }
-  | { kind: 'run'; run: RunSummary }
-  | { kind: 'run-warning'; issues: ValidationIssue[] }
+  | { kind: 'run-warning'; issues: ValidationIssue[]; draft?: boolean }
   | { kind: 'validation'; issues: ValidationIssue[] }
   | { kind: 'settings' }
   | {

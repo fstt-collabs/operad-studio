@@ -1,22 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronRight, Copy, FileInput, FileOutput, Play, Save, Settings2, Trash2 } from 'lucide-react'
+import { ChevronRight, Copy, FileInput, FileOutput, Play, Save, Settings2, Square, Trash2 } from 'lucide-react'
 import { Spinner } from '@/components/common/Spinner'
 import { RowActions } from '@/components/common/RowActions'
 import { Button } from '@/components/ui/button'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { cn } from '@/lib/utils'
 
 export type OverflowAction = 'import' | 'duplicate' | 'export' | 'delete' | 'settings'
 
-export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, saving, starting, onNameChange, onSave, onRun, onOverflow }: {
+export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, saving, starting, dirty, running, onNameChange, onSave, onRun, onRunDraft, onCancel, onOverflow }: {
   projectName: string
   pipelineName: string
   hasPipeline: boolean
   saving: boolean
   starting: boolean
+  dirty: boolean
+  running: boolean
   onNameChange: (value: string) => void
   onSave: () => void
   onRun: () => void
+  onRunDraft: () => void
+  onCancel: () => void
   onOverflow: (action: OverflowAction) => void
 }) {
   const [draft, setDraft] = useState(pipelineName)
@@ -71,9 +76,32 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, saving
         <Button size="sm" variant="outline" onClick={onSave} disabled={saving || starting}>
           {saving ? <Spinner /> : <Save className="icon-align" aria-hidden />}Save
         </Button>
-        <Button size="sm" onClick={onRun} disabled={saving || starting}>
-          {starting ? <Spinner /> : <Play className="icon-align" aria-hidden />}Save &amp; run
-        </Button>
+        <div className="flex items-center gap-1.5">
+          {running ? (
+            <Button size="sm" variant="outline" onClick={onCancel} title="Cancel the running pipeline">
+              <Square className="icon-align" aria-hidden />Cancel
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={onRunDraft}
+              disabled={saving || starting}
+              title={dirty ? 'Run the current canvas without saving it (Ctrl+Enter)' : 'Run the pipeline without saving (Ctrl+Enter)'}
+            >
+              <Play className="icon-align" aria-hidden />Run
+            </Button>
+          )}
+          <Button
+            size="sm"
+            onClick={onRun}
+            disabled={saving || starting || running}
+            className={cn(running && 'opacity-60')}
+            title="Save the pipeline, then run it"
+          >
+            {starting ? <Spinner /> : <Play className="icon-align" aria-hidden />}Save &amp; run
+          </Button>
+        </div>
       </div>
     </header>
   )

@@ -1,3 +1,4 @@
+import json
 import time
 import uuid
 from collections.abc import Iterator, Mapping
@@ -232,6 +233,91 @@ def test_unknown_pipeline_is_rejected(client: TestClient) -> None:
 
     assert response.status_code == 404
     assert "missing" in response.json()["detail"]
+
+
+def test_inline_definition_runs_without_being_stored(client: TestClient) -> None:
+    project = client.post("/api/projects", json={"name": uuid.uuid4().hex}).json()
+
+    response = client.post(
+        "/api/runs",
+        json={"project_id": project["id"], "definition": _definition()},
+    )
+
+    assert response.status_code == 202
+    run_id = response.json()["run_id"]
+    detail = _wait_detail(client, run_id)
+    assert detail["status"] == "succeeded"
+    assert detail["pipeline"] == "demo"
+    # The draft run is linked to the project but stores no pipeline definition.
+    assert client.get(f"/api/projects/{project['id']}/pipelines").json() == []
+    with SessionLocal() as session:
+        run = session.get(PipelineRun, run_id)
+        assert run is not None and run.project_id == project["id"]
+
+
+def test_start_run_requires_exactly_one_source(client: TestClient) -> None:
+    both = client.post(
+        "/api/runs", json={"pipeline_id": "x", "definition": _definition()}
+    )
+    neither = client.post("/api/runs", json={})
+
+    assert both.status_code == 422
+    assert neither.status_code == 422
+
+
+def test_invalid_inline_definition_is_rejected(client: TestClient) -> None:
+    definition = _definition()
+    definition["blocks"].append(dict(definition["blocks"][0]))
+
+    response = client.post("/api/runs", json={"definition": definition})
+
+    assert response.status_code == 422
+    assert "load" in response.json()["detail"]
+
+
+def test_stream_sends_events_then_a_final_snapshot(client: TestClient) -> None:
+    run_id = client.post("/api/runs", json=_payload(client)).json()["run_id"]
+
+    kinds: list[str] = []
+    event_kinds: list[str] = []
+    final: dict[str, Any] = {}
+    with client.stream("GET", f"/api/runs/{run_id}/stream") as response:
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/event-stream")
+        name = ""
+        for line in response.iter_lines():
+            if line.startswith("event: "):
+                name = line.removeprefix("event: ")
+            elif line.startswith("data: "):
+                payload = json.loads(line.removeprefix("data: "))
+                kinds.append(name)
+                if name == "event":
+                    event_kinds.append(payload["kind"])
+                elif name == "snapshot":
+                    final = payload
+        assert response.headers["cache-control"] == "no-cache"
+
+    assert kinds[0] == "run"
+    assert event_kinds[0] == "run_started"
+    assert event_kinds[-1] == "run_finished"
+    assert final["status"] == "succeeded"
+    assert [block["status"] for block in final["blocks"]] == ["succeeded", "succeeded"]
+
+
+def test_stream_replays_only_events_after_the_cursor(client: TestClient) -> None:
+    run_id = client.post("/api/runs", json=_payload(client)).json()["run_id"]
+    _wait_detail(client, run_id)
+
+    with client.stream("GET", f"/api/runs/{run_id}/stream", params={"after": 10_000}) as response:
+        replayed = [
+            line for line in response.iter_lines() if line.startswith("event: event")
+        ]
+
+    assert replayed == []
+
+
+def test_stream_route_rejects_an_unknown_run(client: TestClient) -> None:
+    assert client.get("/api/runs/unknown/stream").status_code == 404
 
 
 def _stuck_api_runner(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
