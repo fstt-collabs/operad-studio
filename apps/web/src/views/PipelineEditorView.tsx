@@ -1,5 +1,5 @@
 import './editor.css'
-import { Blocks, ChevronRight, ListChecks, Play, Plus, Undo2, Workflow, X } from 'lucide-react'
+import { Blocks, ChevronRight, ListChecks, Play, Plus, Trash2, Undo2, Workflow, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   CSSProperties,
@@ -13,14 +13,19 @@ import {
   ConnectionLineType,
   Controls,
   ControlButton,
+  EdgeToolbar,
+  getSmoothStepPath,
   Handle,
   MiniMap,
   Position,
   ReactFlow,
+  SmoothStepEdge,
+  useReactFlow,
   useEdgesState,
   useNodesState,
   type Connection,
   type Edge,
+  type EdgeProps,
   type Node,
   type NodeProps,
   type ReactFlowInstance,
@@ -32,6 +37,7 @@ import { api } from '../api/client'
 import type {
   BlockDefinition,
   BlockInstance,
+  CanvasViewport,
   DataFileInfo,
   Link,
   PipelineDefinition,
@@ -73,10 +79,15 @@ type PipelineEditorViewProps = {
   runId?: string
 }
 
+const RUN_LOG_COLLAPSED_HEIGHT = 38
+const RUN_LOG_COLLAPSE_THRESHOLD = 96
+
 export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEditorViewProps) {
   const [panel, setPanel] = useState<'palette' | 'inspector' | null>(null)
   const [panelWidth, setPanelWidth] = useState(320)
   const panelResize = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
+  const [logHeight, setLogHeight] = useState(180)
+  const logResize = useRef<{ pointerId: number; startY: number; startHeight: number } | null>(null)
   const [search, setSearch] = useState('')
   const paletteTrigger = useRef<HTMLButtonElement>(null)
   const [projectName, setProjectName] = useState('')
@@ -94,6 +105,9 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   const [nodes, setNodes, onNodesChange] = useNodesState<PipelineCanvasNode>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [flowInstance, setFlowInstance] = useState<ReactFlowInstance<PipelineCanvasNode, Edge> | null>(null)
+  const [canvasViewport, setCanvasViewport] = useState<CanvasViewport | null>(null)
+  const restoredViewportFor = useRef<string | null>(null)
+  const suppressViewportSave = useRef(false)
   const [previousPositions, setPreviousPositions] = useState<Map<string, PipelineCanvasNode['position']> | null>(null)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [validation, setValidation] = useState<ValidationReport | null>(null)
@@ -123,6 +137,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   }, [setNodes])
 
   const nodeTypes = useMemo(() => ({ pipelineBlock: PipelineBlockNode }), [])
+  const edgeTypes = useMemo(() => ({ pipelineConnection: PipelineConnectionEdge }), [])
   const runResults = useMemo(
     () => new Map((runDetail?.blocks ?? []).map((block) => [block.block, block])),
     [runDetail],
@@ -145,8 +160,8 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
     [definitions],
   )
   const draft = useMemo(
-    () => makeDraft(name, nodes, edges),
-    [name, nodes, edges],
+    () => makeDraft(name, nodes, edges, canvasViewport),
+    [name, nodes, edges, canvasViewport],
   )
   const hasUnsavedChanges = savedSnapshot === null || serializeDraft(draft) !== savedSnapshot
   const isNewDraft = pipelineId === 'new' && !createdPipelineId
@@ -184,18 +199,21 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
           const loadedNodes = pipeline.definition.blocks.map((block, index) => {
             const definition = catalog.find((item) => item.id === block.block)
             if (!definition) return null
-            return createNode(block, definition, index, removeBlock)
+            return createNode(block, definition, index, removeBlock, block.position)
           }).filter((node): node is PipelineCanvasNode => node !== null)
           const loadedEdges = pipeline.definition.links.map((link) => linkToEdge(link))
           setNodes(loadedNodes)
           setEdges(loadedEdges)
-          setSavedSnapshot(serializeDraft(makeDraft(pipeline.name, loadedNodes, loadedEdges)))
+          const loadedViewport = pipeline.definition.viewport ?? null
+          setCanvasViewport(loadedViewport)
+          setSavedSnapshot(serializeDraft(makeDraft(pipeline.name, loadedNodes, loadedEdges, loadedViewport)))
         } else {
           setName('New pipeline')
           setRunDetail(null)
           setNodes([])
           setEdges([])
-          setSavedSnapshot(serializeDraft(makeDraft('New pipeline', [], [])))
+          setCanvasViewport(null)
+          setSavedSnapshot(serializeDraft(makeDraft('New pipeline', [], [], null)))
         }
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load the pipeline editor')
@@ -237,12 +255,21 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   }, [activeRun])
 
   useEffect(() => {
-    if (!flowInstance || nodes.length === 0) return
+    const routeKey = `${projectId}:${pipelineId}`
+    if (!flowInstance || loading || nodes.length === 0 || restoredViewportFor.current === routeKey) return
     const timer = window.setTimeout(() => {
-      void flowInstance.fitView({ duration: 180, padding: '8%' })
-    }, 180)
+      restoredViewportFor.current = routeKey
+      suppressViewportSave.current = true
+      const restore = canvasViewport
+        ? flowInstance.setViewport(canvasViewport, { duration: 0 })
+        : flowInstance.fitView({ duration: 180, padding: '8%' })
+      void restore.then(
+        () => { suppressViewportSave.current = false },
+        () => { suppressViewportSave.current = false },
+      )
+    }, 0)
     return () => window.clearTimeout(timer)
-  }, [flowInstance, nodes.length, panel, panelWidth])
+  }, [canvasViewport, flowInstance, loading, nodes.length, pipelineId, projectId])
 
   useEffect(() => {
     if (loading || definitions.length === 0) return
@@ -284,7 +311,7 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
   }
 
   function handleConnect(connection: Connection) {
-    setEdges((current) => addEdge({ ...connection, type: 'smoothstep' }, current))
+    setEdges((current) => addEdge({ ...connection, type: 'pipelineConnection' }, current))
     setSavedMessage(null)
   }
 
@@ -327,6 +354,62 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
     const delta = event.key === 'ArrowLeft' ? 16 : -16
     const maxWidth = Math.min(480, Math.max(240, window.innerWidth * 0.42))
     setPanelWidth((current) => Math.max(240, Math.min(maxWidth, current + delta)))
+  }
+
+  function beginLogResize(event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    logResize.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startHeight: logOpen ? logHeight : RUN_LOG_COLLAPSED_HEIGHT,
+    }
+  }
+
+  function updateLogResize(event: ReactPointerEvent<HTMLDivElement>) {
+    const start = logResize.current
+    if (!start || start.pointerId !== event.pointerId) return
+    const requestedHeight = start.startHeight + start.startY - event.clientY
+    if (requestedHeight < RUN_LOG_COLLAPSE_THRESHOLD) {
+      setLogOpen(false)
+      return
+    }
+    const maxHeight = Math.min(480, Math.max(120, window.innerHeight * 0.55))
+    setLogHeight(Math.min(maxHeight, requestedHeight))
+    setLogOpen(true)
+  }
+
+  function finishLogResize(event: ReactPointerEvent<HTMLDivElement>) {
+    if (logResize.current?.pointerId !== event.pointerId) return
+    logResize.current = null
+    event.currentTarget.releasePointerCapture(event.pointerId)
+  }
+
+  function handleLogResizeKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    const maxHeight = Math.min(480, Math.max(120, window.innerHeight * 0.55))
+    if (event.key === 'Home') {
+      setLogOpen(false)
+      return
+    }
+    if (event.key === 'End') {
+      setLogHeight(maxHeight)
+      setLogOpen(true)
+      return
+    }
+    if (event.key === 'ArrowUp' && !logOpen) {
+      setLogHeight(RUN_LOG_COLLAPSE_THRESHOLD + 16)
+      setLogOpen(true)
+      return
+    }
+    if (!logOpen) return
+    if (event.key === 'ArrowDown' && logHeight <= RUN_LOG_COLLAPSE_THRESHOLD + 16) {
+      setLogOpen(false)
+      return
+    }
+    const delta = event.key === 'ArrowUp' ? 16 : -16
+    setLogHeight((current) => Math.min(maxHeight, current + delta))
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
@@ -540,17 +623,25 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
           <ReactFlow
             nodes={displayNodes}
             edges={edges}
+            defaultEdgeOptions={{ type: 'pipelineConnection', selectable: true, deletable: true, focusable: true, interactionWidth: 32 }}
             nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
+            onEdgesDelete={() => setSavedMessage(null)}
             onConnect={handleConnect}
+            deleteKeyCode={['Backspace', 'Delete']}
+            edgesFocusable
+            elementsSelectable
             onInit={setFlowInstance}
+            onMoveEnd={(_event, viewport) => {
+              if (!suppressViewportSave.current) setCanvasViewport(viewport)
+            }}
             onDrop={handleDrop}
             onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move' }}
             onNodeClick={(_event, node) => { setSelectedNodeId(node.id); setPanel('inspector') }}
             onPaneClick={() => { setSelectedNodeId(null); setPanel(null) }}
             isValidConnection={(connection) => isConnectionCompatible(connection, nodes, definitionById, edges)}
-            fitView
             minZoom={0.2}
             connectionLineType={ConnectionLineType.SmoothStep}
             aria-label="Pipeline canvas"
@@ -629,7 +720,23 @@ export function PipelineEditorView({ projectId, pipelineId, runId }: PipelineEdi
           </CardContent>
         </Card>}
       </div>
-      <details className="editor-logs" open={logOpen} onToggle={(event) => setLogOpen(event.currentTarget.open)}>
+      <div
+        role="separator"
+        aria-label="Resize run log"
+        title="Drag to resize; drag down to collapse"
+        aria-orientation="horizontal"
+        aria-valuemin={RUN_LOG_COLLAPSED_HEIGHT}
+        aria-valuemax={Math.round(Math.min(480, Math.max(120, window.innerHeight * 0.55)))}
+        aria-valuenow={Math.round(logOpen ? logHeight : RUN_LOG_COLLAPSED_HEIGHT)}
+        tabIndex={0}
+        className="editor-log-resizer"
+        onPointerDown={beginLogResize}
+        onPointerMove={updateLogResize}
+        onPointerUp={finishLogResize}
+        onPointerCancel={finishLogResize}
+        onKeyDown={handleLogResizeKeyDown}
+      />
+      <details className="editor-logs" style={logOpen ? { '--editor-log-height': `${logHeight}px` } as CSSProperties : undefined} open={logOpen} onToggle={(event) => setLogOpen(event.currentTarget.open)}>
         <summary>Run log <span aria-live="polite">{logStatus && <Badge variant={runStatusVariant(logStatus)} className="capitalize">{logStatus}</Badge>}</span></summary>
         {logError && <p role="status">{logError}</p>}
         {runDetail?.blocks.filter((block) => block.error).map((block) => <p key={block.block} className="text-destructive"><strong>{block.block}</strong> {block.error}</p>)}
@@ -670,6 +777,55 @@ function PipelineBlockNode({ id, data, selected }: NodeProps<PipelineCanvasNode>
       </div>
     </div>
   )
+}
+
+function PipelineConnectionEdge({
+  id,
+  selected,
+  sourceX,
+  sourceY,
+  sourcePosition,
+  targetX,
+  targetY,
+  targetPosition,
+  markerEnd,
+  markerStart,
+  style,
+  interactionWidth,
+}: EdgeProps<Edge>) {
+  const { deleteElements } = useReactFlow()
+  const [, labelX, labelY] = getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition })
+
+  return <>
+    <SmoothStepEdge
+      id={id}
+      sourceX={sourceX}
+      sourceY={sourceY}
+      sourcePosition={sourcePosition}
+      targetX={targetX}
+      targetY={targetY}
+      targetPosition={targetPosition}
+      markerEnd={markerEnd}
+      markerStart={markerStart}
+      style={style}
+      interactionWidth={interactionWidth}
+    />
+    <EdgeToolbar edgeId={id} x={labelX} y={labelY} isVisible={selected} alignY="top">
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="destructive"
+        aria-label="Delete connection"
+        title="Delete connection"
+        onClick={(event) => {
+          event.stopPropagation()
+          void deleteElements({ edges: [{ id }] })
+        }}
+      >
+        <Trash2 />
+      </Button>
+    </EdgeToolbar>
+  </>
 }
 
 type ConfigInputProps = {
@@ -802,7 +958,7 @@ function createNode(
   definition: BlockDefinition,
   index: number,
   onRemove: (id: string) => void,
-  position?: { x: number; y: number },
+  position?: { x: number; y: number } | null,
 ): PipelineCanvasNode {
   return {
     id: instance.id,
@@ -823,11 +979,16 @@ function linkToEdge(link: Link): Edge {
     sourceHandle: `out:${link.source.port}`,
     target: link.target.block,
     targetHandle: `in:${link.target.port}`,
-    type: 'smoothstep',
+    type: 'pipelineConnection',
   }
 }
 
-function makeDraft(name: string, nodes: PipelineCanvasNode[], edges: Edge[]): PipelineDefinition {
+function makeDraft(
+  name: string,
+  nodes: PipelineCanvasNode[],
+  edges: Edge[],
+  viewport: CanvasViewport | null,
+): PipelineDefinition {
   const links: Link[] = edges.flatMap((edge) => {
     const sourcePort = edge.sourceHandle?.replace(/^out:/, '')
     const targetPort = edge.targetHandle?.replace(/^in:/, '')
@@ -839,8 +1000,14 @@ function makeDraft(name: string, nodes: PipelineCanvasNode[], edges: Edge[]): Pi
   })
   return {
     name: name.trim(),
-    blocks: nodes.map((node) => ({ id: node.id, block: node.data.definition.id, config: node.data.config })),
+    blocks: nodes.map((node) => ({
+      id: node.id,
+      block: node.data.definition.id,
+      config: node.data.config,
+      position: node.position,
+    })),
     links,
+    ...(viewport ? { viewport } : {}),
   }
 }
 
