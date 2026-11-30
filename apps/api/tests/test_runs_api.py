@@ -19,7 +19,14 @@ from operad_studio.api.models import (
     RunEventRecord,
 )
 from operad_studio.api.run_store import RunStore
-from operad_studio.blocks import ANY, BlockDefinition, BlockRunnerRegistry, Port
+from operad_studio.blocks import (
+    ANY,
+    BlockDefinition,
+    BlockRunnerRegistry,
+    Metrics,
+    Port,
+    builtin_registry,
+)
 from operad_studio.migrations.runner import migrate
 from operad_studio.pipelines import PipelineExecutor, RunStatus
 from operad_studio.runs.recorder import RunRecorder
@@ -118,7 +125,7 @@ def test_list_and_detail_routes(client: TestClient) -> None:
     assert client.get("/api/runs/unknown").status_code == 404
 
 
-def test_run_detail_exposes_persisted_evaluation_metrics(client: TestClient) -> None:
+def test_run_detail_keeps_persisted_evaluation_metrics(client: TestClient) -> None:
     supervisor = app.state.supervisor
     recorder = RunRecorder(run_id=uuid.uuid4().hex)
     recorder.subscribe(supervisor.store.observer(recorder))
@@ -128,20 +135,72 @@ def test_run_detail_exposes_persisted_evaluation_metrics(client: TestClient) -> 
     recorder.finish_block(
         "evaluate",
         status=RunStatus.SUCCEEDED,
-        outputs={"metrics": {"kind": "metrics", "values": {"accuracy": 0.9, "roc_auc": None}}},
+        outputs={
+            "metrics": {
+                "kind": "metrics",
+                "values": {"accuracy": 0.9, "roc_auc": None, "trained": True, "notes": "n/a"},
+            }
+        },
     )
     recorder.finish_run(RunStatus.SUCCEEDED)
 
     response = client.get(f"/api/runs/{recorder.run_id}")
 
     assert response.status_code == 200
-    assert response.json()["metrics"] == [
-        {
-            "block": "evaluate",
-            "status": "succeeded",
-            "values": {"accuracy": 0.9, "roc_auc": None},
-        }
-    ]
+    block = response.json()["blocks"][0]
+    assert block["block"] == "evaluate"
+    assert block["outputs"]["metrics"] == {
+        "kind": "metrics",
+        "values": {"accuracy": 0.9, "roc_auc": None, "trained": True, "notes": "n/a"},
+    }
+
+
+def _metrics_api_runner(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Produce a real Metrics value through the executor."""
+    return {"metrics": Metrics(values={"accuracy": 0.75, "roc_auc": None})}
+
+
+def test_run_detail_keeps_metrics_from_executed_pipeline(client: TestClient) -> None:
+    definition = BlockDefinition(
+        id="score",
+        name="Score",
+        version="1.0.0",
+        outputs=(Port(name="metrics", data_type=ANY),),
+    )
+    registry = builtin_registry()
+    registry.register(definition)
+    runner_registry = BlockRunnerRegistry()
+    runner_registry.register("score", _metrics_api_runner)
+    supervisor = RunSupervisor(
+        executor=PipelineExecutor(runner_registry),
+        store=RunStore(),
+        isolate=False,
+    )
+    original_supervisor = app.state.supervisor
+    original_registry = app.state.block_registry
+    app.state.supervisor = supervisor
+    app.state.block_registry = registry
+    try:
+        pipeline_id = _store_pipeline(
+            client,
+            {
+                "name": "metrics-run",
+                "blocks": [{"id": "score", "block": "score", "config": {}}],
+                "links": [],
+            },
+        )
+        run_id = client.post("/api/runs", json={"pipeline_id": pipeline_id}).json()["run_id"]
+        detail = _wait_detail(client, run_id)
+    finally:
+        supervisor.shutdown(wait=True)
+        app.state.supervisor = original_supervisor
+        app.state.block_registry = original_registry
+
+    assert detail["status"] == "succeeded"
+    assert detail["blocks"][0]["outputs"]["metrics"] == {
+        "kind": "metrics",
+        "values": {"accuracy": 0.75, "roc_auc": None},
+    }
 
 
 def test_started_run_is_linked_to_the_pipeline_project(client: TestClient) -> None:
