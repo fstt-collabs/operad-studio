@@ -439,7 +439,7 @@ function SettingsDialog({ name, onRename, onDelete, onClose }: {
           <Input id="project-name" value={nextName} maxLength={100} onChange={(event) => setNextName(event.target.value)} required />
         </div>
         <DialogFooter>
-          <Button type="button" variant="destructive" onClick={onDelete}>Delete project</Button>
+          <Button type="button" variant="destructive" className="ws-danger" onClick={onDelete}>Delete project</Button>
           <Button type="submit">Save name</Button>
         </DialogFooter>
       </form>
@@ -495,7 +495,7 @@ function ConfirmDialog({ title, message, confirmLabel, activeRuns, onCancelRuns,
       )}
       <AlertDialogFooter>
         <AlertDialogCancel onClick={onCancel}>Cancel</AlertDialogCancel>
-        <AlertDialogAction variant="destructive" disabled={busy || blocked} onClick={() => void confirm()}>{confirmLabel}</AlertDialogAction>
+        <AlertDialogAction className="ws-danger" variant="destructive" disabled={busy || blocked} onClick={() => void confirm()}>{confirmLabel}</AlertDialogAction>
       </AlertDialogFooter>
     </>
   )

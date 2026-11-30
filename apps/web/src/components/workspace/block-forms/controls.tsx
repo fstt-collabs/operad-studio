@@ -17,12 +17,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { SchemaValue } from '../../../lib/blocks'
-import { NONE_VALUE, asArray, asRecord, displayed, parseList, parseUnion, type FieldSpec } from './schema'
+import { NONE_VALUE, asArray, asRecord, descriptionText, displayed, parseList, parseUnion, type FieldSpec } from './schema'
 
 export type ControlProps = {
   spec: FieldSpec
   value: unknown
   choices?: Array<{ value: string; label: string }>
+  describedBy?: string
   onChange: (value: unknown) => void
 }
 
@@ -34,45 +35,55 @@ export function FieldShell({ spec, inline = false, resettable, onReset, children
   children: ReactNode
 }) {
   const id = `field-${spec.key}`
-  const label = <FieldLabel htmlFor={id} className="text-xs">{spec.label}{spec.required && <span className="ws-required"> *</span>}</FieldLabel>
+  const descriptionId = `${id}-description`
+  const label = (
+    <FieldLabel htmlFor={id} className="ws-insp-label">
+      {spec.label}{spec.required && <span className="ws-required" aria-hidden> *</span>}
+    </FieldLabel>
+  )
   const reset = resettable
-    ? <InputGroupButton type="button" size="icon-xs" variant="ghost" title="Reset to default" aria-label={`Reset ${spec.label} to default`} onClick={onReset}><RotateCcw /></InputGroupButton>
+    ? (
+      <InputGroupButton type="button" size="icon-xs" variant="ghost" title="Reset to default" aria-label={`Reset ${spec.label} to default`} onClick={onReset}>
+        <RotateCcw />
+      </InputGroupButton>
+    )
     : null
-  const description = spec.description ? <FieldDescription className="text-[.68rem]">{spec.description}</FieldDescription> : null
+  const text = descriptionText(spec)
+  const description = text
+    ? <FieldDescription id={descriptionId} className="ws-insp-description">{text}</FieldDescription>
+    : null
 
   if (inline) {
     return (
-      <Field orientation="horizontal" className="gap-1">
+      <Field orientation="horizontal" className="ws-insp-field is-inline">
         {children}
-        <FieldContent className="gap-0.5">{label}{description}</FieldContent>
+        <FieldContent className="ws-insp-inline-content">{label}{description}</FieldContent>
         {reset}
       </Field>
     )
   }
   return (
-    <Field className="gap-1">
-      <div className="flex items-center justify-between gap-1">
-        {label}
-        {reset}
-      </div>
+    <Field className="ws-insp-field">
+      <div className="ws-insp-label-row">{label}{reset}</div>
       {children}
       {description}
     </Field>
   )
 }
 
-export function BooleanControl({ spec, value, onChange }: ControlProps) {
+export function BooleanControl({ spec, value, onChange, describedBy }: ControlProps) {
   return (
     <Switch
       id={`field-${spec.key}`}
       size="sm"
       checked={value === true}
       onCheckedChange={(checked) => onChange(checked)}
+      aria-describedby={describedBy}
     />
   )
 }
 
-export function EnumControl({ spec, value, onChange }: ControlProps) {
+export function EnumControl({ spec, value, onChange, describedBy }: ControlProps) {
   const values = spec.enumValues ?? []
   const items = values.map((option, index) => ({ value: String(index), label: String(option) }))
   if (spec.nullable) items.push({ value: NONE_VALUE, label: 'None' })
@@ -92,7 +103,7 @@ export function EnumControl({ spec, value, onChange }: ControlProps) {
       }}
       items={Object.fromEntries(items.map((item) => [item.value, item.label]))}
     >
-      <SelectTrigger id={`field-${spec.key}`} className="w-full">
+      <SelectTrigger id={`field-${spec.key}`} className="w-full" aria-describedby={describedBy}>
         <SelectValue placeholder="Choose…" />
       </SelectTrigger>
       <SelectContent>
@@ -102,7 +113,7 @@ export function EnumControl({ spec, value, onChange }: ControlProps) {
   )
 }
 
-export function NumberControl({ spec, value, onChange }: ControlProps) {
+export function NumberControl({ spec, value, onChange, describedBy }: ControlProps) {
   return (
     <InputGroup>
       <InputGroupInput
@@ -113,6 +124,7 @@ export function NumberControl({ spec, value, onChange }: ControlProps) {
         max={spec.max}
         required={spec.required}
         value={displayed(value)}
+        aria-describedby={describedBy}
         onChange={(event) => {
           const text = event.target.value
           if (text === '') { onChange(spec.nullable ? null : undefined); return }
@@ -124,7 +136,7 @@ export function NumberControl({ spec, value, onChange }: ControlProps) {
   )
 }
 
-export function TextControl({ spec, value, onChange }: ControlProps) {
+export function TextControl({ spec, value, onChange, describedBy }: ControlProps) {
   return (
     <InputGroup>
       <InputGroupInput
@@ -133,6 +145,7 @@ export function TextControl({ spec, value, onChange }: ControlProps) {
         pattern={spec.pattern}
         required={spec.required}
         value={displayed(value)}
+        aria-describedby={describedBy}
         onChange={(event) => {
           const text = event.target.value
           onChange(text === '' ? (spec.nullable ? null : undefined) : text)
@@ -142,7 +155,7 @@ export function TextControl({ spec, value, onChange }: ControlProps) {
   )
 }
 
-export function UnionControl({ spec, value, onChange }: ControlProps) {
+export function UnionControl({ spec, value, onChange, describedBy }: ControlProps) {
   const listId = `field-${spec.key}-options`
   return (
     <>
@@ -151,6 +164,7 @@ export function UnionControl({ spec, value, onChange }: ControlProps) {
           id={`field-${spec.key}`}
           list={spec.choices?.length ? listId : undefined}
           value={displayed(value)}
+          aria-describedby={describedBy}
           onChange={(event) => onChange(parseUnion(event.target.value, spec))}
         />
       </InputGroup>
@@ -163,7 +177,7 @@ export function UnionControl({ spec, value, onChange }: ControlProps) {
   )
 }
 
-export function ArrayControl({ spec, value, onChange }: ControlProps) {
+export function ArrayControl({ spec, value, onChange, describedBy }: ControlProps) {
   const current = asArray(value)
   if (spec.itemsEnum?.length) {
     return (
@@ -179,6 +193,7 @@ export function ArrayControl({ spec, value, onChange }: ControlProps) {
             .filter((option): option is SchemaValue => option !== undefined)
           onChange(chosen)
         }}
+        aria-describedby={describedBy}
       >
         {spec.itemsEnum.map((option) => (
           <ToggleGroupItem key={String(option)} value={String(option)} className="text-[.7rem]">
@@ -194,13 +209,14 @@ export function ArrayControl({ spec, value, onChange }: ControlProps) {
         id={`field-${spec.key}`}
         rows={2}
         value={current.join(', ')}
+        aria-describedby={describedBy}
         onChange={(event) => onChange(parseList(event.target.value, spec.itemsType))}
       />
     </InputGroup>
   )
 }
 
-export function ReferenceControl({ spec, value, choices, onChange }: ControlProps) {
+export function ReferenceControl({ spec, value, choices, onChange, describedBy }: ControlProps) {
   const items = [...(choices ?? [])]
   if (value !== null && value !== undefined && !items.some((item) => item.value === String(value))) {
     items.unshift({ value: String(value), label: String(value) })
@@ -213,7 +229,7 @@ export function ReferenceControl({ spec, value, choices, onChange }: ControlProp
       onValueChange={(next) => onChange(next === NONE_VALUE ? undefined : next)}
       items={Object.fromEntries(items.map((item) => [item.value, item.label]))}
     >
-      <SelectTrigger id={`field-${spec.key}`} className="w-full">
+      <SelectTrigger id={`field-${spec.key}`} className="w-full" aria-describedby={describedBy}>
         <SelectValue placeholder={spec.kind === 'file' ? 'Choose a file…' : 'Choose an artifact…'} />
       </SelectTrigger>
       <SelectContent>
@@ -223,10 +239,10 @@ export function ReferenceControl({ spec, value, choices, onChange }: ControlProp
   )
 }
 
-export function ObjectControl({ spec, value, onChange }: ControlProps) {
+export function ObjectControl({ spec, value, onChange, describedBy }: ControlProps) {
   return spec.additionalProperties
-    ? <MappingControl spec={spec} value={value} onChange={onChange} />
-    : <JsonControl value={value} onChange={onChange} />
+    ? <MappingControl spec={spec} value={value} onChange={onChange} describedBy={describedBy} />
+    : <JsonControl value={value} onChange={onChange} describedBy={describedBy} />
 }
 
 function MappingControl({ spec, value, onChange }: ControlProps) {
@@ -305,7 +321,7 @@ function MappingControl({ spec, value, onChange }: ControlProps) {
   )
 }
 
-function JsonControl({ value, onChange }: { value: unknown; onChange: (value: unknown) => void }) {
+function JsonControl({ value, onChange, describedBy }: { value: unknown; onChange: (value: unknown) => void; describedBy?: string }) {
   const [text, setText] = useState(() => JSON.stringify(value ?? {}, null, 2))
   const [invalid, setInvalid] = useState(false)
   const committed = useRef<unknown>(value)
@@ -336,7 +352,7 @@ function JsonControl({ value, onChange }: { value: unknown; onChange: (value: un
 
   return (
     <InputGroup>
-      <InputGroupTextarea className="ws-code" rows={3} value={text} aria-invalid={invalid} onChange={(event) => commit(event.target.value)} />
+      <InputGroupTextarea className="ws-code" rows={3} value={text} aria-invalid={invalid} aria-describedby={describedBy} onChange={(event) => commit(event.target.value)} />
     </InputGroup>
   )
 }

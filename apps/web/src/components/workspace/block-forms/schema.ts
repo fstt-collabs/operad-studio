@@ -128,6 +128,19 @@ export function describeField(key: string, field: ConfigField, required: boolean
   return spec
 }
 
+function constraintText(spec: FieldSpec): string | null {
+  if (spec.min !== undefined && spec.max !== undefined) return `${spec.min} to ${spec.max}`
+  if (spec.min !== undefined) return `At least ${spec.min}`
+  if (spec.max !== undefined) return `At most ${spec.max}`
+  if (spec.minLength !== undefined) return `At least ${spec.minLength} character${spec.minLength === 1 ? '' : 's'}`
+  if (spec.pattern) return `Pattern: ${spec.pattern}`
+  return null
+}
+
+export function descriptionText(spec: FieldSpec): string | null {
+  return [spec.description, constraintText(spec)].filter(Boolean).join(' · ') || null
+}
+
 export function displayed(value: unknown): string {
   return value === null || value === undefined ? '' : String(value)
 }
