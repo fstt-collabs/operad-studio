@@ -45,10 +45,19 @@
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
-  --shadow-raised: var(--shadow-raised);
-  --shadow-raised-sm: var(--shadow-raised-sm);
-  --shadow-inset: var(--shadow-inset);
-  --shadow-pressed: var(--shadow-pressed);
+  /* Flat theme: all elevation is defined here and resolves to no shadow.
+     Custom and stock shadow utilities are no-ops so surfaces read flat. */
+  --shadow-2xs: 0 0 #0000;
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow-md: 0 0 #0000;
+  --shadow-lg: 0 0 #0000;
+  --shadow-xl: 0 0 #0000;
+  --shadow-2xl: 0 0 #0000;
+  --shadow-raised: 0 0 #0000;
+  --shadow-raised-sm: 0 0 #0000;
+  --shadow-inset: 0 0 #0000;
+  --shadow-pressed: 0 0 #0000;
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
@@ -89,26 +98,6 @@
   translate: 0 1.5px;
 }
 
-@layer components {
-  .view-container {
-    @apply flex flex-col gap-6;
-  }
-
-  .page-header {
-    padding-top: clamp(0.4rem, 3vw, 1.5rem);
-  }
-
-  .page-header h1 {
-    @apply mt-1.5 break-words font-bold tracking-tight;
-    font-size: clamp(1.5rem, 3vw, 2rem);
-    line-height: 1.05;
-  }
-
-  .lede {
-    @apply mt-3.5 max-w-[68ch] text-muted-foreground;
-  }
-}
-
 :root {
   color-scheme: light;
   --background: oklch(0.925 0.006 285);
@@ -136,20 +125,6 @@
   --chart-3: oklch(0.439 0.01 285);
   --chart-4: oklch(0.371 0.01 285);
   --chart-5: oklch(0.269 0.01 285);
-  --shadow-raised:
-    inset 0 1px 0 oklch(1 0 0 / 0.75),
-    0 1px 2px oklch(0.25 0.01 285 / 0.07),
-    0 10px 26px oklch(0.25 0.01 285 / 0.1);
-  --shadow-raised-sm:
-    inset 0 1px 0 oklch(1 0 0 / 0.7),
-    0 1px 2px oklch(0.25 0.01 285 / 0.06),
-    0 3px 10px oklch(0.25 0.01 285 / 0.08);
-  --shadow-inset:
-    inset 0 1px 3px oklch(0.25 0.01 285 / 0.12),
-    inset 0 -1px 0 oklch(1 0 0 / 0.6);
-  --shadow-pressed:
-    inset 0 1px 3px oklch(0.25 0.01 285 / 0.16),
-    inset 0 0 0 1000px oklch(0.25 0.01 285 / 0.04);
   --radius: 0.75rem;
   --sidebar: oklch(0.92 0.006 285);
   --sidebar-foreground: oklch(0.2 0.01 285);
@@ -188,20 +163,6 @@
   --chart-3: oklch(0.52 0.01 285);
   --chart-4: oklch(0.42 0.01 285);
   --chart-5: oklch(0.34 0.01 285);
-  --shadow-raised:
-    inset 0 1px 0 oklch(1 0 0 / 0.09),
-    0 1px 2px oklch(0 0 0 / 0.35),
-    0 12px 28px oklch(0 0 0 / 0.42);
-  --shadow-raised-sm:
-    inset 0 1px 0 oklch(1 0 0 / 0.07),
-    0 1px 2px oklch(0 0 0 / 0.3),
-    0 3px 10px oklch(0 0 0 / 0.32);
-  --shadow-inset:
-    inset 0 1px 3px oklch(0 0 0 / 0.42),
-    inset 0 -1px 0 oklch(1 0 0 / 0.05);
-  --shadow-pressed:
-    inset 0 1px 3px oklch(0 0 0 / 0.45),
-    inset 0 0 0 1000px oklch(0 0 0 / 0.12);
   --sidebar: oklch(0.24 0.007 285);
   --sidebar-foreground: oklch(0.95 0.004 285);
   --sidebar-primary: oklch(0.62 0.14 280);
@@ -211,225 +172,22 @@
   --sidebar-border: oklch(1 0 0 / 11%);
   --sidebar-ring: oklch(0.66 0.01 285);
 }
-/* ---- Soft, raised surfaces ------------------------------------------ */
+/* ---- Flat surfaces --------------------------------------------------- */
 
+/* Depth comes from a 1px border and background layering only, never from
+   shadows or gradients, so cards, panels, and overlays all read flat. */
 @utility surface {
-  @apply rounded-xl bg-card shadow-raised-sm;
-  background-image: linear-gradient(
-    to bottom,
-    color-mix(in oklab, var(--card) 94%, white),
-    color-mix(in oklab, var(--card) 97%, var(--foreground))
-  );
+  @apply rounded-xl border border-border bg-card;
 }
 
 @utility surface-raised {
-  @apply rounded-xl bg-card shadow-raised ring-1 ring-foreground/5;
-  background-image: linear-gradient(
-    to bottom,
-    color-mix(in oklab, var(--card) 94%, white),
-    color-mix(in oklab, var(--card) 97%, var(--foreground))
-  );
+  @apply rounded-xl border border-border bg-popover;
 }
 
-[data-slot="dropdown-menu-content"],
-[data-slot="select-content"] {
-  background-image: linear-gradient(
-    to bottom,
-    color-mix(in oklab, var(--popover) 94%, white),
-    color-mix(in oklab, var(--popover) 97%, var(--foreground))
-  );
+/* Sonner ships literal drop shadows in its own stylesheet, so flatten the
+   toasts here while keeping their borders and focus rings. */
+[data-sonner-toast][data-styled="true"],
+[data-sonner-toast][data-styled="true"] [data-close-button] {
+  box-shadow: none;
 }
 
-/* ---- Landing shell -------------------------------------------------- */
-
-.landing-shell { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); min-height: 100svh; }
-.landing-rail {
-  position: sticky;
-  top: 0;
-  height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: .5rem;
-  padding: .85rem .5rem;
-  border-right: 1px solid var(--border);
-  background: var(--sidebar);
-}
-.landing-rail__brand {
-  display: grid;
-  place-items: center;
-  color: var(--primary);
-  border-radius: .7rem;
-  outline-offset: 3px;
-}
-.landing-rail__bottom { margin-top: auto; display: flex; flex-direction: column; align-items: center; }
-
-.landing-main {
-  width: 100%;
-  max-width: 80rem;
-  margin-inline: auto;
-  padding: clamp(1.75rem, 4vw, 3rem) clamp(1rem, 3vw, 2.5rem) 2.5rem;
-  display: flex;
-  flex-direction: column;
-  gap: 2rem;
-  min-width: 0;
-}
-.landing-hero { display: flex; flex-direction: column; gap: .8rem; }
-.landing-title {
-  font-size: clamp(2rem, 4vw, 2.75rem);
-  font-weight: 550;
-  letter-spacing: -.045em;
-  line-height: 1.05;
-}
-.landing-lede { max-width: 52ch; color: var(--muted-foreground); font-size: .9rem; line-height: 1.6; }
-.landing-meta { font-size: .78rem; color: var(--muted-foreground); }
-
-.projects-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1rem 1.5rem;
-}
-.projects-header .landing-hero { gap: .55rem; }
-
-.projects-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: .75rem 1rem;
-}
-.projects-toolbar__actions {
-  display: flex;
-  flex: 1 1 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: .6rem;
-}
-.projects-search { position: relative; flex: 0 1 16rem; min-width: 10rem; }
-.projects-search input { width: 100%; }
-.projects-sort { width: 9.5rem; }
-.projects-count { font-size: .8rem; color: var(--muted-foreground); }
-
-.projects-pagination {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: .75rem 1rem;
-  font-size: .8rem;
-  color: var(--muted-foreground);
-}
-.projects-pagination__controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.projects-pagination__page { font-variant-numeric: tabular-nums; }
-
-/* ---- Project cards -------------------------------------------------- */
-
-.project-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
-  gap: 1rem;
-}
-.project-card {
-  position: relative;
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: 1rem;
-  transition: border-color .16s ease, box-shadow .16s ease;
-}
-.project-card:hover {
-  border-color: color-mix(in oklab, var(--accent) 40%, var(--border));
-  box-shadow: var(--shadow-raised);
-}
-.project-card:focus-within { border-color: var(--ring); }
-.project-card__link {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 1.1rem;
-  min-width: 0;
-  padding: 1rem 1.1rem;
-  border-radius: inherit;
-  color: inherit;
-  outline-offset: 3px;
-  text-decoration: none;
-}
-.project-card__head { display: flex; align-items: center; gap: .8rem; min-width: 0; padding-right: 1.75rem; }
-.project-card__heading { display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
-.project-card__title {
-  font-size: 1rem;
-  font-weight: 600;
-  letter-spacing: -.02em;
-  overflow-wrap: anywhere;
-}
-.project-card__dates {
-  display: flex;
-  flex-direction: column;
-  gap: .1rem;
-  font-size: .75rem;
-  color: var(--muted-foreground);
-}
-
-.project-art {
-  display: grid;
-  flex: 0 0 2.5rem;
-  height: 2.5rem;
-  place-items: center;
-  border: 1px solid color-mix(in oklab, var(--accent) 22%, var(--border));
-  border-radius: .7rem;
-  background: color-mix(in oklab, var(--accent) 12%, var(--card));
-  box-shadow: inset 0 1px 3px color-mix(in oklab, var(--foreground) 9%, transparent);
-  color: color-mix(in oklab, var(--accent) 70%, var(--foreground));
-}
-.project-card__stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .35rem .9rem;
-  border-top: 1px solid var(--border);
-  padding-top: .75rem;
-  font-size: .75rem;
-  color: var(--muted-foreground);
-}
-.project-card__stat { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
-.project-card__stat svg { color: color-mix(in oklab, var(--accent) 45%, var(--muted-foreground)); }
-.project-card__stat strong { font-weight: 600; color: var(--foreground); }
-
-.project-card__menu {
-  position: absolute;
-  top: .6rem;
-  right: .6rem;
-  z-index: 2;
-  opacity: .85;
-  transition: opacity .15s ease;
-}
-.project-card:hover .project-card__menu,
-.project-card:focus-within .project-card__menu { opacity: 1; }
-
-.project-skeleton__art { flex: 0 0 2.5rem; height: 2.5rem; border-radius: .7rem; background: var(--muted); }
-.project-skeleton__line { height: .6rem; border-radius: 9999px; background: var(--muted); }
-
-.empty-panel {
-  @apply surface;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: .85rem;
-  border: 1px dashed var(--border);
-  padding: clamp(2.5rem, 6vw, 4.25rem) 1.5rem;
-  text-align: center;
-}
-.empty-panel--compact { padding: 2.25rem 1.5rem; }
-.empty-panel__icon {
-  display: grid;
-  place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: .8rem;
-  background: var(--muted);
-  color: var(--muted-foreground);
-}
-.empty-panel__title { font-size: 1.05rem; font-weight: 550; letter-spacing: -.02em; }
-.empty-panel__text { max-width: 42ch; color: var(--muted-foreground); font-size: .9rem; line-height: 1.6; }

@@ -4,18 +4,6 @@ export function formatBytes(size: number): string {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`
 }
 
-export function formatRelative(value: string | null): string {
-  if (!value) return 'Waiting to start'
-  const elapsed = Date.now() - new Date(value).getTime()
-  if (!Number.isFinite(elapsed)) return 'Unknown date'
-  const minutes = Math.floor(elapsed / 60_000)
-  if (minutes < 1) return 'Just now'
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
-  return `${Math.floor(hours / 24)}d ago`
-}
-
 export function isTextPreview(name: string): boolean {
   return /\.(csv|tsv|txt|json|jsonl|md|log|yaml|yml)$/i.test(name)
 }

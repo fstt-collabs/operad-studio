@@ -8,6 +8,24 @@ import type {
   RunDetail,
 } from './types'
 
+export function useProjects() {
+  return useQuery({
+    queryKey: queryKeys.projects,
+    queryFn: () => api.projects.list(),
+    meta: { errorMessage: 'Could not load projects.' },
+  })
+}
+
+export function useCreateProject() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (name: string) => api.projects.create({ name }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.projects })
+    },
+  })
+}
+
 export function useProjectContext(projectId: string) {
   return useQuery({
     queryKey: queryKeys.projectContext(projectId),

@@ -1,0 +1,288 @@
+import { useMemo, useState } from 'react'
+import { ChevronLeft, ChevronRight, Layers, Plus, RefreshCw } from 'lucide-react'
+import { useDeleteProject, useProjects, useRenameProject } from '@/api/hooks'
+import type { ProjectInfo, ProjectSummary } from '@/api/types'
+import { ConfirmDialog } from '@/components/common/ConfirmDialog'
+import { EmptyState } from '@/components/common/EmptyState'
+import { NameDialog } from '@/components/common/NameDialog'
+import { SearchInput } from '@/components/common/SearchInput'
+import { useLandingActions } from '@/components/layout/landing-actions'
+import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Skeleton } from '@/components/ui/skeleton'
+import { errorMessage } from '@/lib/errors'
+import { plural } from '@/lib/format'
+import { ProjectCard } from './ProjectCard'
+
+type SortOrder = 'activity' | 'name' | 'created'
+
+const SORT_OPTIONS: ReadonlyArray<{ value: SortOrder; label: string }> = [
+  { value: 'activity', label: 'Recent activity' },
+  { value: 'name', label: 'Name A–Z' },
+  { value: 'created', label: 'Date created' },
+]
+
+const PAGE_SIZE = 16
+
+const GRID = 'grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr))]'
+
+const NO_PROJECTS: ProjectSummary[] = []
+
+export function ProjectsView() {
+  const { openCreate } = useLandingActions()
+  const projectsQuery = useProjects()
+  const deleteProject = useDeleteProject()
+
+  const [query, setQuery] = useState('')
+  const [sort, setSort] = useState<SortOrder>('activity')
+  const [page, setPage] = useState(1)
+  const [deleteTarget, setDeleteTarget] = useState<ProjectInfo | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [renameTarget, setRenameTarget] = useState<ProjectInfo | null>(null)
+  const renameProject = useRenameProject(renameTarget?.id ?? '')
+
+  const projects = projectsQuery.data ?? NO_PROJECTS
+  const loading = projectsQuery.isPending
+  const error = projectsQuery.isError ? errorMessage(projectsQuery.error, 'Failed to load projects') : null
+
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    const filtered = projects.filter((project) => project.name.toLowerCase().includes(needle))
+    return filtered.sort((left, right) => {
+      if (sort === 'name') return left.name.localeCompare(right.name)
+      if (sort === 'created') {
+        return new Date(left.created_at).getTime() - new Date(right.created_at).getTime()
+      }
+      return new Date(right.last_activity_at).getTime() - new Date(left.last_activity_at).getTime()
+    })
+  }, [projects, query, sort])
+
+  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE))
+  const currentPage = Math.min(page, pageCount)
+  const pageItems = visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+
+  async function confirmDelete() {
+    if (!deleteTarget) return
+    setDeleteError(null)
+    try {
+      await deleteProject.mutateAsync(deleteTarget.id)
+      setDeleteTarget(null)
+    } catch (err) {
+      setDeleteError(errorMessage(err, 'Could not delete the project'))
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <div className="flex flex-col gap-2">
+          <h1 className="text-[clamp(2rem,4vw,2.75rem)] leading-[1.05] font-[550] tracking-[-0.045em] break-words">
+            Projects
+          </h1>
+          <p className="max-w-[52ch] text-sm leading-relaxed text-muted-foreground">
+            Your local projects. Everything stays on this machine.
+          </p>
+        </div>
+        <Button type="button" onClick={openCreate}>
+          <Plus aria-hidden className="size-4 icon-align" />
+          New project
+        </Button>
+      </header>
+
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <p className="text-sm text-muted-foreground" aria-live="polite">
+          {loading
+            ? 'Loading…'
+            : query.trim()
+              ? `${visible.length} of ${projects.length} ${plural(projects.length, 'project')}`
+              : `${projects.length} ${plural(projects.length, 'project')}`}
+        </p>
+        <div className="flex flex-1 flex-wrap items-center justify-end gap-2.5">
+          <SearchInput
+            value={query}
+            onChange={(value) => {
+              setQuery(value)
+              setPage(1)
+            }}
+            placeholder="Search projects"
+            ariaLabel="Search projects"
+            className="min-w-40 flex-[0_1_16rem]"
+          />
+          <Select
+            items={SORT_OPTIONS}
+            value={sort}
+            onValueChange={(value) => {
+              setSort(value as SortOrder)
+              setPage(1)
+            }}
+          >
+            <SelectTrigger aria-label="Sort projects" className="w-38">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="end">
+              {SORT_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      {error && (
+        <Alert variant="destructive">
+          <AlertTitle>Could not load projects</AlertTitle>
+          <AlertDescription className="break-words">{error}</AlertDescription>
+          <AlertAction>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void projectsQuery.refetch()}
+              disabled={loading}
+            >
+              <RefreshCw aria-hidden className="size-3.5 icon-align" />
+              {loading ? 'Retrying…' : 'Retry'}
+            </Button>
+          </AlertAction>
+        </Alert>
+      )}
+
+      {loading && (
+        <div className={GRID} role="status" aria-label="Loading projects">
+          {[0, 1, 2].map((index) => (
+            <div key={index} className="surface flex" aria-hidden="true">
+              <div className="flex flex-1 flex-col gap-4 p-4">
+                <div className="flex items-center gap-3">
+                  <Skeleton className="size-10 rounded-xl" />
+                  <div className="flex flex-col gap-2">
+                    <Skeleton className="h-2.5 w-32" />
+                    <Skeleton className="h-2.5 w-20" />
+                  </div>
+                </div>
+                <div className="flex gap-3.5 border-t border-border pt-3">
+                  <Skeleton className="h-2.5 w-16" />
+                  <Skeleton className="h-2.5 w-12" />
+                  <Skeleton className="h-2.5 w-10" />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!loading && !error && projects.length === 0 && (
+        <EmptyState
+          className="border border-dashed border-border"
+          icon={<Layers size={24} />}
+          title="No projects yet"
+          description="Create a project to start adding data files and pipelines."
+          action={
+            <Button type="button" onClick={openCreate}>
+              New project
+            </Button>
+          }
+        />
+      )}
+
+      {!loading && !error && projects.length > 0 && visible.length === 0 && (
+        <EmptyState
+          className="border border-dashed border-border py-9"
+          title="No matching projects"
+          description="Try another search term."
+          action={
+            <Button type="button" variant="outline" onClick={() => setQuery('')}>
+              Clear search
+            </Button>
+          }
+        />
+      )}
+
+      {!loading && !error && visible.length > 0 && (
+        <>
+          <ul className={GRID} aria-label="Projects">
+            {pageItems.map((project) => (
+              <ProjectCard
+                key={project.id}
+                project={project}
+                deleting={deleteProject.isPending && deleteTarget?.id === project.id}
+                onRename={setRenameTarget}
+                onDelete={setDeleteTarget}
+              />
+            ))}
+          </ul>
+          <nav
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 text-sm text-muted-foreground"
+            aria-label="Project pages"
+          >
+            <span>
+              {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, visible.length)} of {visible.length}
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setPage(currentPage - 1)}
+                disabled={currentPage === 1}
+              >
+                <ChevronLeft aria-hidden className="size-3.5 icon-align" />
+                Previous
+              </Button>
+              <span className="tabular-nums">
+                Page {currentPage} of {pageCount}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setPage(currentPage + 1)}
+                disabled={currentPage === pageCount}
+              >
+                Next
+                <ChevronRight aria-hidden className="size-3.5 icon-align" />
+              </Button>
+            </div>
+          </nav>
+        </>
+      )}
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleteTarget(null)
+            setDeleteError(null)
+          }
+        }}
+        title="Delete this project?"
+        description={`Delete “${deleteTarget?.name ?? ''}” and everything in it? This cannot be undone.`}
+        confirmLabel="Delete project"
+        busyLabel="Deleting…"
+        busy={deleteProject.isPending}
+        error={deleteError}
+        onConfirm={() => void confirmDelete()}
+      />
+
+      <NameDialog
+        open={renameTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setRenameTarget(null)
+        }}
+        title="Rename project"
+        description="Give this project a different name."
+        label="Project name"
+        initialValue={renameTarget?.name ?? ''}
+        submitLabel="Save"
+        busyLabel="Saving…"
+        idPrefix="rename-project"
+        onSubmit={async (name) => {
+          if (!renameTarget) return
+          await renameProject.mutateAsync(name)
+        }}
+      />
+    </div>
+  )
+}

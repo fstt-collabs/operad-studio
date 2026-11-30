@@ -1,6 +1,7 @@
 import { CircleCheck, TriangleAlert } from 'lucide-react'
-import type { ValidationIssue } from '../../api/types'
-import { issueText } from '../../lib/validation'
+import type { ValidationIssue } from '@/api/types'
+import { EmptyState } from '@/components/common/EmptyState'
+import { issueText } from '@/lib/validation'
 
 export function IssueIcon({ severity }: { severity: ValidationIssue['severity'] }) {
   return (
@@ -17,11 +18,17 @@ export function IssueList({ issues, onSelect }: {
   onSelect?: (issue: ValidationIssue) => void
 }) {
   return (
-    <ul className="ws-issue-list">
+    <ul className="flex list-none flex-col gap-1.5 text-xs">
       {issues.map((issue, index) => (
-        <li key={`${issue.code}-${issue.block ?? 'pipeline'}-${issue.port ?? ''}-${index}`}>
+        <li key={`${issue.code}-${issue.block ?? 'pipeline'}-${issue.port ?? ''}-${index}`} className="flex items-start gap-1.5 break-words hover:text-foreground">
           {onSelect ? (
-            <button type="button" onClick={() => onSelect(issue)} disabled={!issue.block} title={issue.block ? `Go to ${issue.block}` : undefined}>
+            <button
+              type="button"
+              className="flex items-start gap-1.5 text-left disabled:cursor-default"
+              onClick={() => onSelect(issue)}
+              disabled={!issue.block}
+              title={issue.block ? `Go to ${issue.block}` : undefined}
+            >
               <IssueIcon severity={issue.severity} />
               <span>{issueText(issue)}</span>
             </button>
@@ -39,8 +46,13 @@ export function IssueList({ issues, onSelect }: {
 
 export function ValidationEmpty() {
   return (
-    <p className="ws-validation-ok">
-      <CircleCheck aria-hidden size={15} className="icon-align" /> Pipeline is ready to save.
-    </p>
+    <EmptyState
+      variant="inline"
+      align="start"
+      tone="success"
+      icon={<CircleCheck aria-hidden size={15} className="icon-align" />}
+      description="Pipeline is ready to save."
+      className="gap-1.5 py-0 text-xs"
+    />
   )
 }
