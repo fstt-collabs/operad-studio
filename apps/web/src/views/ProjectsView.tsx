@@ -1,16 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, LoaderCircle, Plus, RefreshCw, Search } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, RefreshCw, Search } from 'lucide-react'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -21,6 +12,7 @@ import {
 } from '@/components/ui/select'
 import { api } from '../api/client'
 import type { ProjectInfo, ProjectSummary } from '../api/types'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { LayersIcon } from '../components/icons'
 import { useLandingActions } from '../components/landing-actions'
 import { ProjectCard } from '../components/ProjectCard'
@@ -121,7 +113,7 @@ export function ProjectsView() {
           <p className="landing-lede">Your local projects. Everything stays on this machine.</p>
         </div>
         <Button type="button" onClick={openCreate}>
-          <Plus aria-hidden className="size-4" />
+          <Plus aria-hidden className="size-4 icon-align" />
           New project
         </Button>
       </header>
@@ -185,7 +177,7 @@ export function ProjectsView() {
               onClick={() => setReloadKey((current) => current + 1)}
               disabled={loading}
             >
-              <RefreshCw aria-hidden className="size-3.5" />
+              <RefreshCw aria-hidden className="size-3.5 icon-align" />
               {loading ? 'Retrying…' : 'Retry'}
             </Button>
           </AlertAction>
@@ -263,7 +255,7 @@ export function ProjectsView() {
                 onClick={() => setPage(currentPage - 1)}
                 disabled={currentPage === 1}
               >
-                <ChevronLeft aria-hidden className="size-3.5" />
+                <ChevronLeft aria-hidden className="size-3.5 icon-align" />
                 Previous
               </Button>
               <span className="projects-pagination__page">Page {currentPage} of {pageCount}</span>
@@ -275,14 +267,14 @@ export function ProjectsView() {
                 disabled={currentPage === pageCount}
               >
                 Next
-                <ChevronRight aria-hidden className="size-3.5" />
+                <ChevronRight aria-hidden className="size-3.5 icon-align" />
               </Button>
             </div>
           </nav>
         </>
       )}
 
-      <Dialog
+      <ConfirmDialog
         open={deleteTarget !== null}
         onOpenChange={(open) => {
           if (!open) {
@@ -290,36 +282,14 @@ export function ProjectsView() {
             setDeleteError(null)
           }
         }}
-      >
-        <DialogContent aria-label="Delete project">
-          <DialogHeader>
-            <DialogTitle>Delete this project?</DialogTitle>
-            <DialogDescription>
-              Delete &ldquo;{deleteTarget?.name}&rdquo; and everything in it? This cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          {deleteError && (
-            <p role="alert" className="text-sm text-destructive">
-              {deleteError}
-            </p>
-          )}
-          <DialogFooter>
-            <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={() => void confirmDelete()}
-              disabled={deletingProjectId !== null}
-              aria-busy={deletingProjectId !== null}
-            >
-              {deletingProjectId !== null && (
-                <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
-              )}
-              {deletingProjectId !== null ? 'Deleting…' : 'Delete project'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        title="Delete this project?"
+        description={`Delete “${deleteTarget?.name ?? ''}” and everything in it? This cannot be undone.`}
+        confirmLabel="Delete project"
+        busyLabel="Deleting…"
+        busy={deletingProjectId !== null}
+        error={deleteError}
+        onConfirm={() => void confirmDelete()}
+      />
 
       <RenameProjectDialog
         key={renameTarget?.id ?? 'none'}

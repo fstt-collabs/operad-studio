@@ -169,14 +169,14 @@ function Canvas({ nodes, edges, validation, running, resetKey, portFocus, onNode
           <h2>Start with a block</h2>
           <p>Pick one from the builder, drag it here, or import a definition.</p>
           <div className="ws-canvas-empty-actions">
-            <Button size="sm" onClick={onBrowse}><PanelRight />Browse blocks</Button>
-            <Button size="sm" variant="outline" onClick={onImport}><FileInput />Import</Button>
+            <Button size="sm" onClick={onBrowse}><PanelRight aria-hidden className="icon-align" />Browse blocks</Button>
+            <Button size="sm" variant="outline" onClick={onImport}><FileInput aria-hidden className="icon-align" />Import</Button>
           </div>
         </div>
       )}
       {running && (
         <div className="ws-canvas-running" role="status">
-          <LoaderCircle className="spin" aria-hidden /> Pipeline running
+          <LoaderCircle className="spin size-3.5 icon-align" aria-hidden /> Pipeline running
         </div>
       )}
     </div>

@@ -81,15 +81,15 @@ export function ProjectCard({ project, deleting = false, onRename, onDelete }: P
 
         <span className="project-card__stats">
           <span className="project-card__stat">
-            <Workflow size={13} aria-hidden />
+            <Workflow size={13} aria-hidden className="icon-align" />
             <strong>{project.pipeline_count}</strong> {plural(project.pipeline_count, 'pipeline')}
           </span>
           <span className="project-card__stat">
-            <FileText size={13} aria-hidden />
+            <FileText size={13} aria-hidden className="icon-align" />
             <strong>{project.data_file_count}</strong> {plural(project.data_file_count, 'file')}
           </span>
           <span className="project-card__stat">
-            <Activity size={13} aria-hidden />
+            <Activity size={13} aria-hidden className="icon-align" />
             <strong>{project.run_count}</strong> {plural(project.run_count, 'run')}
           </span>
         </span>
@@ -113,12 +113,12 @@ export function ProjectCard({ project, deleting = false, onRename, onDelete }: P
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onClick={() => onRename(project)}>
-            <Pencil aria-hidden />
+            <Pencil aria-hidden className="icon-align" />
             Rename
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onClick={() => onDelete(project)}>
-            {deleting ? <LoaderCircle className="animate-spin" aria-hidden /> : <Trash2 aria-hidden />}
+            {deleting ? <LoaderCircle className="animate-spin icon-align" aria-hidden /> : <Trash2 aria-hidden className="icon-align" />}
             Delete
           </DropdownMenuItem>
         </DropdownMenuContent>

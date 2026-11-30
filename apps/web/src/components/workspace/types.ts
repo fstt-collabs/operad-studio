@@ -21,7 +21,8 @@ export type PreviewTarget =
   | null
 
 export type DialogState =
-  | { kind: 'pipeline'; mode: 'create' | 'rename'; pipeline?: PipelineInfo; name: string }
+  | { kind: 'pipeline'; mode: 'create'; name: string }
+  | { kind: 'pipeline'; mode: 'rename'; pipeline: PipelineInfo; name: string }
   | { kind: 'upload' }
   | { kind: 'import' }
   | { kind: 'file'; file: DataFileInfo }

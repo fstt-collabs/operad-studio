@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ChevronRight, CircleHelp, Command, FileInput, LoaderCircle, MoreHorizontal, PanelLeft, Play, Save, Search, Square, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, ChevronRight, CircleCheck, CircleHelp, CircleX, Command, Copy, Ellipsis, FileInput, FileOutput, LoaderCircle, PanelLeft, Play, Save, Search, Settings2, Square, Trash2, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { HealthBadge } from '../HealthBadge'
@@ -98,24 +98,24 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, saving
       </div>
       <div className="ws-actions">
         <DropdownMenu>
-          <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label="More actions" />}>
-            <MoreHorizontal />
+          <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label="More pipeline actions" title="More pipeline actions" />}>
+            <Ellipsis />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => onOverflow('import')}><FileInput />Import definition</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onOverflow('export')}>Export definition</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onOverflow('duplicate')}>Duplicate pipeline</DropdownMenuItem>
+          <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuItem onClick={() => onOverflow('import')}><FileInput className="icon-align" />Import definition</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onOverflow('export')}><FileOutput className="icon-align" />Export definition</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onOverflow('duplicate')}><Copy className="icon-align" />Duplicate pipeline</DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => onOverflow('settings')}>Project settings</DropdownMenuItem>
-            {hasPipeline && <DropdownMenuItem className="text-destructive" onClick={() => onOverflow('delete')}>Delete pipeline</DropdownMenuItem>}
+            <DropdownMenuItem onClick={() => onOverflow('settings')}><Settings2 className="icon-align" />Project settings</DropdownMenuItem>
+            {hasPipeline && <DropdownMenuItem variant="destructive" onClick={() => onOverflow('delete')}><Trash2 className="icon-align" />Delete pipeline</DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>
         <span className="ws-action-divider" aria-hidden />
         <Button size="sm" variant="outline" onClick={onSave} disabled={saving || starting}>
-          {saving ? <LoaderCircle className="spin" /> : <Save />}Save
+          {saving ? <LoaderCircle className="spin icon-align" aria-hidden /> : <Save className="icon-align" aria-hidden />}Save
         </Button>
         <Button size="sm" onClick={onRun} disabled={saving || starting}>
-          {starting ? <LoaderCircle className="spin" /> : <Play />}Save &amp; run
+          {starting ? <LoaderCircle className="spin icon-align" aria-hidden /> : <Play className="icon-align" aria-hidden />}Save &amp; run
         </Button>
       </div>
     </header>
@@ -142,7 +142,11 @@ export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, v
       <div className="ws-status-left">
         <span className="ws-status-muted">{dirty ? 'Unsaved changes' : 'Saved'}</span>
         <button type="button" onClick={onIssues} className="ws-status-button" title="Show validation issues">
-          {errors > 0 ? <TriangleAlert className="text-destructive" size={13} /> : warnings > 0 ? <TriangleAlert className="text-warning" size={13} /> : null}
+          {errors > 0
+            ? <CircleX aria-hidden className="size-3.5 icon-align text-destructive" />
+            : warnings > 0
+              ? <TriangleAlert aria-hidden className="size-3.5 icon-align text-warning" />
+              : <CircleCheck aria-hidden className="size-3.5 icon-align text-success" />}
           <span>{errors} errors</span>
           <span>{warnings} warnings</span>
         </button>
@@ -159,14 +163,14 @@ export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, v
         )}
         {active && (
           <Button size="xs" variant="outline" onClick={onCancel}>
-            <Square />Cancel
+            <Square aria-hidden className="icon-align" />Cancel
           </Button>
         )}
       </div>
       <div className="ws-status-right">
         <span className="ws-status-pair"><span>{nodeCount} blocks</span><span>{edgeCount} links</span></span>
         <button type="button" onClick={onOutput} className="ws-status-button" title="Show output panel">
-          <Search size={13} />Output
+          <Search aria-hidden className="size-3.5 icon-align" />Output
         </button>
         <span className="ws-status-muted">v{version}</span>
       </div>

@@ -39,12 +39,12 @@ export function BottomPanel({ tab, onTabChange, run, running, preview, issues, v
         <TabsList variant="line" className="ws-bottom-tabs">
           {tabs.map(({ id, label, icon: Icon }) => (
             <TabsTrigger key={id} value={id} className="ws-bottom-tab">
-              <Icon aria-hidden size={13} />
+              <Icon aria-hidden className="size-3.5" />
               <span>{label}</span>
               {id === 'issues' && issues.length > 0 && (
                 <span className="ws-tab-count">
-                  {errors > 0 && <span className="ws-tab-count-item bg-destructive/10 text-destructive" title={`${errors} errors`}><CircleX aria-hidden size={11} />{errors}</span>}
-                  {warnings > 0 && <span className="ws-tab-count-item bg-warning/10 text-warning" title={`${warnings} warnings`}><TriangleAlert aria-hidden size={11} />{warnings}</span>}
+                  {errors > 0 && <span className="ws-tab-count-item bg-destructive/10 text-destructive" title={`${errors} errors`}><CircleX aria-hidden className="size-3 icon-align-tight" />{errors}</span>}
+                  {warnings > 0 && <span className="ws-tab-count-item bg-warning/10 text-warning" title={`${warnings} warnings`}><TriangleAlert aria-hidden className="size-3 icon-align-tight" />{warnings}</span>}
                 </span>
               )}
               {id === 'preview' && preview && <span className="ws-tab-dot" aria-hidden />}

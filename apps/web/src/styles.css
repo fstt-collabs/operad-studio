@@ -73,6 +73,22 @@
   }
 }
 
+/* Glyph centers sit a fraction above the center of their line box, so an
+   icon that flex-centers against the text looks slightly low. Nudge it up. */
+@utility icon-align {
+  translate: 0 -0.5px;
+}
+
+/* Tighter line boxes need a larger correction; first-line aligned icons in
+   wrapping text need the opposite one. */
+@utility icon-align-tight {
+  translate: 0 -0.75px;
+}
+
+@utility icon-align-first-line {
+  translate: 0 1.5px;
+}
+
 @layer components {
   .view-container {
     @apply flex flex-col gap-6;

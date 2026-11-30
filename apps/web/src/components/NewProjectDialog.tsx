@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
   Dialog,
   DialogClose,
@@ -53,18 +54,16 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent aria-label="New project">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>New project</DialogTitle>
           <DialogDescription>Everything stays on this machine.</DialogDescription>
         </DialogHeader>
 
-        <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
+        <form className="flex flex-col gap-6" onSubmit={(event) => void submit(event)}>
           <div className="flex flex-col gap-1.5">
             <div className="flex items-baseline justify-between gap-3">
-              <label htmlFor="new-project-name" className="text-sm font-medium">
-                Project name
-              </label>
+              <Label htmlFor="new-project-name">Project name</Label>
               <span className="text-xs tabular-nums text-muted-foreground">
                 {name.length}/100
               </span>
@@ -79,7 +78,6 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
               placeholder="e.g. Customer churn analysis"
               aria-invalid={Boolean(error)}
               aria-describedby={error ? 'new-project-error' : undefined}
-              className="h-11"
             />
             {error && (
               <p id="new-project-error" role="alert" className="text-sm text-destructive">
@@ -93,7 +91,7 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
               Cancel
             </DialogClose>
             <Button type="submit" disabled={creating || !name.trim()} aria-busy={creating}>
-              {creating && <LoaderCircle className="size-3.5 animate-spin" aria-hidden />}
+              {creating && <LoaderCircle className="size-3.5 animate-spin icon-align" aria-hidden />}
               {creating ? 'Creating…' : 'Create project'}
             </Button>
           </DialogFooter>

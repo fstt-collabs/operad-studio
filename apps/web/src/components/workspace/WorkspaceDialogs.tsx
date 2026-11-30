@@ -1,16 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { toast } from 'sonner'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -23,6 +13,7 @@ import type {
   BlockDefinition,
   DataFileInfo,
   PipelineDefinition,
+  PipelineInfo,
   ProjectContext,
   RunSummary,
   ValidationIssue,
@@ -30,8 +21,10 @@ import type {
 } from '../../api/types'
 import { errorMessage } from '../../lib/errors'
 import { formatBytes, isTextPreview, readFileAsBase64 } from '../../lib/files'
+import { parsePipelineDefinition } from '../../lib/import'
 import { useContentPreview } from '../../lib/preview'
 import type { CanvasNode } from '../../lib/graph'
+import { ConfirmDialog } from '../ConfirmDialog'
 import { IssueList } from './IssueList'
 import { RunLog, RunTimeline } from './RunOutput'
 import type { DialogState } from './types'
@@ -47,7 +40,7 @@ type Props = {
   selectedNode: CanvasNode | null
   canUseArtifact: boolean
   onNewPipeline: (name: string) => void
-  onRenamePipeline: (name: string) => Promise<void>
+  onRenamePipeline: (pipeline: PipelineInfo, name: string) => Promise<void>
   onStartRun: () => void
   onRenameProject: (name: string) => Promise<void>
   onRequestDeleteProject: () => void
@@ -70,11 +63,11 @@ export function WorkspaceDialogs(props: Props) {
   const { dialog, onClose } = props
   if (dialog?.kind === 'confirm') {
     return (
-      <AlertDialog open onOpenChange={(open) => { if (!open) onClose() }}>
-        <AlertDialogContent>
-          <ConfirmDialog {...dialog} onCancelRuns={props.onCancelRuns} onClose={onClose} />
-        </AlertDialogContent>
-      </AlertDialog>
+      <WorkspaceConfirm
+        {...dialog}
+        onCancelRuns={props.onCancelRuns}
+        onClose={onClose}
+      />
     )
   }
   return (
@@ -84,7 +77,9 @@ export function WorkspaceDialogs(props: Props) {
           <PipelineDialog
             mode={dialog.mode}
             initial={dialog.name}
-            onSubmit={dialog.mode === 'create' ? props.onNewPipeline : props.onRenamePipeline}
+            onSubmit={(value) => dialog.mode === 'create'
+              ? Promise.resolve(props.onNewPipeline(value))
+              : props.onRenamePipeline(dialog.pipeline, value)}
           />
         </DialogContent>
       )}
@@ -94,8 +89,8 @@ export function WorkspaceDialogs(props: Props) {
         </DialogContent>
       )}
       {dialog?.kind === 'import' && (
-        <DialogContent key="import">
-          <ImportDialog onImport={props.onImport} onClose={onClose} />
+        <DialogContent key="import" className="sm:max-w-xl">
+          <ImportDialog blocks={props.blocks} onImport={props.onImport} onClose={onClose} />
         </DialogContent>
       )}
       {dialog?.kind === 'file' && (
@@ -115,7 +110,7 @@ export function WorkspaceDialogs(props: Props) {
         </DialogContent>
       )}
       {dialog?.kind === 'run' && (
-        <DialogContent key={`run-${dialog.run.id}`}>
+        <DialogContent key={`run-${dialog.run.id}`} className="sm:max-w-2xl">
           <RunDialog run={dialog.run} onOpenInOutput={props.onOpenRun} />
         </DialogContent>
       )}
@@ -140,7 +135,7 @@ export function WorkspaceDialogs(props: Props) {
         </DialogContent>
       )}
       {dialog?.kind === 'command' && (
-        <DialogContent key="command">
+        <DialogContent key="command" className="sm:max-w-xl">
           <CommandDialog
             context={props.context}
             blocks={props.blocks}
@@ -164,7 +159,7 @@ export function WorkspaceDialogs(props: Props) {
 function PipelineDialog({ mode, initial, onSubmit }: {
   mode: 'create' | 'rename'
   initial: string
-  onSubmit: ((name: string) => void) | ((name: string) => Promise<void>)
+  onSubmit: (name: string) => Promise<void>
 }) {
   const [name, setName] = useState(initial)
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -176,7 +171,7 @@ function PipelineDialog({ mode, initial, onSubmit }: {
     }
   }
   return (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} className="flex flex-col gap-6">
       <DialogHeader>
         <DialogTitle>{mode === 'create' ? 'New pipeline' : 'Rename pipeline'}</DialogTitle>
         <DialogDescription>
@@ -210,7 +205,7 @@ function UploadDialog({ projectId, onClose }: { projectId: string; onClose: () =
     }
   }
   return (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} className="flex flex-col gap-6">
       <DialogHeader>
         <DialogTitle>Upload data file</DialogTitle>
         <DialogDescription>The file stays on this machine under the project's data directory.</DialogDescription>
@@ -228,36 +223,36 @@ function UploadDialog({ projectId, onClose }: { projectId: string; onClose: () =
   )
 }
 
-function ImportDialog({ onImport, onClose }: { onImport: (definition: PipelineDefinition) => void; onClose: () => void }) {
+function ImportDialog({ blocks, onImport, onClose }: {
+  blocks: BlockDefinition[]
+  onImport: (definition: PipelineDefinition) => void
+  onClose: () => void
+}) {
   const [text, setText] = useState('')
+  const [error, setError] = useState<string | null>(null)
 
   async function readFile(file: File | undefined) {
     if (!file) return
     setText(await file.text())
+    setError(null)
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     try {
-      const parsed: unknown = JSON.parse(text)
-      if (!parsed || typeof parsed !== 'object') throw new Error('Expected a JSON object.')
-      const candidate = parsed as Record<string, unknown>
-      if (typeof candidate.name !== 'string' || !Array.isArray(candidate.blocks) || !Array.isArray(candidate.links)) {
-        throw new Error('Expected name, blocks and links.')
-      }
-      onImport(candidate as unknown as PipelineDefinition)
+      const definition = parsePipelineDefinition(text, blocks)
+      onImport(definition)
       onClose()
-      toast.dismiss('import-definition')
     } catch (err) {
-      toast.error(errorMessage(err), { id: 'import-definition' })
+      setError(errorMessage(err, 'Could not import this definition.'))
     }
   }
 
   return (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} className="flex flex-col gap-6">
       <DialogHeader>
         <DialogTitle>Import pipeline definition</DialogTitle>
-        <DialogDescription>Paste a definition exported from Operad Studio, or choose its JSON file.</DialogDescription>
+        <DialogDescription>Choose a JSON file exported from Operad Studio, or paste its contents below. Blocks and ports must match this project's block catalog.</DialogDescription>
       </DialogHeader>
       <div className="ws-field">
         <Label htmlFor="import-file">JSON file</Label>
@@ -265,8 +260,16 @@ function ImportDialog({ onImport, onClose }: { onImport: (definition: PipelineDe
       </div>
       <div className="ws-field">
         <Label htmlFor="import-text">Definition</Label>
-        <Textarea id="import-text" className="ws-code" rows={8} value={text} placeholder={'{\n  "name": "Pipeline",\n  "blocks": [],\n  "links": []\n}'} onChange={(event) => setText(event.target.value)} />
+        <Textarea
+          id="import-text"
+          className="ws-code ws-dialog-code"
+          rows={10}
+          value={text}
+          placeholder={'{\n  "name": "Pipeline",\n  "blocks": [],\n  "links": []\n}'}
+          onChange={(event) => { setText(event.target.value); setError(null) }}
+        />
       </div>
+      {error && <p className="ws-error" role="alert">{error}</p>}
       <DialogFooter>
         <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
         <Button type="submit" disabled={text.trim().length === 0}>Import</Button>
@@ -387,7 +390,7 @@ function WarningDialog({ issues, onConfirm, onClose }: { issues: ValidationIssue
       </DialogHeader>
       <IssueList issues={issues} />
       <DialogFooter>
-        <Button variant="outline" onClick={onClose}>Go back</Button>
+        <DialogClose render={<Button variant="outline" />}>Go back</DialogClose>
         <Button onClick={() => { onConfirm(); onClose() }}>Run anyway</Button>
       </DialogFooter>
     </>
@@ -428,26 +431,24 @@ function SettingsDialog({ name, onRename, onDelete, onClose }: {
     }
   }
   return (
-    <>
+    <form onSubmit={submit} className="flex flex-col gap-6">
       <DialogHeader>
         <DialogTitle>Project settings</DialogTitle>
         <DialogDescription>Rename this project or remove it and everything it contains.</DialogDescription>
       </DialogHeader>
-      <form onSubmit={submit}>
-        <div className="ws-field">
-          <Label htmlFor="project-name">Project name</Label>
-          <Input id="project-name" value={nextName} maxLength={100} onChange={(event) => setNextName(event.target.value)} required />
-        </div>
-        <DialogFooter>
-          <Button type="button" variant="destructive" className="ws-danger" onClick={onDelete}>Delete project</Button>
-          <Button type="submit">Save name</Button>
-        </DialogFooter>
-      </form>
-    </>
+      <div className="ws-field">
+        <Label htmlFor="project-name">Project name</Label>
+        <Input id="project-name" value={nextName} maxLength={100} onChange={(event) => setNextName(event.target.value)} required />
+      </div>
+      <DialogFooter>
+        <Button type="button" variant="destructive" className="ws-danger" onClick={onDelete}>Delete project</Button>
+        <Button type="submit">Save name</Button>
+      </DialogFooter>
+    </form>
   )
 }
 
-function ConfirmDialog({ title, message, confirmLabel, activeRuns, onCancelRuns, onConfirm, onCancel, onClose }: {
+function WorkspaceConfirm({ title, message, confirmLabel, activeRuns, onCancelRuns, onConfirm, onCancel, onClose }: {
   title: string
   message: string
   confirmLabel: string
@@ -458,25 +459,34 @@ function ConfirmDialog({ title, message, confirmLabel, activeRuns, onCancelRuns,
   onClose: () => void
 }) {
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const running = activeRuns ?? []
   const blocked = running.length > 0
   async function confirm() {
     setBusy(true)
+    setError(null)
     try {
       await onConfirm()
       onClose()
     } catch (err) {
-      toast.error(errorMessage(err), { id: 'confirm-action' })
+      setError(errorMessage(err, 'Could not complete this action.'))
     } finally {
       setBusy(false)
     }
   }
   return (
-    <>
-      <AlertDialogHeader>
-        <AlertDialogTitle>{title}</AlertDialogTitle>
-        <AlertDialogDescription>{message}</AlertDialogDescription>
-      </AlertDialogHeader>
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => { if (!open) onClose() }}
+      title={title}
+      description={message}
+      confirmLabel={confirmLabel}
+      busy={busy}
+      disabled={blocked}
+      error={error}
+      onCancel={onCancel}
+      onConfirm={() => void confirm()}
+    >
       {blocked && (
         <div className="ws-warning-box">
           <p>Active runs are blocking this action. Cancel them first, then try again.</p>
@@ -493,11 +503,7 @@ function ConfirmDialog({ title, message, confirmLabel, activeRuns, onCancelRuns,
           </Button>
         </div>
       )}
-      <AlertDialogFooter>
-        <AlertDialogCancel onClick={onCancel}>Cancel</AlertDialogCancel>
-        <AlertDialogAction className="ws-danger" variant="destructive" disabled={busy || blocked} onClick={() => void confirm()}>{confirmLabel}</AlertDialogAction>
-      </AlertDialogFooter>
-    </>
+    </ConfirmDialog>
   )
 }
 
@@ -510,7 +516,7 @@ function ShortcutsDialog() {
     { keys: 'Ctrl/Cmd + I', label: 'Toggle pipeline builder' },
     { keys: 'Ctrl/Cmd + J', label: 'Toggle output' },
     { keys: 'Ctrl/Cmd + Shift + M', label: 'Show issues' },
-    { keys: <><ArrowUp aria-hidden size={11} /><ArrowDown aria-hidden size={11} /> / Enter</>, label: 'Navigate the command palette' },
+    { keys: <><ArrowUp aria-hidden size={11} className="icon-align" /><ArrowDown aria-hidden size={11} className="icon-align" /> / Enter</>, label: 'Navigate the command palette' },
     { keys: 'Delete', label: 'Remove selection' },
     { keys: 'Escape', label: 'Clear selection or close dialog' },
     { keys: '?', label: 'This reference' },

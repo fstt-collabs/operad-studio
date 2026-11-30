@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { api } from '../api/client'
 import type { ProjectInfo } from '../api/types'
 
@@ -56,17 +57,15 @@ export function RenameProjectDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent aria-label="Rename project">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>Rename project</DialogTitle>
           <DialogDescription>Give this project a different name.</DialogDescription>
         </DialogHeader>
 
-        <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
+        <form className="flex flex-col gap-6" onSubmit={(event) => void submit(event)}>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="rename-project-name" className="text-sm font-medium">
-              Project name
-            </label>
+            <Label htmlFor="rename-project-name">Project name</Label>
             <Input
               id="rename-project-name"
               autoFocus
@@ -89,7 +88,7 @@ export function RenameProjectDialog({
               Cancel
             </DialogClose>
             <Button type="submit" disabled={saving || !name.trim()} aria-busy={saving}>
-              {saving && <LoaderCircle className="size-3.5 animate-spin" aria-hidden />}
+              {saving && <LoaderCircle className="size-3.5 animate-spin icon-align" aria-hidden />}
               {saving ? 'Saving…' : 'Save'}
             </Button>
           </DialogFooter>

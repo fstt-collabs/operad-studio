@@ -9,7 +9,7 @@ export function ConnectionInspector({ edge, onRemove }: { edge: Edge; onRemove: 
   return (
     <div className="ws-right-scroll ws-inspector">
       <section className="ws-insp-identity">
-        <span className="ws-insp-identity-icon"><Workflow size={17} /></span>
+        <span className="ws-insp-identity-icon"><Workflow aria-hidden size={17} /></span>
         <div className="ws-insp-identity-text">
           <h2 className="ws-insp-identity-title">Connection</h2>
           <p className="ws-insp-meta"><span>link</span><span aria-hidden>·</span><span className="ws-mono">{edge.id}</span></p>
@@ -32,7 +32,7 @@ export function ConnectionInspector({ edge, onRemove }: { edge: Edge; onRemove: 
         </div>
       </InspectorSection>
       <div className="ws-insp-actions">
-        <Button size="sm" variant="destructive" className="ws-danger" onClick={onRemove}><Trash2 />Remove link</Button>
+        <Button size="sm" variant="destructive" className="ws-danger" onClick={onRemove}><Trash2 aria-hidden className="icon-align" />Remove link</Button>
       </div>
     </div>
   )

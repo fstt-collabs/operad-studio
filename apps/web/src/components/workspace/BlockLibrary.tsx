@@ -85,7 +85,7 @@ export function BlockLibrary({ blocks, onAdd, onDragStart }: {
                   title={block.description || block.id}
                 >
                   <ItemMedia variant="icon" className="ws-block-icon">
-                    <BlockGlyph blockId={block.id} size={14} />
+                    <BlockGlyph blockId={block.id} size={14} className="size-3.5" />
                   </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{block.name}</ItemTitle>

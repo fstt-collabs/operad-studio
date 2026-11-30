@@ -99,8 +99,8 @@ export function BlockInspector({ node, files, artifacts, onChange, onDuplicate, 
       )}
 
       <div className="ws-insp-actions">
-        <Button size="sm" variant="outline" onClick={onDuplicate}><Copy />Duplicate</Button>
-        <Button size="sm" variant="destructive" className="ws-danger" onClick={onRemove}><Trash2 />Remove</Button>
+        <Button size="sm" variant="outline" onClick={onDuplicate}><Copy aria-hidden className="icon-align" />Duplicate</Button>
+        <Button size="sm" variant="destructive" className="ws-danger" onClick={onRemove}><Trash2 aria-hidden className="icon-align" />Remove</Button>
       </div>
     </div>
   )

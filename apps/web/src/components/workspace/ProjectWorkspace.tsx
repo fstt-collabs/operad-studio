@@ -810,11 +810,7 @@ export function ProjectWorkspace({ projectId, pipelineId, runId, bottomTab }: Pr
             setSavedSnapshot(null)
           })
         }}
-        onRenamePipeline={(nextName) => {
-          const current = context.pipelines.find((pipeline) => pipeline.id === pipelineId)
-          if (!current) return Promise.resolve()
-          return renamePipeline(current, nextName)
-        }}
+        onRenamePipeline={(pipeline, nextName) => renamePipeline(pipeline, nextName)}
         onStartRun={() => void proceedWithRun()}
         onRenameProject={(nextName) => renameProject.mutateAsync(nextName).then(() => undefined)}
         onRequestDeleteProject={requestDeleteProject}

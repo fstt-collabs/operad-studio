@@ -44,7 +44,7 @@ export function ResourceSidebar({ context, section, activePipelineId, onSection,
             aria-label={section === 'pipelines' ? 'New pipeline' : 'Upload data file'}
             title={section === 'pipelines' ? 'New pipeline' : 'Upload data file'}
           >
-            <Plus />{section === 'pipelines' ? 'New' : 'Upload'}
+            <Plus aria-hidden className="icon-align" />{section === 'pipelines' ? 'New' : 'Upload'}
           </Button>
         )}
       </div>
@@ -75,9 +75,9 @@ export function ResourceSidebar({ context, section, activePipelineId, onSection,
                   onClick={() => onOpenPipeline(pipeline.id)}
                   actions={
                     <RowMenu>
-                      <DropdownMenuItem onSelect={() => onRenamePipeline(pipeline)}><Pencil />Rename</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => onRenamePipeline(pipeline)}><Pencil aria-hidden className="icon-align" />Rename</DropdownMenuItem>
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem className="text-destructive" onSelect={() => onDeletePipeline(pipeline)}><Trash2 />Delete</DropdownMenuItem>
+                      <DropdownMenuItem variant="destructive" onClick={() => onDeletePipeline(pipeline)}><Trash2 aria-hidden className="icon-align" />Delete</DropdownMenuItem>
                     </RowMenu>
                   }
                 />
@@ -97,13 +97,13 @@ export function ResourceSidebar({ context, section, activePipelineId, onSection,
                   actions={
                     <RowMenu>
                       {isTextPreview(file.name) && (
-                        <DropdownMenuItem onSelect={() => onOpenFile(file)}><Eye />Preview</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => onOpenFile(file)}><Eye aria-hidden className="icon-align" />Preview</DropdownMenuItem>
                       )}
                       <DropdownMenuItem render={<a href={api.dataFiles.getContentUrl(file.id)} download={file.name} />}>
-                        <Download />Download
+                        <Download aria-hidden className="icon-align" />Download
                       </DropdownMenuItem>
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem className="text-destructive" onSelect={() => onDeleteFile(file)}><Trash2 />Delete</DropdownMenuItem>
+                      <DropdownMenuItem variant="destructive" onClick={() => onDeleteFile(file)}><Trash2 aria-hidden className="icon-align" />Delete</DropdownMenuItem>
                     </RowMenu>
                   }
                 />
@@ -138,9 +138,9 @@ export function ResourceSidebar({ context, section, activePipelineId, onSection,
                   onClick={() => onOpenArtifact(artifact)}
                   actions={
                     <RowMenu>
-                      <DropdownMenuItem onSelect={() => onOpenArtifact(artifact)}><Eye />Preview</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => onOpenArtifact(artifact)}><Eye aria-hidden className="icon-align" />Preview</DropdownMenuItem>
                       <DropdownMenuItem render={<a href={api.artifacts.getContentUrl(artifact.id)} download={`artifact-${artifact.id}`} />}>
-                        <Download />Download
+                        <Download aria-hidden className="icon-align" />Download
                       </DropdownMenuItem>
                     </RowMenu>
                   }
@@ -191,10 +191,10 @@ function ResourceItem({ title, subtitle, hint, active = false, onClick, actions 
 function RowMenu({ children }: { children: ReactNode }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button size="icon-xs" variant="ghost" aria-label="More actions" />}>
+      <DropdownMenuTrigger render={<Button size="icon-xs" variant="ghost" aria-label="More actions" title="More actions" />}>
         <MoreHorizontal />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">{children}</DropdownMenuContent>
+      <DropdownMenuContent align="end" className="w-40">{children}</DropdownMenuContent>
     </DropdownMenu>
   )
 }

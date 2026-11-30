@@ -315,7 +315,7 @@ function MappingControl({ spec, value, onChange }: ControlProps) {
         </div>
       ))}
       <InputGroupButton type="button" size="xs" variant="outline" className="w-fit" onClick={() => commit([...entries, ['', firstType ?? '']])}>
-        <Plus />Add
+        <Plus aria-hidden className="icon-align" />Add
       </InputGroupButton>
     </div>
   )

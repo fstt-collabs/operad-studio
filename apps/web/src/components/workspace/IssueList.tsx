@@ -7,7 +7,7 @@ export function IssueIcon({ severity }: { severity: ValidationIssue['severity'] 
     <TriangleAlert
       aria-hidden
       size={14}
-      className={severity === 'error' ? 'text-destructive' : 'text-warning'}
+      className={`icon-align-first-line ${severity === 'error' ? 'text-destructive' : 'text-warning'}`}
     />
   )
 }
@@ -40,7 +40,7 @@ export function IssueList({ issues, onSelect }: {
 export function ValidationEmpty() {
   return (
     <p className="ws-validation-ok">
-      <CircleCheck aria-hidden size={15} /> Pipeline is ready to save.
+      <CircleCheck aria-hidden size={15} className="icon-align" /> Pipeline is ready to save.
     </p>
   )
 }
