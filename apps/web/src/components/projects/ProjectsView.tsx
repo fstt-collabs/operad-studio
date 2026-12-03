@@ -20,12 +20,12 @@ type SortOrder = 'activity' | 'name' | 'created'
 const SORT_OPTIONS: ReadonlyArray<{ value: SortOrder; label: string }> = [
   { value: 'activity', label: 'Recent activity' },
   { value: 'name', label: 'Name A–Z' },
-  { value: 'created', label: 'Date created' },
+  { value: 'created', label: 'Oldest first' },
 ]
 
 const PAGE_SIZE = 16
 
-const GRID = 'grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr))]'
+const GRID = 'grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr))]'
 
 const NO_PROJECTS: ProjectSummary[] = []
 
@@ -74,31 +74,17 @@ export function ProjectsView() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-        <div className="flex flex-col gap-2">
-          <h1 className="text-[clamp(2rem,4vw,2.75rem)] leading-[1.05] font-[550] tracking-[-0.045em] break-words">
-            Projects
-          </h1>
-          <p className="max-w-[52ch] text-sm leading-relaxed text-muted-foreground">
-            Your local projects. Everything stays on this machine.
-          </p>
-        </div>
+    <div className="flex flex-col gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+        <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
         <Button type="button" onClick={openCreate}>
           <Plus aria-hidden className="size-4 icon-align" />
           New project
         </Button>
       </header>
 
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        <p className="text-sm text-muted-foreground" aria-live="polite">
-          {loading
-            ? 'Loading…'
-            : query.trim()
-              ? `${visible.length} of ${projects.length} ${plural(projects.length, 'project')}`
-              : `${projects.length} ${plural(projects.length, 'project')}`}
-        </p>
-        <div className="flex flex-1 flex-wrap items-center justify-end gap-2.5">
+      {(projects.length > 0 || loading) && (
+        <div className="flex flex-wrap items-center gap-2">
           <SearchInput
             value={query}
             onChange={(value) => {
@@ -107,7 +93,7 @@ export function ProjectsView() {
             }}
             placeholder="Search projects"
             ariaLabel="Search projects"
-            className="min-w-40 flex-[0_1_16rem]"
+            className="min-w-40 flex-[1_1_12rem] sm:max-w-64"
           />
           <Select
             items={SORT_OPTIONS}
@@ -117,7 +103,7 @@ export function ProjectsView() {
               setPage(1)
             }}
           >
-            <SelectTrigger aria-label="Sort projects" className="w-38">
+            <SelectTrigger aria-label="Sort projects" className="w-36">
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">
@@ -128,8 +114,15 @@ export function ProjectsView() {
               ))}
             </SelectContent>
           </Select>
+          <p className="ml-auto text-xs text-muted-foreground tabular-nums" aria-live="polite">
+            {loading
+              ? 'Loading projects…'
+              : query.trim()
+                ? `${visible.length} of ${projects.length} ${plural(projects.length, 'project')}`
+                : `${projects.length} ${plural(projects.length, 'project')}`}
+          </p>
         </div>
-      </div>
+      )}
 
       {error && (
         <Alert variant="destructive">
@@ -141,10 +134,10 @@ export function ProjectsView() {
               variant="outline"
               size="sm"
               onClick={() => void projectsQuery.refetch()}
-              disabled={loading}
+              disabled={projectsQuery.isFetching}
             >
               <RefreshCw aria-hidden className="size-3.5 icon-align" />
-              {loading ? 'Retrying…' : 'Retry'}
+              {projectsQuery.isFetching ? 'Retrying…' : 'Retry'}
             </Button>
           </AlertAction>
         </Alert>
@@ -153,8 +146,8 @@ export function ProjectsView() {
       {loading && (
         <div className={GRID} role="status" aria-label="Loading projects">
           {[0, 1, 2].map((index) => (
-            <div key={index} className="surface flex" aria-hidden="true">
-              <div className="flex flex-1 flex-col gap-4 p-4">
+            <div key={index} className="surface flex min-h-36" aria-hidden="true">
+              <div className="flex flex-1 flex-col justify-between gap-4 p-5">
                 <div className="flex items-center gap-3">
                   <Skeleton className="size-10 rounded-xl" />
                   <div className="flex flex-col gap-2">
@@ -213,7 +206,7 @@ export function ProjectsView() {
               />
             ))}
           </ul>
-          <nav
+          {pageCount > 1 && <nav
             className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 text-sm text-muted-foreground"
             aria-label="Project pages"
           >
@@ -245,7 +238,7 @@ export function ProjectsView() {
                 <ChevronRight aria-hidden className="size-3.5 icon-align" />
               </Button>
             </div>
-          </nav>
+          </nav>}
         </>
       )}
 

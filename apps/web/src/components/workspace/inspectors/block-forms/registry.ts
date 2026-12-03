@@ -1,13 +1,11 @@
 import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import type { ArtifactInfo, BlockDefinition, DataFileInfo } from '@/api/types'
-import type { CanvasNode } from '@/lib/graph'
 import type { FieldSpec } from './schema'
 
 /** Everything a block-specific section may need to render itself. */
 export type BlockEditorContext = {
   definition: BlockDefinition
-  node: CanvasNode
   config: Record<string, unknown>
   files: DataFileInfo[]
   artifacts: ArtifactInfo[]
@@ -18,6 +16,7 @@ export type BlockEditorContext = {
 /** Props given to a control that replaces the generic field control. */
 export type FieldEditorContext = {
   spec: FieldSpec
+  describedBy?: string
   value: unknown
   config: Record<string, unknown>
   files: DataFileInfo[]

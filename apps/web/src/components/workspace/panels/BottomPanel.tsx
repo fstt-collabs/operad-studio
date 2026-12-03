@@ -15,7 +15,7 @@ import { RunLog } from '@/components/workspace/run-output/RunLog'
 import { RunProgress } from '@/components/workspace/run-output/RunProgress'
 import { RunTimeline } from '@/components/workspace/run-output/RunTimeline'
 
-export function BottomPanel({ tab, onTabChange, run, running, live, preview, issues, validating, collapsed, onToggle, onClose, onFocusIssue }: {
+export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, running, live, preview, issues, validating, collapsed, onToggle, onClose, onFocusIssue }: {
   tab: BottomTab
   onTabChange: (tab: BottomTab) => void
   run: RunDetail | null
@@ -111,7 +111,7 @@ export function BottomPanel({ tab, onTabChange, run, running, live, preview, iss
       )}
     </Tabs>
   )
-}
+})
 
 function RunIndicator({ run, running }: { run: RunDetail; running: boolean }) {
   const done = run.blocks.filter((block) =>
@@ -153,3 +153,4 @@ function IssuesPanel({ issues, validating, onFocusIssue }: {
     </div>
   )
 }
+import { memo } from 'react'

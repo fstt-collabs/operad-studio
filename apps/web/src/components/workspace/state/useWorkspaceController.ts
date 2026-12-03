@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { addEdge, useEdgesState, useNodesState, type Connection, type Edge } from '@xyflow/react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
@@ -27,7 +27,6 @@ import type {
 } from '@/api/types'
 import type { CanvasSelection, DialogState, PortFocus, PreviewTarget, ResourceSection, BottomTab } from '@/components/workspace/types'
 import { usePanelSize } from './usePanelSize'
-import { useHealth } from '@/hooks/useHealth'
 import { defaultConfig, getConfigSchema } from '@/lib/blocks'
 import { errorMessage } from '@/lib/errors'
 import {
@@ -66,11 +65,10 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const catalogQuery = useBlockCatalog()
   const pipelineQuery = usePipeline(pipelineId ?? null)
   const live = useLiveRun(runId ?? null)
-  const { health, offline } = useHealth()
 
   const savePipeline = useSavePipeline(projectId)
-  const deletePipeline = useDeletePipeline(projectId)
-  const deleteDataFile = useDeleteDataFile(projectId)
+  const { mutateAsync: deletePipeline } = useDeletePipeline(projectId)
+  const { mutateAsync: deleteDataFile } = useDeleteDataFile(projectId)
   const deleteProject = useDeleteProject()
   const renameProject = useRenameProject(projectId)
   const startRun = useStartRun(projectId)
@@ -79,6 +77,10 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
 
   const [name, setName] = useState('New pipeline')
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>([])
+  const latestNodes = useRef(nodes)
+  useLayoutEffect(() => {
+    latestNodes.current = nodes
+  }, [nodes])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
   const [selection, setSelection] = useState<CanvasSelection>(null)
@@ -97,11 +99,17 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     window.localStorage.getItem('operad.workspace.edgeStyle') === 'bezier' ? 'bezier' : 'orthogonal',
   )
   const activeBottomTab: BottomTab = bottomTab ?? 'logs'
+  const openRenamePipelineDialog = useCallback((pipeline: PipelineInfo) => {
+    setDialog({ kind: 'pipeline', mode: 'rename', pipeline, name: pipeline.name })
+  }, [])
+  const openUploadDialog = useCallback(() => setDialog({ kind: 'upload' }), [])
 
-  function showBottom() {
+  const showBottom = useCallback(() => {
     setBottomOpen(true)
     setBottomCollapsed(false)
-  }
+  }, [])
+  const hideBottom = useCallback(() => setBottomOpen(false), [])
+  const toggleBottomCollapsed = useCallback(() => setBottomCollapsed((collapsed) => !collapsed), [])
 
   const loadedPipelineId = useRef<string | null>(null)
   const validationRequest = useRef(0)
@@ -113,10 +121,14 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const bottomPanel = usePanelSize({ key: 'operad.workspace.bottom', initial: 190, min: 120, max: 460, axis: 'y', invert: true })
 
   const context = contextQuery.data ?? null
+  const openNewPipelineDialog = useCallback(() => {
+    setDialog({ kind: 'pipeline', mode: 'create', name: uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? []) })
+  }, [context])
   const blocks = useMemo(() => catalogQuery.data ?? [], [catalogQuery.data])
   const definitions = useMemo(() => new Map(blocks.map((block) => [block.id, block])), [blocks])
   const draft = useMemo(() => graphToDefinition(name, nodes, edges), [name, nodes, edges])
-  const dirty = savedSnapshot === null || JSON.stringify(draft) !== savedSnapshot
+  const draftSnapshot = useMemo(() => JSON.stringify(draft), [draft])
+  const dirty = savedSnapshot === null || draftSnapshot !== savedSnapshot
   const run = live.run
   const running = live.running
   const noBlocksIssue = validation?.issues.find((issue) => issue.code === 'no_blocks') ?? null
@@ -245,7 +257,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     if (runStatus && !isActiveStatus(runStatus)) void refetchContext()
   }, [runStatus, refetchContext])
 
-  function switchPipeline(next: string, prepare?: () => void) {
+  const switchPipeline = useCallback((next: string, prepare?: () => void) => {
     const go = () => {
       loadedPipelineId.current = null
       prepare?.()
@@ -262,18 +274,18 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       confirmLabel: 'Discard changes',
       onConfirm: go,
     })
-  }
+  }, [dirty, updateRoute])
 
-  function addBlock(definition: BlockDefinition, position?: { x: number; y: number }) {
-    const id = nextBlockId(nodes)
+  const addBlock = useCallback((definition: BlockDefinition, position?: { x: number; y: number }) => {
+    const id = nextBlockId(latestNodes.current)
     const instance = { id, block: definition.id, config: defaultConfig(definition) }
     setNodes((current) => [...current, createNode(instance, definition, current.length, position)])
     setSelection({ kind: 'node', id })
     setPortFocus(null)
     setRightOpen(true)
-  }
+  }, [setNodes, setRightOpen])
 
-  function updateConfig(nodeId: string, key: string, value: unknown) {
+  const updateConfig = useCallback((nodeId: string, key: string, value: unknown) => {
     setNodes((current) => current.map((node) => {
       if (node.id !== nodeId) return node
       const config = { ...node.data.config }
@@ -281,9 +293,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       else config[key] = value
       return { ...node, data: { ...node.data, config } }
     }))
-  }
+  }, [setNodes])
 
-  function removeSelection() {
+  const removeSelection = useCallback(() => {
     if (!selection) return
     if (selection.kind === 'node') {
       setNodes((current) => current.filter((node) => node.id !== selection.id))
@@ -293,9 +305,11 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     }
     setSelection(null)
     setPortFocus(null)
-  }
+  }, [selection, setEdges, setNodes])
 
-  function duplicateSelection() {
+  const duplicateSelection = useCallback(() => {
+    const nodes = latestNodes.current
+    const selectedNode = selection?.kind === 'node' ? nodes.find((node) => node.id === selection.id) : undefined
     if (!selectedNode) return
     const id = nextBlockId(nodes)
     const copy: CanvasNode = {
@@ -310,7 +324,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setNodes((current) => [...current, copy])
     setSelection({ kind: 'node', id })
     setPortFocus(null)
-  }
+  }, [selection, setNodes])
 
   function applyLayout() {
     setPreviousPositions(new Map(nodes.map((node) => [node.id, node.position])))
@@ -437,13 +451,13 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     }
   }
 
-  function activeRunsFor(pipelineName?: string): RunSummary[] {
+  const activeRunsFor = useCallback((pipelineName?: string): RunSummary[] => {
     return (context?.runs ?? []).filter((item) =>
       isActiveStatus(item.status) && (!pipelineName || item.pipeline === pipelineName),
     )
-  }
+  }, [context?.runs])
 
-  function requestDeletePipeline(pipeline: PipelineInfo) {
+  const requestDeletePipeline = useCallback((pipeline: PipelineInfo) => {
     setDialog({
       kind: 'confirm',
       title: 'Delete pipeline',
@@ -451,7 +465,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       confirmLabel: 'Delete pipeline',
       activeRuns: activeRunsFor(pipeline.name),
       onConfirm: async () => {
-        await deletePipeline.mutateAsync(pipeline.id)
+        await deletePipeline(pipeline.id)
         if (pipeline.id === pipelineId) {
           loadedPipelineId.current = null
           setSavedSnapshot(null)
@@ -459,7 +473,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
         }
       },
     })
-  }
+  }, [activeRunsFor, deletePipeline, pipelineId, updateRoute])
 
   function handleOverflow(action: 'import' | 'duplicate' | 'export' | 'delete' | 'settings') {
     if (action === 'import') {
@@ -515,18 +529,18 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     updateRoute({ pipeline: 'new', run: null })
   }
 
-  function openPipeline(id: string) {
+  const openPipeline = useCallback((id: string) => {
     if (id === pipelineId) return
     switchPipeline(id)
   }
 
-  function openFile(file: DataFileInfo) {
+  const openFile = useCallback((file: DataFileInfo) => {
     setPreview({ kind: 'file', id: file.id, name: file.name })
     showBottom()
     updateRoute({ bottom: 'preview' })
-  }
+  }, [pipelineId, switchPipeline])
 
-  function previewArtifact(artifact: ArtifactInfo) {
+  const previewArtifact = useCallback((artifact: ArtifactInfo) => {
     setPreview({
       kind: 'artifact',
       id: artifact.id,
@@ -535,12 +549,12 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     })
     showBottom()
     updateRoute({ bottom: 'preview' })
-  }
+  }, [showBottom, updateRoute])
 
-  function openRun(runSummary: RunSummary) {
+  const openRun = useCallback((runSummary: RunSummary) => {
     showBottom()
     updateRoute({ run: runSummary.id, bottom: 'logs' })
-  }
+  }, [showBottom, updateRoute])
 
   async function renamePipeline(pipeline: PipelineInfo, nextName: string) {
     if (pipeline.id === pipelineId) {
@@ -551,18 +565,18 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     }
     const detail = await api.pipelines.get(pipeline.id)
     await savePipeline.mutateAsync({ id: pipeline.id, data: { name: nextName, definition: detail.definition } })
-  }
+  }, [showBottom, updateRoute])
 
-  function requestDeleteFile(file: DataFileInfo) {
+  const requestDeleteFile = useCallback((file: DataFileInfo) => {
     setDialog({
       kind: 'confirm',
       title: 'Delete data file',
       message: `Delete “${file.name}” and its stored bytes? This cannot be undone.`,
       confirmLabel: 'Delete file',
       activeRuns: activeRunsFor(),
-      onConfirm: () => deleteDataFile.mutateAsync(file.id),
+      onConfirm: () => deleteDataFile(file.id),
     })
-  }
+  }, [activeRunsFor, deleteDataFile])
 
   function requestDeleteProject() {
     setDialog({
@@ -578,16 +592,17 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     })
   }
 
-  function useArtifactId(id: string) {
-    if (canUseArtifact && selectedNode) {
-      updateConfig(selectedNode.id, 'artifact_id', id)
+  const selectedNodeId = selectedNode?.id
+  const useArtifactId = useCallback((id: string) => {
+    if (canUseArtifact && selectedNodeId !== undefined) {
+      updateConfig(selectedNodeId, 'artifact_id', id)
       showNotice('success', 'Artifact id added to the selected block.')
       return
     }
     showNotice('error', 'Select a block that accepts an artifact id first.', 'artifact-id')
-  }
+  }, [canUseArtifact, selectedNodeId, showNotice, updateConfig])
 
-  function focusIssue(issue: ValidationIssue) {
+  const focusIssue = useCallback((issue: ValidationIssue) => {
     if (!issue.block) {
       setSelection(null)
       setPortFocus(null)
@@ -597,7 +612,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setSelection({ kind: 'node', id: issue.block })
     setPortFocus(issue.port ? { block: issue.block, port: issue.port, side: issue.side ?? 'input' } : null)
     setRightOpen(true)
-  }
+  }, [])
 
   function newPipeline(nextName: string) {
     switchPipeline('new', () => {
@@ -690,8 +705,6 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     edgeStyle,
     canUndoLayout: previousPositions !== null,
     canUseArtifact,
-    health,
-    offline,
     nodeCount: nodes.length,
     edgeCount: edges.length,
     saving: savePipeline.isPending,
@@ -703,8 +716,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setSection,
     setLeftOpen,
     setRightOpen,
-    toggleBottomCollapsed: () => setBottomCollapsed((collapsed) => !collapsed),
-    hideBottom: () => setBottomOpen(false),
+    toggleBottomCollapsed,
+    hideBottom,
     showBottom,
     updateRoute,
     onNodesChange,
@@ -740,9 +753,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     useArtifactId,
     focusIssue,
     newPipeline,
-    openNewPipelineDialog: () => setDialog({ kind: 'pipeline', mode: 'create', name: uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? []) }),
-    openRenamePipelineDialog: (pipeline: PipelineInfo) => setDialog({ kind: 'pipeline', mode: 'rename', pipeline, name: pipeline.name }),
-    openUploadDialog: () => setDialog({ kind: 'upload' }),
+    openNewPipelineDialog,
+    openRenamePipelineDialog,
+    openUploadDialog,
     openCommandDialog: () => setDialog({ kind: 'command' }),
     openShortcutsDialog: () => setDialog({ kind: 'shortcuts' }),
     openImportDialog: () => setDialog({ kind: 'import' }),

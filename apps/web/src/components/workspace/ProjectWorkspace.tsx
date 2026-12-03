@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { useCallback, type CSSProperties } from 'react'
 import { ChevronUp, PanelRight } from 'lucide-react'
 import { PanelReveal } from '@/components/common/PanelReveal'
 import { ResizeHandle } from '@/components/common/ResizeHandle'
@@ -13,6 +13,7 @@ import { DialogHost } from './dialogs/DialogHost'
 import { WorkspaceProvider } from './state/WorkspaceProvider'
 import { useWorkspace } from './state/workspace-context'
 import { useWorkspaceController, type WorkspaceProps } from './state/useWorkspaceController'
+import type { BottomTab } from './types'
 
 export function ProjectWorkspace(props: WorkspaceProps) {
   const controller = useWorkspaceController(props)
@@ -25,6 +26,9 @@ export function ProjectWorkspace(props: WorkspaceProps) {
 
 function WorkspaceLayout() {
   const ws = useWorkspace()
+  const { updateRoute, setLeftOpen } = ws
+  const changeBottomTab = useCallback((tab: BottomTab) => updateRoute({ bottom: tab }), [updateRoute])
+  const closeResources = useCallback(() => setLeftOpen(false), [setLeftOpen])
 
   if (ws.contextQuery.isLoading) {
     return <div className="grid h-dvh place-items-center text-sm text-muted-foreground" role="status">Loading project…</div>
@@ -60,11 +64,8 @@ function WorkspaceLayout() {
       <WorkspaceRail
         leftOpen={ws.leftOpen}
         onToggleResources={() => ws.setLeftOpen((open) => !open)}
-        onProjects={() => { window.location.hash = '#/projects' }}
         onCommand={ws.openCommandDialog}
         onShortcuts={ws.openShortcutsDialog}
-        health={ws.health}
-        offline={ws.offline}
       />
       <div className="flex min-h-0 min-w-0 flex-col">
         <WorkspaceTopBar
@@ -103,6 +104,7 @@ function WorkspaceLayout() {
                   onDeleteFile={ws.requestDeleteFile}
                   onOpenRun={ws.openRun}
                   onOpenArtifact={ws.previewArtifact}
+                  onClose={closeResources}
                 />
                 <ResizeHandle panel={ws.leftPanel} orientation="vertical" label="Resize resources" expandKey="ArrowRight" />
               </>
@@ -138,7 +140,7 @@ function WorkspaceLayout() {
               {ws.bottomOpen && (
                 <BottomPanel
                   tab={ws.activeBottomTab}
-                  onTabChange={(tab) => ws.updateRoute({ bottom: tab })}
+                  onTabChange={changeBottomTab}
                   run={ws.run}
                   running={ws.running}
                   live={ws.live}
@@ -189,7 +191,6 @@ function WorkspaceLayout() {
           run={runInfo}
           nodeCount={ws.nodeCount}
           edgeCount={ws.edgeCount}
-          version={ws.health?.version ?? '—'}
           live={ws.live}
           onCancel={() => void ws.cancelActive()}
           onIssues={() => { ws.showBottom(); ws.updateRoute({ bottom: 'issues' }) }}
