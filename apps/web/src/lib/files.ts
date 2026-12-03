@@ -44,9 +44,12 @@ export function readBlobAsDataUrl(blob: Blob): Promise<string> {
   })
 }
 
-export async function readTextPreview(url: string, limit = 64 * 1024): Promise<{ content: string; truncated: boolean }> {
-  const response = await fetch(url)
+export async function readTextPreview(url: string, signal: AbortSignal): Promise<{ content: string; truncated: boolean }> {
+  const limit = 64 * 1024
+  const response = await fetch(`${url}?preview=true`, { signal })
   if (!response.ok) throw new Error(`Could not load preview (${response.status})`)
-  const content = await response.text()
-  return { content: content.slice(0, limit), truncated: content.length > limit }
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  const truncated = bytes.length > limit
+  const content = new TextDecoder().decode(bytes.subarray(0, limit), { stream: truncated })
+  return { content, truncated }
 }

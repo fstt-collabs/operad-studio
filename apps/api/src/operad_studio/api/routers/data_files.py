@@ -13,6 +13,7 @@ from operad_studio.api.data_file_store import (
 )
 from operad_studio.api.errors import UnknownProjectError
 from operad_studio.api.schemas import CreateDataFileRequest, DataFileInfo
+from operad_studio.api.table_preview import TableFormat, table_preview
 
 router = APIRouter(tags=["data-files"])
 
@@ -74,10 +75,15 @@ def delete_data_file(file_id: str, store: DataFileStoreDep) -> None:
 
 
 @router.get("/data-files/{file_id}/content")
-def get_data_file_content(file_id: str, store: DataFileStoreDep) -> Response:
-    """Return one data file's bytes."""
+def get_data_file_content(
+    file_id: str, store: DataFileStoreDep, preview: bool = False, table: TableFormat | None = None
+) -> Response:
+    """Return a file's bytes or a bounded prefix with one byte to detect truncation."""
     try:
-        data = store.read(file_id)
+        if table is not None:
+            with store.open_text_preview(file_id) as file:
+                return table_preview(file, table)
+        data = store.read(file_id, limit=64 * 1024 + 1 if preview else None)
     except DataFileNotFoundError:
         raise HTTPException(status_code=404, detail=f"unknown data file {file_id!r}") from None
     except DataFileIntegrityError:
