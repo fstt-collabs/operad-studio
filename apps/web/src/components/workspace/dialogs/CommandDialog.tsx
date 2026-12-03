@@ -103,7 +103,10 @@ export function CommandDialog({ context, blocks, onOpenPipeline, onOpenFile, onO
         placeholder="Search…"
         ariaLabel="Search commands"
       />
-      <ScrollArea className="max-h-[55vh]">
+      <ScrollArea
+        className="max-h-[55vh]"
+        viewportClassName="min-w-0! px-1.5 py-1"
+      >
         <div ref={listRef} className="flex flex-col gap-1">
           {groups.size === 0 && <EmptyState variant="inline" description={`Nothing matches “${query}”.`} />}
           {[...groups].map(([group, items]) => (
@@ -116,14 +119,18 @@ export function CommandDialog({ context, blocks, onOpenPipeline, onOpenFile, onO
                       type="button"
                       data-command-index={index}
                       className={cn(
-                        'flex w-full justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted',
-                        index === active && 'bg-muted outline outline-1 outline-border',
+                        'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted focus-visible:outline-offset-[-2px]',
+                        index === active && 'bg-muted ring-1 ring-border ring-inset',
                       )}
                       onMouseEnter={() => setSelection({ query, index })}
                       onClick={() => choose(entry)}
                     >
-                      <span>{entry.label}</span>
-                      {entry.detail && <small className="text-muted-foreground">{entry.detail}</small>}
+                      <span className="min-w-0 truncate" title={entry.label}>{entry.label}</span>
+                      {entry.detail && (
+                        <small className="max-w-[45%] shrink-0 truncate text-muted-foreground" title={entry.detail}>
+                          {entry.detail}
+                        </small>
+                      )}
                     </button>
                   </li>
                 ))}
