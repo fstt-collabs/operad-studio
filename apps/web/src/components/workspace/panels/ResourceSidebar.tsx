@@ -72,7 +72,7 @@ export function ResourceSidebar({ context, section, activePipelineId, canUseArti
           ))}
         </TabsList>
       </Tabs>
-      <ScrollArea className="min-h-0 flex-1" viewportClassName="px-1.5 pt-1.5 pb-2.5">
+      <ScrollArea className="min-h-0 flex-1" viewportClassName="min-w-0! px-1.5 pt-1.5 pb-2.5">
         {section === 'pipelines' && (
           context.pipelines.length === 0 ? <EmptyState variant="inline" description="No pipelines yet." /> : (
             <ItemGroup className="gap-0.5">
@@ -201,7 +201,7 @@ function ResourceItem({ title, subtitle, hint, active = false, onClick, actions,
           title={hint ?? title}
         >
           <ItemTitle className="block w-full truncate text-sm">{title}</ItemTitle>
-          {subtitle && <ItemDescription className="line-clamp-1 break-words">{subtitle}</ItemDescription>}
+          {subtitle && <ItemDescription className="block w-full truncate">{subtitle}</ItemDescription>}
         </button>
       </ItemContent>
       {actions && <ItemActions className="shrink-0 pr-0.5">{actions}</ItemActions>}

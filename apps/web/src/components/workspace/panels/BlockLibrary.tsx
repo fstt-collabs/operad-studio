@@ -83,8 +83,8 @@ export function BlockLibrary({ blocks, onAdd, onDragStart }: {
                         <ItemTitle>{block.name}</ItemTitle>
                         <ItemDescription>{block.id}</ItemDescription>
                       </ItemContent>
-                      <ItemMedia className="h-[22px] w-3.5 justify-center border-l border-border opacity-45 transition-[opacity,color] group-hover/item:text-primary group-hover/item:opacity-100">
-                        <GripVertical aria-hidden size={12} />
+                      <ItemMedia className="h-[22px] w-4 justify-center opacity-45 transition-[opacity,color] group-hover/item:text-primary group-hover/item:opacity-100">
+                        <GripVertical aria-hidden size={16} />
                       </ItemMedia>
                     </Item>
                   </li>
