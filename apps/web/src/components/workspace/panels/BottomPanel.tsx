@@ -5,6 +5,7 @@ import { EmptyState } from '@/components/common/EmptyState'
 import { GroupHeading } from '@/components/common/GroupHeading'
 import { StatusText } from '@/components/common/StatusText'
 import { Button } from '@/components/ui/button'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { RunDetail, ValidationIssue } from '@/api/types'
 import { cn } from '@/lib/utils'
@@ -90,17 +91,21 @@ export function BottomPanel({ tab, onTabChange, run, running, live, preview, iss
       </div>
       {!collapsed && (
         <div className="flex min-h-0 flex-1 flex-col px-2.5 py-1.5">
-          <TabsContent value="issues" className="min-h-0 overflow-auto">
-            <IssuesPanel issues={issues} validating={validating} onFocusIssue={onFocusIssue} />
+          <TabsContent value="issues" className="min-h-0">
+            <ScrollArea className="h-full">
+              <IssuesPanel issues={issues} validating={validating} onFocusIssue={onFocusIssue} />
+            </ScrollArea>
           </TabsContent>
           <TabsContent value="logs" className="min-h-0 overflow-hidden">
             <RunLog run={run} running={running} live={live} />
           </TabsContent>
-          <TabsContent value="timeline" className="min-h-0 overflow-auto">
-            <RunTimeline run={run} />
+          <TabsContent value="timeline" className="min-h-0">
+            <ScrollArea className="h-full">
+              <RunTimeline run={run} />
+            </ScrollArea>
           </TabsContent>
-          <TabsContent value="preview" className="min-h-0 overflow-auto">
-            <ContentPreview target={preview} />
+          <TabsContent value="preview" className="min-h-0 overflow-clip">
+            <ContentPreview target={preview} className="max-h-full" />
           </TabsContent>
         </div>
       )}

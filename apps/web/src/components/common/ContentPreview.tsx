@@ -46,12 +46,12 @@ export function ContentPreview({ target, className }: ContentPreviewProps) {
   if (text !== null) {
     return (
       <div className={cn('flex flex-col gap-1', className)}>
-        <div className="my-1 rounded-lg border border-border bg-muted p-1.5">
-          <ScrollArea className="max-h-[calc(var(--ws-bottom)-5.25rem)]" viewportClassName="p-2">
+        <div className="my-1 flex min-h-0 flex-col rounded-lg border border-border bg-muted p-1.5">
+          <ScrollArea className="min-h-0" viewportClassName="p-2">
             <pre className="font-mono text-xs break-words whitespace-pre-wrap">{text}</pre>
           </ScrollArea>
         </div>
-        {truncated && <p className="my-1 text-xs text-muted-foreground">Preview truncated to the first 64 KB.</p>}
+        {truncated && <p className="my-1 shrink-0 text-xs text-muted-foreground">Preview truncated to the first 64 KB.</p>}
       </div>
     )
   }

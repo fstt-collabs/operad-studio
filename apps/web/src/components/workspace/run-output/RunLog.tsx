@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { RunDetail, RunEvent } from '@/api/types'
 import { EmptyState } from '@/components/common/EmptyState'
 import { Spinner } from '@/components/common/Spinner'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { describeEvent } from '@/lib/run'
 import { cn } from '@/lib/utils'
 
@@ -23,7 +24,6 @@ const kindLabel: Record<RunEvent['kind'], string> = {
 
 export function RunLog({ run, running, live }: { run: RunDetail | null; running: boolean; live: boolean }) {
   const endRef = useRef<HTMLDivElement | null>(null)
-  const scroller = useRef<HTMLDivElement | null>(null)
   const pinned = useRef(true)
 
   useEffect(() => {
@@ -43,9 +43,8 @@ export function RunLog({ run, running, live }: { run: RunDetail | null; running:
   }
 
   return (
-    <div
-      ref={scroller}
-      className="h-full overflow-auto"
+    <ScrollArea
+      className="h-full"
       onScroll={(event) => {
         const el = event.currentTarget
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
@@ -61,7 +60,7 @@ export function RunLog({ run, running, live }: { run: RunDetail | null; running:
             <span className={cn('truncate text-muted-foreground uppercase max-[599px]:hidden', kindTone[event.kind])}>
               {kindLabel[event.kind]}
             </span>
-            <span className={cn('break-words', kindTone[event.kind])}>{describeEvent(event)}</span>
+            <span className={cn('[overflow-wrap:anywhere]', kindTone[event.kind])}>{describeEvent(event)}</span>
           </li>
         ))}
         {running && (
@@ -72,7 +71,7 @@ export function RunLog({ run, running, live }: { run: RunDetail | null; running:
         )}
       </ol>
       <div ref={endRef} />
-    </div>
+    </ScrollArea>
   )
 }
 

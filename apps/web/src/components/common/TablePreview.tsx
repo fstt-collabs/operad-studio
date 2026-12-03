@@ -20,9 +20,10 @@ export function TablePreview({ table, sourceTruncated, className }: TablePreview
   const hiddenRows = table.rows.length - rows.length
   const hiddenColumns = table.columns.length - columns.length
 
+  // Keep wide tables from expanding the surrounding preview pane.
   return (
-    <div className={cn('flex min-h-0 flex-col gap-1', className)}>
-      <ScrollArea className="max-h-[calc(var(--ws-bottom)-4.5rem)] rounded-lg border border-border bg-card">
+    <div className={cn('flex min-h-0 flex-col gap-1 [contain:inline-size]', className)}>
+      <ScrollArea className="min-h-0 rounded-lg border border-border bg-card">
         <table className="w-full caption-bottom text-xs">
           <TableHeader className="[&_tr]:border-b-0">
             <TableRow className="hover:bg-transparent">
@@ -99,7 +100,7 @@ function TableMeta({ rowCount, columnCount, hiddenRows, hiddenColumns, sourceTru
 }) {
   const size = `${rowCount.toLocaleString()}${sourceTruncated ? '+' : ''} rows × ${columnCount.toLocaleString()} columns`
   return (
-    <div className="flex flex-wrap items-center gap-x-2 px-0.5 text-[.7rem] text-muted-foreground">
+    <div className="flex shrink-0 flex-wrap items-center gap-x-2 px-0.5 text-[.7rem] text-muted-foreground">
       <span className="tabular-nums">{size}</span>
       {hiddenRows > 0 && <span>· showing first {MAX_ROWS} rows</span>}
       {hiddenColumns > 0 && <span>· first {MAX_COLUMNS} of {columnCount.toLocaleString()} columns</span>}
