@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ArtifactInfo, BlockDefinition, DataFileInfo, ProjectContext, RunSummary } from '@/api/types'
+import { formatName } from '@/lib/format'
 import { EmptyState } from '@/components/common/EmptyState'
 import { GroupHeading } from '@/components/common/GroupHeading'
 import { SearchInput } from '@/components/common/SearchInput'
@@ -39,7 +40,7 @@ export function CommandDialog({ context, blocks, onOpenPipeline, onOpenFile, onO
         run: () => onAddBlock(block),
       })),
       ...context.pipelines.map((pipeline) => ({
-        id: `pipeline-${pipeline.id}`, group: 'Pipelines', label: pipeline.name, run: () => onOpenPipeline(pipeline.id),
+        id: `pipeline-${pipeline.id}`, group: 'Pipelines', label: formatName(pipeline.name) || 'Untitled pipeline', run: () => onOpenPipeline(pipeline.id),
       })),
       ...context.data_files.map((file) => ({
         id: `file-${file.id}`, group: 'Data files', label: file.name, run: () => onOpenFile(file),
@@ -49,7 +50,7 @@ export function CommandDialog({ context, blocks, onOpenPipeline, onOpenFile, onO
         run: () => onOpenArtifact(artifact),
       })),
       ...context.runs.map((run) => ({
-        id: `run-${run.id}`, group: 'Runs', label: run.pipeline, detail: run.status, run: () => onOpenRun(run),
+        id: `run-${run.id}`, group: 'Runs', label: formatName(run.pipeline) || 'Untitled pipeline', detail: run.status, run: () => onOpenRun(run),
       })),
       { id: 'cmd-new', group: 'Commands', label: 'New pipeline', run: onNewPipeline },
       { id: 'cmd-upload', group: 'Commands', label: 'Upload data file', run: onUpload },

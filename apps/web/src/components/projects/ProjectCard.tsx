@@ -5,7 +5,7 @@ import { Spinner } from '@/components/common/Spinner'
 import { Stat } from '@/components/common/Stat'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import type { ProjectSummary } from '../../api/types'
-import { formatAbsolute, formatDateTime, formatRelative, plural } from '../../lib/format'
+import { formatAbsolute, formatDateTime, formatProjectName, formatRelative, plural } from '../../lib/format'
 
 const palette = ['#6b70a8', '#4c8d84', '#a9824f', '#7c74a6', '#a06b78', '#5b7fa8']
 
@@ -43,7 +43,7 @@ export function ProjectCard({ project, deleting = false, onRename, onDelete }: P
             <Layers size={20} />
           </span>
           <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-base font-semibold wrap-anywhere">{project.name}</span>
+            <span className="text-base font-semibold wrap-anywhere">{formatProjectName(project.name)}</span>
             <span className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
               <time dateTime={project.last_activity_at} title={formatDateTime(project.last_activity_at)}>
                 Active {formatRelative(project.last_activity_at, { style: 'day', fallback: 'recently' })}
@@ -75,7 +75,7 @@ export function ProjectCard({ project, deleting = false, onRename, onDelete }: P
       </a>
 
       <RowActions
-        label={`Actions for ${project.name}`}
+        label={`Actions for ${formatProjectName(project.name)}`}
         triggerClassName="absolute top-3 right-3 z-[2]"
         contentClassName="w-44"
       >

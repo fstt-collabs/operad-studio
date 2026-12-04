@@ -92,6 +92,8 @@ function WorkspaceLayout() {
                   context={ws.context}
                   section={ws.section}
                   activePipelineId={ws.pipelineId ?? ''}
+                  activeRunId={ws.run?.id ?? null}
+                  activeArtifactId={ws.preview?.kind === 'artifact' ? ws.preview.id : null}
                   onSection={ws.setSection}
                   onOpenPipeline={ws.openPipeline}
                   onCreatePipeline={ws.openNewPipelineDialog}

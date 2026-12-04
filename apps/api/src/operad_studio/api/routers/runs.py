@@ -10,7 +10,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 
 from operad_studio.api.pipeline_store import PipelineStore
-from operad_studio.api.schemas import RunDetail, RunSummary, StartedRun, StartRunRequest
+from operad_studio.api.schemas import (
+    ArtifactInfo,
+    RunDetail,
+    RunSummary,
+    StartedRun,
+    StartRunRequest,
+)
 from operad_studio.blocks import BlockRegistry
 from operad_studio.pipelines import PipelineDefinitionError, PipelineManager, RunStatus
 from operad_studio.runs.models import RunRecord
@@ -18,7 +24,9 @@ from operad_studio.runs.supervisor import RunSupervisor
 
 router = APIRouter(tags=["runs"])
 
-_TERMINAL = frozenset({RunStatus.SUCCEEDED, RunStatus.FAILED, RunStatus.CANCELLED, RunStatus.SKIPPED})
+_TERMINAL = frozenset(
+    {RunStatus.SUCCEEDED, RunStatus.FAILED, RunStatus.CANCELLED, RunStatus.SKIPPED}
+)
 _POLL_SECONDS = 0.1
 """How often a stream checks the event log while a run is in flight."""
 
@@ -47,6 +55,7 @@ def _summary(record: RunRecord) -> RunSummary:
     return RunSummary(
         id=record.id,
         pipeline=record.pipeline,
+        pipeline_id=record.pipeline_id,
         status=record.status,
         started_at=record.started_at,
         finished_at=record.finished_at,
@@ -68,6 +77,7 @@ def start_run(
     artifacts, matching what the same pipeline would see once saved.
     """
     project_id: str | None = None
+    pipeline_id = body.pipeline_id
     if body.pipeline_id is not None:
         stored = store.get(body.pipeline_id)
         if stored is None:
@@ -78,12 +88,18 @@ def start_run(
         assert body.definition is not None
         source = body.definition.model_dump(mode="json")
         project_id = body.project_id
+        if body.draft_pipeline_id is not None:
+            stored = store.get(body.draft_pipeline_id)
+            if stored is None or (project_id is not None and project_id != stored.project_id):
+                raise HTTPException(status_code=404, detail="Draft pipeline not found in project")
+            pipeline_id = stored.id
+            project_id = stored.project_id
     try:
         pipeline = PipelineManager(registry).parse(source)
     except PipelineDefinitionError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     return StartedRun(
-        run_id=supervisor.start(pipeline, project_id=project_id),
+        run_id=supervisor.start(pipeline, project_id=project_id, pipeline_id=pipeline_id),
         status=RunStatus.PENDING,
     )
 
@@ -92,9 +108,12 @@ def start_run(
 def list_runs(
     supervisor: SupervisorDep,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    pipeline_id: str | None = None,
 ) -> list[RunSummary]:
     """List runs, most recently started first."""
-    return [_summary(record) for record in supervisor.store.list(limit=limit)]
+    return [
+        _summary(record) for record in supervisor.store.list(limit=limit, pipeline_id=pipeline_id)
+    ]
 
 
 @router.get("/runs/{run_id}")
@@ -106,6 +125,7 @@ def get_run(run_id: str, supervisor: SupervisorDep) -> RunDetail:
     return RunDetail(
         id=record.id,
         pipeline=record.pipeline,
+        pipeline_id=record.pipeline_id,
         status=record.status,
         started_at=record.started_at,
         finished_at=record.finished_at,
@@ -113,6 +133,15 @@ def get_run(run_id: str, supervisor: SupervisorDep) -> RunDetail:
         logs=record.logs,
         events=tuple(supervisor.store.events(run_id)),
     )
+
+
+@router.get("/runs/{run_id}/artifacts")
+def list_run_artifacts(run_id: str, supervisor: SupervisorDep) -> list[ArtifactInfo]:
+    """List the artifacts produced by this run."""
+    artifacts = supervisor.store.artifacts(run_id)
+    if artifacts is None:
+        raise HTTPException(status_code=404, detail=f"unknown run {run_id!r}")
+    return artifacts
 
 
 @router.get("/runs/{run_id}/stream")
@@ -192,6 +221,7 @@ def _detail_payload(record: RunRecord) -> dict[str, Any]:
     return {
         "id": record.id,
         "pipeline": record.pipeline,
+        "pipeline_id": record.pipeline_id,
         "status": record.status.value,
         "started_at": record.started_at.isoformat() if record.started_at else None,
         "finished_at": record.finished_at.isoformat() if record.finished_at else None,

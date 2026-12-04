@@ -178,7 +178,7 @@ function ImageViewer({ src, name }: { src: string; name: string }) {
         </div>
       </div>
       <p className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-3 py-1 text-center text-xs text-white">
-        {zoomed ? 'Drag to pan · Click to zoom out' : 'Click to zoom in'}
+        {zoomed ? 'Drag to pan. Click to zoom out.' : 'Click to zoom in'}
       </p>
     </div>
   )

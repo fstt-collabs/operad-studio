@@ -66,7 +66,7 @@ function PortColumn({ ports, side, focusedPort }: {
           <div
             key={port.name}
             className={cn('relative flex h-7 flex-col justify-center px-3', !input && 'text-right')}
-            title={`${port.name} · ${type}`}
+            title={`${port.name} (${type})`}
           >
             <Handle
               type={input ? 'target' : 'source'}

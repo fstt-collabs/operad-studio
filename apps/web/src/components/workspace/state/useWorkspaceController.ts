@@ -29,6 +29,7 @@ import type { CanvasSelection, DialogState, PortFocus, PreviewTarget, ResourceSe
 import { usePanelSize } from './usePanelSize'
 import { defaultConfig, getConfigSchema } from '@/lib/blocks'
 import { errorMessage } from '@/lib/errors'
+import { formatName, formatProjectName } from '@/lib/format'
 import {
   createNode,
   decorateNodes,
@@ -233,7 +234,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     if (!run) return
     const previous = lastRunStatus.current
     if (previous?.id === run.id && previous.status !== 'failed' && run.status === 'failed') {
-      toast.error(`Run failed: ${run.pipeline}`, { id: `run-${run.id}` })
+      toast.error(`Run failed: ${formatName(run.pipeline)}`, { id: `run-${run.id}` })
     }
     lastRunStatus.current = { id: run.id, status: run.status }
   }, [run])
@@ -244,11 +245,11 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     if (runStatus && !isActiveStatus(runStatus)) void refetchContext()
   }, [runStatus, refetchContext])
 
-  const switchPipeline = useCallback((next: string, prepare?: () => void) => {
+  const switchPipeline = useCallback((next: string, prepare?: () => void, run?: string) => {
     const go = () => {
       loadedPipelineId.current = null
       prepare?.()
-      updateRoute({ pipeline: next, run: null })
+      updateRoute({ pipeline: next, run: run ?? null, ...(run ? { bottom: 'logs' } : {}) })
     }
     if (!dirty) {
       go()
@@ -379,7 +380,11 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
 
   async function runDraft() {
     try {
-      const started = await startRun.mutateAsync({ definition: draft, project_id: projectId })
+      const started = await startRun.mutateAsync({
+        definition: draft,
+        project_id: projectId,
+        draft_pipeline_id: pipelineId && pipelineId !== 'new' ? pipelineId : undefined,
+      })
       showBottom()
       updateRoute({ run: started.run_id, bottom: 'logs' })
     } catch (err) {
@@ -438,9 +443,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     }
   }
 
-  const activeRunsFor = useCallback((pipelineName?: string): RunSummary[] => {
+  const activeRunsFor = useCallback((savedPipelineId?: string): RunSummary[] => {
     return (context?.runs ?? []).filter((item) =>
-      isActiveStatus(item.status) && (!pipelineName || item.pipeline === pipelineName),
+      isActiveStatus(item.status) && (!savedPipelineId || item.pipeline_id === savedPipelineId),
     )
   }, [context?.runs])
 
@@ -448,9 +453,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setDialog({
       kind: 'confirm',
       title: 'Delete pipeline',
-      message: `Delete “${pipeline.name}”? This cannot be undone.`,
+      message: `Delete “${formatName(pipeline.name)}”? This cannot be undone.`,
       confirmLabel: 'Delete pipeline',
-      activeRuns: activeRunsFor(pipeline.name),
+      activeRuns: activeRunsFor(pipeline.id),
       onConfirm: async () => {
         await deletePipeline(pipeline.id)
         if (pipeline.id === pipelineId) {
@@ -539,9 +544,13 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }, [showBottom, updateRoute])
 
   const openRun = useCallback((runSummary: RunSummary) => {
+    if (runSummary.pipeline_id && runSummary.pipeline_id !== pipelineId) {
+      switchPipeline(runSummary.pipeline_id, showBottom, runSummary.id)
+      return
+    }
     showBottom()
     updateRoute({ run: runSummary.id, bottom: 'logs' })
-  }, [showBottom, updateRoute])
+  }, [pipelineId, showBottom, switchPipeline, updateRoute])
 
   async function renamePipeline(pipeline: PipelineInfo, nextName: string) {
     if (pipeline.id === pipelineId) {
@@ -569,7 +578,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setDialog({
       kind: 'confirm',
       title: 'Delete project',
-      message: `Delete “${context?.project.name ?? projectId}”, all its pipelines, files and runs? This cannot be undone.`,
+      message: `Delete “${context ? formatProjectName(context.project.name) : projectId}”, all its pipelines, files and runs? This cannot be undone.`,
       confirmLabel: 'Delete project',
       activeRuns: activeRunsFor(),
       onConfirm: async () => {

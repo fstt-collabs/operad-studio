@@ -7,7 +7,6 @@ export function BlockIdentity({ definition, nodeId }: {
 }) {
   const Root = nodeId === undefined ? 'span' : 'div'
   const Name = nodeId === undefined ? 'span' : 'h2'
-  const details = nodeId === undefined ? definition.id : `${nodeId} · ${definition.id} · v${definition.version}`
 
   return (
     <Root className="flex min-w-0 flex-1 items-start gap-2.5">
@@ -16,7 +15,10 @@ export function BlockIdentity({ definition, nodeId }: {
       </span>
       <Root className="min-w-0 flex-1">
         <Name className="block text-sm leading-tight font-medium wrap-anywhere">{definition.name}</Name>
-        <span className="mt-0.5 block text-xs leading-tight wrap-anywhere text-muted-foreground">{details}</span>
+        <span className="mt-0.5 flex flex-wrap gap-x-2 text-xs leading-tight wrap-anywhere text-muted-foreground">
+          {nodeId !== undefined && <span className="font-mono">{nodeId}</span>}
+          <span>{definition.id}{nodeId !== undefined && ` (v${definition.version})`}</span>
+        </span>
       </Root>
     </Root>
   )

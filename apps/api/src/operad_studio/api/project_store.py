@@ -259,6 +259,7 @@ class ProjectStore:
                     RunSummary(
                         id=row.id,
                         pipeline=row.pipeline,
+                        pipeline_id=row.pipeline_id,
                         status=row.status,
                         started_at=as_utc(row.started_at) if row.started_at else None,
                         finished_at=as_utc(row.finished_at) if row.finished_at else None,

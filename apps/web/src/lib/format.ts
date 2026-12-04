@@ -1,5 +1,13 @@
 export type RelativeStyle = 'compact' | 'day'
 
+export function formatProjectName(name: string): string {
+  return formatName(name) || 'Untitled project'
+}
+
+export function formatName(name: string): string {
+  return name.replace(/\s*[\u00B7\u2022]+\s*/gu, ' ').trim()
+}
+
 function toDate(value: string): Date | null {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? null : date

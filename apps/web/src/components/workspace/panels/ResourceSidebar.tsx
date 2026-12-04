@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from 'react'
-import { Download, FileText, GitBranch, Link2, Package, Pencil, Play, Plus, Trash2, Upload, type LucideIcon } from 'lucide-react'
+import { ArrowUpRight, ChartNoAxesColumn, ChevronRight, Download, FileText, GitBranch, Link2, Package, Pencil, Play, Plus, Table2, Trash2, Upload, type LucideIcon } from 'lucide-react'
 import { api } from '@/api/client'
 import type { ArtifactInfo, DataFileInfo, PipelineInfo, ProjectContext, RunSummary } from '@/api/types'
 import { EmptyState } from '@/components/common/EmptyState'
@@ -7,18 +7,27 @@ import { PanelHeader } from '@/components/common/PanelHeader'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import type { ResourceSection } from '@/components/workspace/types'
 import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { Item, ItemGroup } from '@/components/ui/item'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { formatBytes } from '@/lib/files'
-import { formatRelative } from '@/lib/format'
+import { formatDateTime, formatName, formatRelative, plural } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-export const ResourceSidebar = memo(function ResourceSidebar({ context, section, activePipelineId, canUseArtifact, onSection, onOpenPipeline, onCreatePipeline, onRenamePipeline, onDeletePipeline, onUpload, onOpenFile, onUseArtifactId, onDeleteFile, onOpenRun, onOpenArtifact, onClose }: {
+const artifactTypes: Record<string, { label: string; icon: LucideIcon }> = {
+  plot: { label: 'Chart', icon: ChartNoAxesColumn },
+  'sklearn.model': { label: 'Trained model', icon: Package },
+  dataset: { label: 'Dataset', icon: Table2 },
+}
+
+export const ResourceSidebar = memo(function ResourceSidebar({ context, section, activePipelineId, activeRunId, activeArtifactId, canUseArtifact, onSection, onOpenPipeline, onCreatePipeline, onRenamePipeline, onDeletePipeline, onUpload, onOpenFile, onUseArtifactId, onDeleteFile, onOpenRun, onOpenArtifact, onClose }: {
   context: ProjectContext
   section: ResourceSection
   activePipelineId: string
+  activeRunId: string | null
+  activeArtifactId: string | null
   canUseArtifact: boolean
   onSection: (section: ResourceSection) => void
   onOpenPipeline: (id: string) => void
@@ -33,11 +42,32 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
   onOpenArtifact: (artifact: ArtifactInfo) => void
   onClose: () => void
 }) {
+  const pipelineId = activePipelineId && activePipelineId !== 'new' ? activePipelineId : null
+  const pipeline = context.pipelines.find((pipeline) => pipeline.id === pipelineId)
+  const pipelineName = pipeline ? formatName(pipeline.name) || 'Untitled pipeline' : undefined
+  const runs = context.runs.filter((run) => run.pipeline_id === pipelineId).map((run, index, history) => ({
+    run,
+    title: pipelineId ? `Run ${history.length - index}` : formatName(run.pipeline) || 'Untitled pipeline',
+  }))
+  const artifactsByRun = new Map<string, ArtifactInfo[]>()
+  for (const artifact of context.artifacts) {
+    if (!artifact.run_id) continue
+    const group = artifactsByRun.get(artifact.run_id) ?? []
+    group.push(artifact)
+    artifactsByRun.set(artifact.run_id, group)
+  }
+  const artifactGroups = runs.flatMap(({ run, title }) => {
+    const artifacts = artifactsByRun.get(run.id)
+    return artifacts?.length ? [{ run, title, artifacts }] : []
+  })
+  const expandedRunId = artifactGroups.find(({ run, artifacts }) =>
+    run.id === activeRunId || artifacts.some((artifact) => artifact.id === activeArtifactId),
+  )?.run.id ?? artifactGroups[0]?.run.id
   const tabs: Array<{ id: ResourceSection; label: string; count: number; icon: LucideIcon }> = [
     { id: 'pipelines', label: 'Pipelines', count: context.pipelines.length, icon: GitBranch },
     { id: 'files', label: 'Files', count: context.data_files.length, icon: FileText },
-    { id: 'runs', label: 'Runs', count: context.runs.length, icon: Play },
-    { id: 'artifacts', label: 'Artifacts', count: context.artifacts.length, icon: Package },
+    { id: 'runs', label: 'Runs', count: runs.length, icon: Play },
+    { id: 'artifacts', label: 'Artifacts', count: artifactGroups.reduce((count, group) => count + group.artifacts.length, 0), icon: Package },
   ]
   return (
     <aside
@@ -79,6 +109,12 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
           </TabsList>
         </div>
         <TabsContent key={section} value={section} className="flex min-h-0 flex-col">
+          {(section === 'runs' || section === 'artifacts') && (
+            <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground">
+              <GitBranch aria-hidden className="size-3.5 shrink-0" />
+              <span className="truncate font-medium" title={pipelineName}>{pipelineName ?? 'Unlinked history'}</span>
+            </div>
+          )}
           <ScrollArea className="min-h-0 flex-1" viewportClassName="min-w-0! p-2">
             {section === 'pipelines' && (
               context.pipelines.length === 0 ? <EmptyState variant="inline" description="No pipelines yet." /> : (
@@ -87,7 +123,7 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
                     <ResourceItem
                       key={pipeline.id}
                       icon={GitBranch}
-                      title={pipeline.name}
+                      title={formatName(pipeline.name) || 'Untitled pipeline'}
                       subtitle={`Updated ${formatRelative(pipeline.updated_at)}`}
                       active={pipeline.id === activePipelineId}
                       onClick={() => onOpenPipeline(pipeline.id)}
@@ -115,7 +151,7 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
                       key={file.id}
                       icon={FileText}
                       title={file.name}
-                      subtitle={`${formatBytes(file.size)} · ${formatRelative(file.created_at)}`}
+                      subtitle={<ResourceMetadata items={[formatBytes(file.size), formatRelative(file.created_at)]} />}
                       onClick={() => onOpenFile(file)}
                       menu={
                         <>
@@ -134,14 +170,19 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
               )
             )}
             {section === 'runs' && (
-              context.runs.length === 0 ? <EmptyState variant="inline" description="No runs yet." /> : (
+              runs.length === 0 ? <EmptyState variant="inline" description={pipelineId ? 'No runs for this pipeline yet.' : 'No unlinked runs.'} /> : (
                 <ItemGroup className="gap-0.5">
-                  {context.runs.map((run) => (
+                  {runs.map(({ run, title }) => (
                     <ResourceItem
                       key={run.id}
                       icon={Play}
-                      title={run.pipeline}
-                      subtitle={formatRelative(run.started_at, { fallback: 'Waiting to start' })}
+                      title={title}
+                      hint={formatDateTime(run.started_at, 'Not started')}
+                      subtitle={<ResourceMetadata items={[
+                        formatRelative(run.started_at, { fallback: 'Queued' }),
+                        plural(artifactsByRun.get(run.id)?.length ?? 0, 'artifact'),
+                      ]} />}
+                      active={activeRunId === run.id}
                       onClick={() => onOpenRun(run)}
                       actions={<StatusBadge status={run.status} />}
                     />
@@ -150,34 +191,66 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
               )
             )}
             {section === 'artifacts' && (
-              context.artifacts.length === 0 ? <EmptyState variant="inline" description="No artifacts yet." /> : (
-                <ItemGroup className="gap-0.5">
-                  {context.artifacts.map((artifact) => (
-                    <ResourceItem
-                      key={artifact.id}
-                      icon={Package}
-                      title={artifact.kind}
-                      hint={artifact.block}
-                      subtitle={`${artifact.block} · ${formatBytes(artifact.size)}`}
-                      onClick={() => onOpenArtifact(artifact)}
-                      menu={
-                        <>
-                          {canUseArtifact && (
-                            <>
-                              <ContextMenuItem onClick={() => onUseArtifactId(artifact.id)}>
-                                <Link2 aria-hidden className="icon-align" />Use id in block
-                              </ContextMenuItem>
-                              <ContextMenuSeparator />
-                            </>
-                          )}
-                          <ContextMenuItem render={<a href={api.artifacts.getContentUrl(artifact.id)} download={`artifact-${artifact.id}`} />}>
-                            <Download aria-hidden className="icon-align" />Download
-                          </ContextMenuItem>
-                        </>
-                      }
-                    />
+              artifactGroups.length === 0 ? <EmptyState variant="inline" description={pipelineId ? 'No artifacts for this pipeline yet.' : 'No artifacts from unlinked runs.'} /> : (
+                <div className="space-y-2">
+                  {artifactGroups.map(({ run, title, artifacts }) => (
+                    <Collapsible key={run.id} defaultOpen={run.id === expandedRunId} className="rounded-md border border-border">
+                      <div className="flex min-w-0 items-center gap-1 p-1">
+                        <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-muted">
+                          <span className="grid size-6 shrink-0 place-items-center text-muted-foreground">
+                            <ChevronRight aria-hidden className="size-3.5 group-data-panel-open:rotate-90" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-medium">{title}</span>
+                            <span className="block truncate text-xs text-muted-foreground" title={formatDateTime(run.started_at)}>
+                              {formatRelative(run.started_at)}
+                            </span>
+                          </span>
+                          <span
+                            className="shrink-0 self-center rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground tabular-nums"
+                            title={plural(artifacts.length, 'artifact')}
+                          >
+                            <span aria-hidden>{artifacts.length}</span>
+                            <span className="sr-only">{plural(artifacts.length, 'artifact')}</span>
+                          </span>
+                        </CollapsibleTrigger>
+                        <Button variant="ghost" size="icon-xs" onClick={() => onOpenRun(run)} aria-label={`Open ${title} logs`} title="Open run logs">
+                          <ArrowUpRight aria-hidden />
+                        </Button>
+                      </div>
+                      <CollapsibleContent className="border-t border-border p-1">
+                        <ItemGroup className="gap-0.5">
+                          {artifacts.map((artifact) => (
+                            <ResourceItem
+                              key={artifact.id}
+                              icon={artifactTypes[artifact.kind]?.icon ?? Package}
+                              title={artifactTypes[artifact.kind]?.label ?? artifact.kind}
+                              hint={artifact.kind}
+                              subtitle={<ResourceMetadata items={[artifact.block, formatBytes(artifact.size)]} />}
+                              active={activeArtifactId === artifact.id}
+                              onClick={() => onOpenArtifact(artifact)}
+                              menu={
+                                <>
+                                  {canUseArtifact && (
+                                    <>
+                                      <ContextMenuItem onClick={() => onUseArtifactId(artifact.id)}>
+                                        <Link2 aria-hidden className="icon-align" />Use id in block
+                                      </ContextMenuItem>
+                                      <ContextMenuSeparator />
+                                    </>
+                                  )}
+                                  <ContextMenuItem render={<a href={api.artifacts.getContentUrl(artifact.id)} download={`artifact-${artifact.id}`} />}>
+                                    <Download aria-hidden className="icon-align" />Download
+                                  </ContextMenuItem>
+                                </>
+                              }
+                            />
+                          ))}
+                        </ItemGroup>
+                      </CollapsibleContent>
+                    </Collapsible>
                   ))}
-                </ItemGroup>
+                </div>
               )
             )}
           </ScrollArea>
@@ -187,10 +260,19 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
   )
 })
 
+function ResourceMetadata({ items }: { items: [string, string] }) {
+  return (
+    <span className="flex min-w-0 items-baseline justify-between gap-3">
+      <span className="truncate">{items[0]}</span>
+      <span className="shrink-0 text-right tabular-nums">{items[1]}</span>
+    </span>
+  )
+}
+
 function ResourceItem({ icon: Icon, title, subtitle, hint, active = false, onClick, actions, menu }: {
   icon: LucideIcon
   title: string
-  subtitle?: string
+  subtitle?: ReactNode
   hint?: string
   active?: boolean
   onClick: () => void
@@ -203,7 +285,7 @@ function ResourceItem({ icon: Icon, title, subtitle, hint, active = false, onCli
       size="xs"
       aria-current={active ? 'true' : undefined}
       onClick={onClick}
-      title={hint ? `${title} · ${hint}` : title}
+      title={hint ? `${title} (${hint})` : title}
       className={cn(
         'flex-nowrap gap-2 px-2 py-1.5 text-left hover:bg-muted focus-visible:bg-muted',
         active && 'border-primary/25 bg-primary/10 hover:bg-primary/10 focus-visible:bg-primary/10',

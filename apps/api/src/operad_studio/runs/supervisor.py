@@ -80,7 +80,13 @@ class RunSupervisor:
         """The store backing this supervisor, for reading run state."""
         return self._store
 
-    def start(self, pipeline: WiredPipeline, *, project_id: str | None = None) -> str:
+    def start(
+        self,
+        pipeline: WiredPipeline,
+        *,
+        project_id: str | None = None,
+        pipeline_id: str | None = None,
+    ) -> str:
         """Persist and start a run, returning its id immediately.
 
         ``project_id`` links the run to the project that owns the pipeline when
@@ -88,7 +94,11 @@ class RunSupervisor:
         """
         run_id = new_run_id()
         self._store.create_run(
-            run_id, pipeline.name, (step.id for step in pipeline.steps), project_id=project_id
+            run_id,
+            pipeline.name,
+            (step.id for step in pipeline.steps),
+            project_id=project_id,
+            pipeline_id=pipeline_id,
         )
         project = project_id or (self._context.project_id if self._context is not None else None)
 

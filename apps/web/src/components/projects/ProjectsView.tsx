@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/errors'
-import { plural } from '@/lib/format'
+import { formatProjectName, plural } from '@/lib/format'
 import { ProjectCard } from './ProjectCard'
 
 type SortOrder = 'activity' | 'name' | 'created'
@@ -48,9 +48,11 @@ export function ProjectsView() {
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase()
-    const filtered = projects.filter((project) => project.name.toLowerCase().includes(needle))
+    const filtered = projects.filter((project) =>
+      `${project.name} ${formatProjectName(project.name)}`.toLowerCase().includes(needle),
+    )
     return filtered.sort((left, right) => {
-      if (sort === 'name') return left.name.localeCompare(right.name)
+      if (sort === 'name') return formatProjectName(left.name).localeCompare(formatProjectName(right.name))
       if (sort === 'created') {
         return new Date(left.created_at).getTime() - new Date(right.created_at).getTime()
       }
@@ -251,7 +253,7 @@ export function ProjectsView() {
           }
         }}
         title="Delete this project?"
-        description={`Delete “${deleteTarget?.name ?? ''}” and everything in it? This cannot be undone.`}
+        description={`Delete “${deleteTarget ? formatProjectName(deleteTarget.name) : ''}” and everything in it? This cannot be undone.`}
         confirmLabel="Delete project"
         busyLabel="Deleting…"
         busy={deleteProject.isPending}
