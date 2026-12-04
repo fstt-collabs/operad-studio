@@ -282,17 +282,23 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     }))
   }, [setNodes])
 
+  const removeCanvasElement = useCallback((target: NonNullable<CanvasSelection>) => {
+    if (target.kind === 'node') {
+      setNodes((current) => current.filter((node) => node.id !== target.id))
+      setEdges((current) => current.filter((edge) => edge.source !== target.id && edge.target !== target.id))
+      setPortFocus((current) => current?.block === target.id ? null : current)
+    } else {
+      setEdges((current) => current.filter((edge) => edge.id !== target.id))
+    }
+    setSelection((current) => current?.kind === target.kind && current.id === target.id ? null : current)
+  }, [setEdges, setNodes])
+
   const removeSelection = useCallback(() => {
     if (!selection) return
-    if (selection.kind === 'node') {
-      setNodes((current) => current.filter((node) => node.id !== selection.id))
-      setEdges((current) => current.filter((edge) => edge.source !== selection.id && edge.target !== selection.id))
-    } else {
-      setEdges((current) => current.filter((edge) => edge.id !== selection.id))
-    }
+    removeCanvasElement(selection)
     setSelection(null)
     setPortFocus(null)
-  }, [selection, setEdges, setNodes])
+  }, [selection, removeCanvasElement])
 
   const duplicateSelection = useCallback(() => {
     const nodes = latestNodes.current
@@ -711,6 +717,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     addBlock,
     updateConfig,
     removeSelection,
+    removeCanvasElement,
     duplicateSelection,
     applyLayout,
     undoLayout,

@@ -123,6 +123,7 @@ function WorkspaceLayout() {
                   onEdgesChange={ws.onEdgesChange}
                   onConnect={ws.connect}
                   onSelect={ws.select}
+                  onRemove={ws.removeCanvasElement}
                   onAddBlockAt={ws.addBlock}
                   onBrowse={ws.browseBlocks}
                   onImport={ws.openImportDialog}
