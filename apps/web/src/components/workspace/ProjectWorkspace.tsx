@@ -147,6 +147,7 @@ function WorkspaceLayout() {
                   preview={ws.preview}
                   issues={ws.visibleIssues}
                   validating={ws.validating}
+                  validationError={ws.validationError}
                   collapsed={ws.bottomCollapsed}
                   onToggle={ws.toggleBottomCollapsed}
                   onClose={ws.hideBottom}

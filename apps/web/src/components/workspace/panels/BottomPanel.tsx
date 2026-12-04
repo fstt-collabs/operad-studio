@@ -15,7 +15,7 @@ import { RunLog } from '@/components/workspace/run-output/RunLog'
 import { RunProgress } from '@/components/workspace/run-output/RunProgress'
 import { RunTimeline } from '@/components/workspace/run-output/RunTimeline'
 
-export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, running, live, preview, issues, validating, collapsed, onToggle, onClose, onFocusIssue }: {
+export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, running, live, preview, issues, validating, validationError, collapsed, onToggle, onClose, onFocusIssue }: {
   tab: BottomTab
   onTabChange: (tab: BottomTab) => void
   run: RunDetail | null
@@ -24,6 +24,7 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
   preview: PreviewTarget
   issues: ValidationIssue[]
   validating: boolean
+  validationError: string | null
   collapsed: boolean
   onToggle: () => void
   onClose: () => void
@@ -93,7 +94,7 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
         <div className="flex min-h-0 flex-1 flex-col px-2.5 py-1.5">
           <TabsContent value="issues" className="min-h-0">
             <ScrollArea className="h-full">
-              <IssuesPanel issues={issues} validating={validating} onFocusIssue={onFocusIssue} />
+              <IssuesPanel issues={issues} validating={validating} validationError={validationError} onFocusIssue={onFocusIssue} />
             </ScrollArea>
           </TabsContent>
           <TabsContent value="logs" className="min-h-0 overflow-hidden">
@@ -127,12 +128,14 @@ function RunIndicator({ run, running }: { run: RunDetail; running: boolean }) {
   )
 }
 
-function IssuesPanel({ issues, validating, onFocusIssue }: {
+function IssuesPanel({ issues, validating, validationError, onFocusIssue }: {
   issues: ValidationIssue[]
   validating: boolean
+  validationError: string | null
   onFocusIssue: (issue: ValidationIssue) => void
 }) {
   if (validating) return <EmptyState variant="inline" description="Checking pipeline…" />
+  if (validationError) return <EmptyState variant="inline" description={`Could not check pipeline: ${validationError}`} />
   if (issues.length === 0) return <ValidationEmpty />
   const errors = issues.filter((issue) => issue.severity === 'error')
   const warnings = issues.filter((issue) => issue.severity === 'warning')

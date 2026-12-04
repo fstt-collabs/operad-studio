@@ -89,7 +89,7 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, saving
               disabled={saving || starting}
               title={dirty ? 'Run the current canvas without saving it (Ctrl+Enter)' : 'Run the pipeline without saving (Ctrl+Enter)'}
             >
-              <Play className="icon-align" aria-hidden />Run
+              <Play className="icon-align" aria-hidden />{dirty || !hasPipeline ? 'Run draft' : 'Run'}
             </Button>
           )}
           <Button
