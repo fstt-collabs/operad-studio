@@ -8,7 +8,7 @@ export function ShortcutsDialog() {
   const shortcuts: Array<{ keys: ReactNode; label: string }> = [
     { keys: 'Ctrl/Cmd + K', label: 'Command palette' },
     { keys: 'Ctrl/Cmd + S', label: 'Save pipeline' },
-    { keys: 'Ctrl/Cmd + Enter', label: 'Save and run' },
+    { keys: 'Ctrl/Cmd + Enter', label: 'Run without saving' },
     { keys: 'Ctrl/Cmd + B', label: 'Toggle resources' },
     { keys: 'Ctrl/Cmd + I', label: 'Toggle pipeline builder' },
     { keys: 'Ctrl/Cmd + J', label: 'Toggle output' },

@@ -138,7 +138,11 @@ function constraintText(spec: FieldSpec): string | null {
 }
 
 export function descriptionText(spec: FieldSpec): string | null {
-  return [spec.description, constraintText(spec)].filter(Boolean).join(' · ') || null
+  const constraint = constraintText(spec)
+  const description = spec.description?.trim()
+  if (!description || !constraint) return description || constraint
+  const ending = /[.!?]$/.test(description) ? ' ' : '. '
+  return `${description}${ending}${constraint}.`
 }
 
 export function displayed(value: unknown): string {

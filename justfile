@@ -113,6 +113,10 @@ up:
     docker compose up -d
     docker compose exec -T dev mountpoint -q /workspace/apps/api/.venv && docker compose exec -T dev mountpoint -q /workspace/apps/web/node_modules || docker compose up -d --force-recreate
     docker compose up -d --wait
+    @echo Web host address:
+    @docker compose port dev 5173
+    @echo API host address:
+    @docker compose port dev 8000
 
 # Stop and remove the development container (volumes are kept).
 down:

@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
+from operad_studio.api.table_preview import TableFormat, table_preview
 from operad_studio.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from operad_studio.artifacts.store import ArtifactStore
 
@@ -20,10 +21,15 @@ ArtifactStoreDep = Annotated[ArtifactStore, Depends(_get_store)]
 
 
 @router.get("/artifacts/{artifact_id}/content")
-def get_artifact_content(artifact_id: str, store: ArtifactStoreDep) -> Response:
-    """Return an artifact's bytes after checking its stored checksum."""
+def get_artifact_content(
+    artifact_id: str, store: ArtifactStoreDep, preview: bool = False, table: TableFormat | None = None
+) -> Response:
+    """Return verified artifact bytes or a bounded prefix for preview."""
     try:
-        content = store.read(artifact_id)
+        if table is not None:
+            with store.open_text_preview(artifact_id) as file:
+                return table_preview(file, table)
+        content = store.read(artifact_id, limit=64 * 1024 + 1 if preview else None)
     except ArtifactNotFoundError:
         raise HTTPException(status_code=404, detail=f"unknown artifact {artifact_id!r}") from None
     except ArtifactIntegrityError:

@@ -47,29 +47,32 @@ export function ConfigForm({ definition, config, files, artifacts, onChange, reg
   const cards = groupFields(fields, editor?.groups)
 
   return (
-    <div className="flex flex-col gap-2">
-      {fields.length === 0 && <p className="text-xs text-muted-foreground">This block has no settings.</p>}
+    <div className="flex flex-col gap-3">
       {cards.map((card) => (
         <InspectorSection
           key={card.id}
           title={card.label}
           icon={SlidersHorizontal}
-          count={card.fields.length}
           defaultOpen={card.defaultOpen ?? true}
+          roomy
         >
-          <div className="flex flex-col gap-2.5">
-            {card.fields.map((entry) => (
-              <ConfigField
-                key={entry.key}
-                entry={entry}
-                editor={editor}
-                config={config}
-                files={files}
-                artifacts={artifacts}
-                onChange={onChange}
-              />
-            ))}
-          </div>
+          {card.fields.length === 0 ? (
+            <p className="text-xs text-muted-foreground">This block has no settings.</p>
+          ) : (
+            <div className="flex flex-col gap-3.5">
+              {card.fields.map((entry) => (
+                <ConfigField
+                  key={entry.key}
+                  entry={entry}
+                  editor={editor}
+                  config={config}
+                  files={files}
+                  artifacts={artifacts}
+                  onChange={onChange}
+                />
+              ))}
+            </div>
+          )}
         </InspectorSection>
       ))}
     </div>
@@ -77,7 +80,7 @@ export function ConfigForm({ definition, config, files, artifacts, onChange, reg
 }
 
 function groupFields(fields: FieldEntry[], groups: BlockEditorRegistration['groups']): FieldCard[] {
-  if (!groups?.length) return [{ id: 'settings', label: 'Settings', fields }]
+  if (!groups?.length || fields.length === 0) return [{ id: 'settings', label: 'Settings', fields }]
   const used = new Set<string>()
   const cards: FieldCard[] = groups.flatMap((group) => {
     const entries = group.fields
@@ -112,7 +115,7 @@ function ConfigField({ entry, editor, config, files, artifacts, onChange }: {
   const setValue = (next: unknown) => onChange(spec.key, next)
   const describedBy = descriptionText(displaySpec) ? `field-${spec.key}-description` : undefined
   const control = custom?.render
-    ? custom.render({ spec, value, config, files, artifacts, setValue, onChange })
+    ? custom.render({ spec, value, config, files, artifacts, setValue, onChange, describedBy })
     : (
       <GenericControl
         spec={spec}

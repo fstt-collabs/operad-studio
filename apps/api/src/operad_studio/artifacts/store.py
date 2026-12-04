@@ -8,7 +8,7 @@ import re
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, TextIO
 
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
@@ -120,11 +120,24 @@ class ArtifactStore:
 
         return emit
 
-    def read(self, artifact: ArtifactRef | str) -> bytes:
-        """Return the bytes for ``artifact``, verifying their checksum."""
+    def open_text_preview(self, artifact: ArtifactRef | str) -> TextIO:
         metadata = self.get_metadata(artifact)
         try:
-            data = (self._root / "objects" / metadata.id).read_bytes()
+            return (self._root / "objects" / metadata.id).open(
+                encoding="utf-8-sig", errors="replace", newline=""
+            )
+        except FileNotFoundError:
+            raise ArtifactNotFoundError(f"artifact {metadata.id!r} not found") from None
+
+    def read(self, artifact: ArtifactRef | str, *, limit: int | None = None) -> bytes:
+        """Read a preview prefix, or read and verify the full artifact."""
+        metadata = self.get_metadata(artifact)
+        path = self._root / "objects" / metadata.id
+        try:
+            if limit is not None:
+                with path.open("rb") as file:
+                    return file.read(limit)
+            data = path.read_bytes()
         except FileNotFoundError:
             raise ArtifactNotFoundError(f"artifact {metadata.id!r} not found") from None
         if hashlib.sha256(data).hexdigest() != metadata.checksum:

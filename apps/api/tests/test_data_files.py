@@ -143,6 +143,44 @@ def test_data_file_endpoints(client: TestClient, project_id: str) -> None:
     assert downloaded.content == b"a,b\n1,2\n"
 
 
+def test_data_file_preview_is_bounded(client: TestClient, project_id: str) -> None:
+    content = b"a,b\n" + b"1,2\n" * (64 * 1024)
+    created = client.post(
+        f"/api/projects/{project_id}/data-files",
+        json={"name": "large.csv", "content": base64.b64encode(content).decode()},
+    )
+    assert created.status_code == 201
+    url = f"/api/data-files/{created.json()['id']}/content"
+
+    preview = client.get(url, params={"preview": "true"})
+
+    assert preview.status_code == 200
+    assert preview.content == content[: 64 * 1024 + 1]
+    assert client.get(url).content == content
+
+
+def test_table_preview_includes_the_end_of_large_files(client: TestClient, project_id: str) -> None:
+    header = ",".join(f"column{index}" for index in range(12))
+    middle = ",".join(["value"] * 12)
+    last = ",".join([str(index) for index in range(11)] + ['"last\ncell"'])
+    content = "\n".join([header, *([middle] * 2000), last]).encode()
+    created = client.post(
+        f"/api/projects/{project_id}/data-files",
+        json={"name": "large.csv", "content": base64.b64encode(content).decode()},
+    )
+    assert created.status_code == 201
+
+    response = client.get(f"/api/data-files/{created.json()['id']}/content", params={"table": "csv"})
+
+    assert response.status_code == 200
+    table = response.json()
+    assert table["columnCount"] == 12
+    assert [column["index"] for column in table["columns"]] == [0, 1, 2, 3, 4, 5, 9, 10, 11]
+    assert table["rowCount"] == 2001
+    assert [row["number"] for row in table["rows"]] == [*range(1, 13), *range(1997, 2002)]
+    assert table["rows"][-1]["values"] == ["0", "1", "2", "3", "4", "5", "9", "10", "last\ncell"]
+
+
 def test_duplicate_data_file_name_returns_409(client: TestClient, project_id: str) -> None:
     body = {"name": "input.csv", "content": base64.b64encode(b"data").decode()}
     client.post(f"/api/projects/{project_id}/data-files", json=body)

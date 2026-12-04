@@ -1,109 +1,71 @@
+import { Fragment } from 'react'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import type { ParsedTable } from '@/lib/table'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import type { TableSample } from '@/lib/preview'
 import { cn } from '@/lib/utils'
 
-const MAX_ROWS = 100
-const MAX_COLUMNS = 30
-const TITLE_LIMIT = 300
-
-type TablePreviewProps = {
-  table: ParsedTable
-  sourceTruncated: boolean
-  className?: string
-}
-
-/** Renders delimited (CSV/TSV) content as a grid, truncated on both axes. */
-export function TablePreview({ table, sourceTruncated, className }: TablePreviewProps) {
-  const columns = table.columns.slice(0, MAX_COLUMNS)
-  const rows = table.rows.slice(0, MAX_ROWS)
-  const hiddenRows = table.rows.length - rows.length
-  const hiddenColumns = table.columns.length - columns.length
+export function TablePreview({ table, className }: { table: TableSample; className?: string }) {
+  const { columns, rows, columnCount, rowCount } = table
+  const hiddenColumns = columnCount - columns.length
+  const hiddenRows = rowCount - rows.length
+  const columnGap = columns.findIndex((column, index) => index > 0 && column.index > columns[index - 1].index + 1)
+  const span = columns.length + (hiddenColumns > 0 ? 2 : 1)
 
   return (
-    <div className={cn('flex min-h-0 flex-col gap-1', className)}>
-      <ScrollArea className="max-h-[calc(var(--ws-bottom)-4.5rem)] rounded-lg border border-border bg-card">
-        <table className="w-full caption-bottom text-xs">
-          <TableHeader className="[&_tr]:border-b-0">
+    <div className={cn('flex min-h-0 min-w-0 flex-col gap-1.5 [contain:inline-size]', className)}>
+      <ScrollArea className="min-h-0 rounded-lg border border-border bg-card [&_[data-slot=table-container]]:overflow-visible">
+        <Table className="text-xs">
+          <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className="sticky top-0 z-10 h-7 w-10 border-b border-border bg-card px-2 py-1 text-right font-mono text-[.65rem] font-normal text-muted-foreground">
-                #
-              </TableHead>
-              {columns.map((column, index) => (
-                <TableHead
-                  key={index}
-                  title={column || `Column ${index + 1}`}
-                  className={cn(
-                    'sticky top-0 z-10 h-7 border-b border-border bg-card px-2 py-1 font-medium',
-                    table.numericColumns[index] && 'text-right',
+              <TableHead scope="col" className="sticky top-0 z-10 h-8 bg-muted px-3 text-right text-muted-foreground">#</TableHead>
+              {columns.map(({ index, name }, position) => (
+                <Fragment key={index}>
+                  {position === columnGap && (
+                    <TableHead scope="col" className="sticky top-0 z-10 h-8 bg-muted px-3 text-center text-muted-foreground">
+                      {hiddenColumns.toLocaleString()} hidden
+                    </TableHead>
                   )}
-                >
-                  <span className="block max-w-[14rem] truncate">
-                    {column || <span className="font-normal text-muted-foreground/60">Column {index + 1}</span>}
-                  </span>
-                </TableHead>
+                  <TableHead scope="col" title={name} className="sticky top-0 z-10 h-8 bg-muted px-3 font-medium">
+                    <span className="block max-w-48 truncate">{name || `Column ${index + 1}`}</span>
+                  </TableHead>
+                </Fragment>
               ))}
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.length === 0 ? (
-              <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={columns.length + 1} className="px-2 py-3 text-center text-muted-foreground">
-                  No rows
-                </TableCell>
-              </TableRow>
-            ) : (
-              rows.map((row, rowIndex) => (
-                <TableRow key={rowIndex} className="even:bg-muted/30">
-                  <TableCell className="w-10 px-2 py-1 text-right font-mono text-[.65rem] text-muted-foreground tabular-nums">
-                    {rowIndex + 1}
-                  </TableCell>
-                  {columns.map((_, columnIndex) => {
-                    const value = row[columnIndex] ?? ''
-                    return (
-                      <TableCell
-                        key={columnIndex}
-                        title={value.length > TITLE_LIMIT ? `${value.slice(0, TITLE_LIMIT)}…` : value || undefined}
-                        className={cn(
-                          'px-2 py-1 font-mono',
-                          table.numericColumns[columnIndex] && 'text-right tabular-nums',
-                        )}
-                      >
-                        <span className="block max-w-[14rem] truncate">{value}</span>
-                      </TableCell>
-                    )
-                  })}
-                </TableRow>
-              ))
+            {rows.length === 0 && (
+              <TableRow><TableCell colSpan={span} className="py-3 text-center text-muted-foreground">No rows</TableCell></TableRow>
             )}
+            {rows.map(({ number, values }, index) => (
+              <Fragment key={number}>
+                {index > 0 && number > rows[index - 1].number + 1 && (
+                  <TableRow className="bg-muted/60 hover:bg-muted/60">
+                    <TableCell colSpan={span} className="px-3 py-1.5 text-muted-foreground">
+                      ⋯ {hiddenRows.toLocaleString()} rows hidden
+                    </TableCell>
+                  </TableRow>
+                )}
+                <TableRow className={cn(number % 2 === 0 && 'bg-muted/30')}>
+                  <th scope="row" className="px-3 py-1.5 text-right font-mono font-normal text-muted-foreground tabular-nums">
+                    {number.toLocaleString()}
+                  </th>
+                  {columns.map(({ index }, position) => (
+                    <Fragment key={index}>
+                      {position === columnGap && <TableCell className="bg-muted/60 text-center text-muted-foreground" aria-hidden>⋯</TableCell>}
+                      <TableCell title={values[position] || undefined} className="px-3 py-1.5 font-mono">
+                        <span className="block max-w-48 truncate">{values[position]}</span>
+                      </TableCell>
+                    </Fragment>
+                  ))}
+                </TableRow>
+              </Fragment>
+            ))}
           </TableBody>
-        </table>
+        </Table>
       </ScrollArea>
-      <TableMeta
-        rowCount={table.rows.length}
-        columnCount={table.columns.length}
-        hiddenRows={hiddenRows}
-        hiddenColumns={hiddenColumns}
-        sourceTruncated={sourceTruncated}
-      />
-    </div>
-  )
-}
-
-function TableMeta({ rowCount, columnCount, hiddenRows, hiddenColumns, sourceTruncated }: {
-  rowCount: number
-  columnCount: number
-  hiddenRows: number
-  hiddenColumns: number
-  sourceTruncated: boolean
-}) {
-  const size = `${rowCount.toLocaleString()}${sourceTruncated ? '+' : ''} rows × ${columnCount.toLocaleString()} columns`
-  return (
-    <div className="flex flex-wrap items-center gap-x-2 px-0.5 text-[.7rem] text-muted-foreground">
-      <span className="tabular-nums">{size}</span>
-      {hiddenRows > 0 && <span>· showing first {MAX_ROWS} rows</span>}
-      {hiddenColumns > 0 && <span>· first {MAX_COLUMNS} of {columnCount.toLocaleString()} columns</span>}
-      {sourceTruncated && <span>· preview limited to first 64 KB</span>}
+      <p className="shrink-0 px-0.5 text-xs text-muted-foreground tabular-nums">
+        {rowCount.toLocaleString()} rows × {columnCount.toLocaleString()} columns
+      </p>
     </div>
   )
 }

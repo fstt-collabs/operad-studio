@@ -5,6 +5,7 @@ import { RowActions } from '@/components/common/RowActions'
 import { Button } from '@/components/ui/button'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { formatName, formatProjectName } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 export type OverflowAction = 'import' | 'duplicate' | 'export' | 'delete' | 'settings'
@@ -26,6 +27,7 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, saving
 }) {
   const [draft, setDraft] = useState(pipelineName)
   const [original, setOriginal] = useState(pipelineName)
+  const [editing, setEditing] = useState(false)
   const previousName = useRef(pipelineName)
 
   useEffect(() => {
@@ -44,18 +46,22 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, saving
   return (
     <header className="flex items-center justify-between gap-3 border-b border-border bg-card px-3 py-2">
       <div className="flex min-w-0 flex-1 items-center gap-0.5">
-        <span className="max-w-48 truncate rounded-md px-1.5 py-1 text-sm font-semibold text-muted-foreground" title={`Project: ${projectName}`}>
-          {projectName}
+        <span className="max-w-48 truncate rounded-md px-1.5 py-1 text-sm font-semibold text-muted-foreground" title={`Project: ${formatProjectName(projectName)}`}>
+          {formatProjectName(projectName)}
         </span>
         <ChevronRight className="shrink-0 text-muted-foreground/60" aria-hidden size={13} />
         <label className="sr-only" htmlFor="ws-pipeline-name">Pipeline name</label>
         <Input
           id="ws-pipeline-name"
           className="h-auto w-[clamp(8rem,22vw,20rem)] min-w-0 border-transparent bg-transparent px-1.5 py-1 text-sm font-semibold shadow-none hover:bg-muted focus-visible:border-border focus-visible:ring-0 dark:bg-transparent"
-          value={draft}
+          value={editing ? draft : formatName(draft)}
           maxLength={100}
           onChange={(event) => { setDraft(event.target.value); onNameChange(event.target.value) }}
-          onFocus={() => setOriginal(pipelineName)}
+          onFocus={() => {
+            setOriginal(pipelineName)
+            setEditing(true)
+          }}
+          onBlur={() => setEditing(false)}
           onKeyDown={(event) => {
             if (event.key === 'Enter') event.currentTarget.blur()
             if (event.key === 'Escape') { cancel(); event.currentTarget.blur() }
@@ -89,7 +95,7 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, saving
               disabled={saving || starting}
               title={dirty ? 'Run the current canvas without saving it (Ctrl+Enter)' : 'Run the pipeline without saving (Ctrl+Enter)'}
             >
-              <Play className="icon-align" aria-hidden />Run
+              <Play className="icon-align" aria-hidden />{dirty || !hasPipeline ? 'Run draft' : 'Run'}
             </Button>
           )}
           <Button
