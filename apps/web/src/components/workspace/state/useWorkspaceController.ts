@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { addEdge, useEdgesState, useNodesState, type Connection, type Edge } from '@xyflow/react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
@@ -27,9 +27,9 @@ import type {
 } from '@/api/types'
 import type { CanvasSelection, DialogState, PortFocus, PreviewTarget, ResourceSection, BottomTab } from '@/components/workspace/types'
 import { usePanelSize } from './usePanelSize'
-import { useHealth } from '@/hooks/useHealth'
 import { defaultConfig, getConfigSchema } from '@/lib/blocks'
 import { errorMessage } from '@/lib/errors'
+import { formatName, formatProjectName } from '@/lib/format'
 import {
   createNode,
   decorateNodes,
@@ -43,7 +43,6 @@ import {
   type EdgeStyle,
 } from '@/lib/graph'
 import { isActiveStatus } from '@/lib/run'
-import { issueSignature, issueText } from '@/lib/validation'
 
 export type WorkspaceProps = {
   projectId: string
@@ -66,19 +65,22 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const catalogQuery = useBlockCatalog()
   const pipelineQuery = usePipeline(pipelineId ?? null)
   const live = useLiveRun(runId ?? null)
-  const { health, offline } = useHealth()
 
   const savePipeline = useSavePipeline(projectId)
-  const deletePipeline = useDeletePipeline(projectId)
-  const deleteDataFile = useDeleteDataFile(projectId)
+  const { mutateAsync: deletePipeline } = useDeletePipeline(projectId)
+  const { mutateAsync: deleteDataFile } = useDeleteDataFile(projectId)
   const deleteProject = useDeleteProject()
   const renameProject = useRenameProject(projectId)
   const startRun = useStartRun(projectId)
-  const startDraftRun = useStartRun(projectId)
+  const [checkingDraftRun, setCheckingDraftRun] = useState(false)
   const cancelRun = useCancelRun(projectId)
 
   const [name, setName] = useState('New pipeline')
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>([])
+  const latestNodes = useRef(nodes)
+  useLayoutEffect(() => {
+    latestNodes.current = nodes
+  }, [nodes])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
   const [selection, setSelection] = useState<CanvasSelection>(null)
@@ -89,6 +91,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const [dialog, setDialog] = useState<DialogState>(null)
   const [validation, setValidation] = useState<ValidationReport | null>(null)
   const [validating, setValidating] = useState(false)
+  const [validationError, setValidationError] = useState<string | null>(null)
   const [preview, setPreview] = useState<PreviewTarget>(null)
   const [rightOpen, setRightOpen] = useState(() => window.innerWidth >= 900)
   const [bottomOpen, setBottomOpen] = useState(true)
@@ -97,15 +100,19 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     window.localStorage.getItem('operad.workspace.edgeStyle') === 'bezier' ? 'bezier' : 'orthogonal',
   )
   const activeBottomTab: BottomTab = bottomTab ?? 'logs'
+  const openRenamePipelineDialog = useCallback((pipeline: PipelineInfo) => {
+    setDialog({ kind: 'pipeline', mode: 'rename', pipeline, name: pipeline.name })
+  }, [])
+  const openUploadDialog = useCallback(() => setDialog({ kind: 'upload' }), [])
 
-  function showBottom() {
+  const showBottom = useCallback(() => {
     setBottomOpen(true)
     setBottomCollapsed(false)
-  }
+  }, [])
+  const hideBottom = useCallback(() => setBottomOpen(false), [])
+  const toggleBottomCollapsed = useCallback(() => setBottomCollapsed((collapsed) => !collapsed), [])
 
   const loadedPipelineId = useRef<string | null>(null)
-  const validationRequest = useRef(0)
-  const notifiedIssues = useRef<Set<string>>(new Set())
   const lastRunStatus = useRef<{ id: string; status: string } | null>(null)
 
   const leftPanel = usePanelSize({ key: 'operad.workspace.left', initial: 264, min: 220, max: 380 })
@@ -113,13 +120,16 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const bottomPanel = usePanelSize({ key: 'operad.workspace.bottom', initial: 190, min: 120, max: 460, axis: 'y', invert: true })
 
   const context = contextQuery.data ?? null
+  const openNewPipelineDialog = useCallback(() => {
+    setDialog({ kind: 'pipeline', mode: 'create', name: uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? []) })
+  }, [context])
   const blocks = useMemo(() => catalogQuery.data ?? [], [catalogQuery.data])
   const definitions = useMemo(() => new Map(blocks.map((block) => [block.id, block])), [blocks])
   const draft = useMemo(() => graphToDefinition(name, nodes, edges), [name, nodes, edges])
-  const dirty = savedSnapshot === null || JSON.stringify(draft) !== savedSnapshot
+  const draftSnapshot = useMemo(() => JSON.stringify(draft), [draft])
+  const dirty = savedSnapshot === null || draftSnapshot !== savedSnapshot
   const run = live.run
   const running = live.running
-  const noBlocksIssue = validation?.issues.find((issue) => issue.code === 'no_blocks') ?? null
   const visibleIssues = useMemo(() => validation?.issues ?? [], [validation])
 
   const displayNodes = useMemo(() => decorateNodes(nodes, run?.blocks ?? []), [nodes, run?.blocks])
@@ -196,45 +206,35 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }, [context, pipelineId, pipelineQuery.data, pipelineQuery.isLoading, blocks, dirty, edgeStyle, runId, activeBottomTab, updateRoute, setEdges, setNodes])
 
   useEffect(() => {
-    const requestId = ++validationRequest.current
+    let cancelled = false
     const timer = window.setTimeout(() => {
       setValidating(true)
       void api.pipelines.validate({ name: draft.name, blocks: draft.blocks, links: draft.links })
         .then((report) => {
-          if (validationRequest.current !== requestId) return
+          if (cancelled) return
           setValidation(report)
-          toast.dismiss('validation-failed')
+          setValidationError(null)
         })
         .catch((err: unknown) => {
-          if (validationRequest.current !== requestId) return
+          if (cancelled) return
           setValidation(null)
-          toast.error(errorMessage(err, 'Could not validate the pipeline'), { id: 'validation-failed' })
+          setValidationError(errorMessage(err, 'Validation request failed.'))
         })
         .finally(() => {
-          if (validationRequest.current === requestId) setValidating(false)
+          if (!cancelled) setValidating(false)
         })
     }, 350)
-    return () => window.clearTimeout(timer)
-  }, [draft])
-
-  useEffect(() => {
-    const issues = validation?.issues ?? []
-    const signatures = new Set(issues.map(issueSignature))
-    for (const issue of issues) {
-      const signature = issueSignature(issue)
-      if (notifiedIssues.current.has(signature)) continue
-      const options = { id: `issue-${signature}` }
-      if (issue.severity === 'error') toast.error(issueText(issue), options)
-      else toast.warning(issueText(issue), options)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
     }
-    notifiedIssues.current = signatures
-  }, [validation])
+  }, [draft])
 
   useEffect(() => {
     if (!run) return
     const previous = lastRunStatus.current
     if (previous?.id === run.id && previous.status !== 'failed' && run.status === 'failed') {
-      toast.error(`Run failed: ${run.pipeline}`, { id: `run-${run.id}` })
+      toast.error(`Run failed: ${formatName(run.pipeline)}`, { id: `run-${run.id}` })
     }
     lastRunStatus.current = { id: run.id, status: run.status }
   }, [run])
@@ -245,11 +245,11 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     if (runStatus && !isActiveStatus(runStatus)) void refetchContext()
   }, [runStatus, refetchContext])
 
-  function switchPipeline(next: string, prepare?: () => void) {
+  const switchPipeline = useCallback((next: string, prepare?: () => void, run?: string) => {
     const go = () => {
       loadedPipelineId.current = null
       prepare?.()
-      updateRoute({ pipeline: next, run: null })
+      updateRoute({ pipeline: next, run: run ?? null, ...(run ? { bottom: 'logs' } : {}) })
     }
     if (!dirty) {
       go()
@@ -262,18 +262,18 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       confirmLabel: 'Discard changes',
       onConfirm: go,
     })
-  }
+  }, [dirty, updateRoute])
 
-  function addBlock(definition: BlockDefinition, position?: { x: number; y: number }) {
-    const id = nextBlockId(nodes)
+  const addBlock = useCallback((definition: BlockDefinition, position?: { x: number; y: number }) => {
+    const id = nextBlockId(latestNodes.current)
     const instance = { id, block: definition.id, config: defaultConfig(definition) }
     setNodes((current) => [...current, createNode(instance, definition, current.length, position)])
     setSelection({ kind: 'node', id })
     setPortFocus(null)
     setRightOpen(true)
-  }
+  }, [setNodes, setRightOpen])
 
-  function updateConfig(nodeId: string, key: string, value: unknown) {
+  const updateConfig = useCallback((nodeId: string, key: string, value: unknown) => {
     setNodes((current) => current.map((node) => {
       if (node.id !== nodeId) return node
       const config = { ...node.data.config }
@@ -281,21 +281,29 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       else config[key] = value
       return { ...node, data: { ...node.data, config } }
     }))
-  }
+  }, [setNodes])
 
-  function removeSelection() {
-    if (!selection) return
-    if (selection.kind === 'node') {
-      setNodes((current) => current.filter((node) => node.id !== selection.id))
-      setEdges((current) => current.filter((edge) => edge.source !== selection.id && edge.target !== selection.id))
+  const removeCanvasElement = useCallback((target: NonNullable<CanvasSelection>) => {
+    if (target.kind === 'node') {
+      setNodes((current) => current.filter((node) => node.id !== target.id))
+      setEdges((current) => current.filter((edge) => edge.source !== target.id && edge.target !== target.id))
+      setPortFocus((current) => current?.block === target.id ? null : current)
     } else {
-      setEdges((current) => current.filter((edge) => edge.id !== selection.id))
+      setEdges((current) => current.filter((edge) => edge.id !== target.id))
     }
+    setSelection((current) => current?.kind === target.kind && current.id === target.id ? null : current)
+  }, [setEdges, setNodes])
+
+  const removeSelection = useCallback(() => {
+    if (!selection) return
+    removeCanvasElement(selection)
     setSelection(null)
     setPortFocus(null)
-  }
+  }, [selection, removeCanvasElement])
 
-  function duplicateSelection() {
+  const duplicateSelection = useCallback(() => {
+    const nodes = latestNodes.current
+    const selectedNode = selection?.kind === 'node' ? nodes.find((node) => node.id === selection.id) : undefined
     if (!selectedNode) return
     const id = nextBlockId(nodes)
     const copy: CanvasNode = {
@@ -310,7 +318,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setNodes((current) => [...current, copy])
     setSelection({ kind: 'node', id })
     setPortFocus(null)
-  }
+  }, [selection, setNodes])
 
   function applyLayout() {
     setPreviousPositions(new Map(nodes.map((node) => [node.id, node.position])))
@@ -333,18 +341,12 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
 
   async function persistDraft(redirect: boolean): Promise<string | null> {
     const errors = (validation?.issues ?? []).filter((issue) => issue.severity === 'error')
-    const blocking = errors.filter((issue) => issue.code !== 'no_blocks')
-    if (blocking.length > 0) {
-      setDialog({ kind: 'validation', issues: blocking })
+    if (errors.length > 0) {
+      setDialog({ kind: 'validation', issues: errors })
       setSelection(null)
       setPortFocus(null)
       showBottom()
       updateRoute({ bottom: 'issues' })
-      toast.error(`Fix ${blocking.length} validation error${blocking.length === 1 ? '' : 's'} before saving.`, { id: 'save-pipeline' })
-      return null
-    }
-    if (errors.length > 0) {
-      toast.error(noBlocksIssue?.message ?? 'Add at least one block before saving.', { id: 'save-pipeline' })
       return null
     }
     const currentId = pipelineId && pipelineId !== 'new' ? pipelineId : null
@@ -377,22 +379,12 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }
 
   async function runDraft() {
-    const errors = (validation?.issues ?? []).filter((issue) => issue.severity === 'error')
-    const blocking = errors.filter((issue) => issue.code !== 'no_blocks')
-    if (blocking.length > 0) {
-      setDialog({ kind: 'validation', issues: blocking })
-      setSelection(null)
-      setPortFocus(null)
-      showBottom()
-      updateRoute({ bottom: 'issues' })
-      return
-    }
-    if (errors.length > 0) {
-      toast.error(noBlocksIssue?.message ?? 'Add at least one block before running.', { id: 'run-draft' })
-      return
-    }
     try {
-      const started = await startDraftRun.mutateAsync({ definition: draft, project_id: projectId })
+      const started = await startRun.mutateAsync({
+        definition: draft,
+        project_id: projectId,
+        draft_pipeline_id: pipelineId && pipelineId !== 'new' ? pipelineId : undefined,
+      })
       showBottom()
       updateRoute({ run: started.run_id, bottom: 'logs' })
     } catch (err) {
@@ -413,18 +405,32 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     void proceedWithRun()
   }
 
-  function startDraftRunFlow() {
-    const warnings = (validation?.issues ?? []).filter((issue) => issue.severity === 'warning')
-    const errors = (validation?.issues ?? []).filter((issue) => issue.severity === 'error')
-    if (errors.length > 0) {
-      void runDraft()
-      return
+  async function startDraftRunFlow() {
+    if (checkingDraftRun || savePipeline.isPending || startRun.isPending || running || dialog) return
+    setCheckingDraftRun(true)
+    try {
+      // The debounced report can still describe the previous canvas.
+      const { issues } = await api.pipelines.validate(draft)
+      const blocking = issues.filter((issue) => issue.severity === 'error')
+      if (blocking.length > 0) {
+        setDialog({ kind: 'validation', issues: blocking })
+        setSelection(null)
+        setPortFocus(null)
+        showBottom()
+        updateRoute({ bottom: 'issues' })
+        return
+      }
+      const warnings = issues.filter((issue) => issue.severity === 'warning')
+      if (warnings.length > 0) {
+        setDialog({ kind: 'run-warning', issues: warnings, draft: true })
+        return
+      }
+      await runDraft()
+    } catch (err) {
+      showNotice('error', errorMessage(err, 'Could not validate the pipeline'), 'run-draft')
+    } finally {
+      setCheckingDraftRun(false)
     }
-    if (warnings.length > 0) {
-      setDialog({ kind: 'run-warning', issues: warnings, draft: true })
-      return
-    }
-    void runDraft()
   }
 
   async function cancelActive() {
@@ -437,21 +443,21 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     }
   }
 
-  function activeRunsFor(pipelineName?: string): RunSummary[] {
+  const activeRunsFor = useCallback((savedPipelineId?: string): RunSummary[] => {
     return (context?.runs ?? []).filter((item) =>
-      isActiveStatus(item.status) && (!pipelineName || item.pipeline === pipelineName),
+      isActiveStatus(item.status) && (!savedPipelineId || item.pipeline_id === savedPipelineId),
     )
-  }
+  }, [context?.runs])
 
-  function requestDeletePipeline(pipeline: PipelineInfo) {
+  const requestDeletePipeline = useCallback((pipeline: PipelineInfo) => {
     setDialog({
       kind: 'confirm',
       title: 'Delete pipeline',
-      message: `Delete “${pipeline.name}”? This cannot be undone.`,
+      message: `Delete “${formatName(pipeline.name)}”? This cannot be undone.`,
       confirmLabel: 'Delete pipeline',
-      activeRuns: activeRunsFor(pipeline.name),
+      activeRuns: activeRunsFor(pipeline.id),
       onConfirm: async () => {
-        await deletePipeline.mutateAsync(pipeline.id)
+        await deletePipeline(pipeline.id)
         if (pipeline.id === pipelineId) {
           loadedPipelineId.current = null
           setSavedSnapshot(null)
@@ -459,7 +465,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
         }
       },
     })
-  }
+  }, [activeRunsFor, deletePipeline, pipelineId, updateRoute])
 
   function handleOverflow(action: 'import' | 'duplicate' | 'export' | 'delete' | 'settings') {
     if (action === 'import') {
@@ -515,18 +521,18 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     updateRoute({ pipeline: 'new', run: null })
   }
 
-  function openPipeline(id: string) {
+  const openPipeline = useCallback((id: string) => {
     if (id === pipelineId) return
     switchPipeline(id)
-  }
+  }, [pipelineId, switchPipeline])
 
-  function openFile(file: DataFileInfo) {
+  const openFile = useCallback((file: DataFileInfo) => {
     setPreview({ kind: 'file', id: file.id, name: file.name })
     showBottom()
     updateRoute({ bottom: 'preview' })
-  }
+  }, [showBottom, updateRoute])
 
-  function previewArtifact(artifact: ArtifactInfo) {
+  const previewArtifact = useCallback((artifact: ArtifactInfo) => {
     setPreview({
       kind: 'artifact',
       id: artifact.id,
@@ -535,12 +541,16 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     })
     showBottom()
     updateRoute({ bottom: 'preview' })
-  }
+  }, [showBottom, updateRoute])
 
-  function openRun(runSummary: RunSummary) {
+  const openRun = useCallback((runSummary: RunSummary) => {
+    if (runSummary.pipeline_id && runSummary.pipeline_id !== pipelineId) {
+      switchPipeline(runSummary.pipeline_id, showBottom, runSummary.id)
+      return
+    }
     showBottom()
     updateRoute({ run: runSummary.id, bottom: 'logs' })
-  }
+  }, [pipelineId, showBottom, switchPipeline, updateRoute])
 
   async function renamePipeline(pipeline: PipelineInfo, nextName: string) {
     if (pipeline.id === pipelineId) {
@@ -553,22 +563,22 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     await savePipeline.mutateAsync({ id: pipeline.id, data: { name: nextName, definition: detail.definition } })
   }
 
-  function requestDeleteFile(file: DataFileInfo) {
+  const requestDeleteFile = useCallback((file: DataFileInfo) => {
     setDialog({
       kind: 'confirm',
       title: 'Delete data file',
       message: `Delete “${file.name}” and its stored bytes? This cannot be undone.`,
       confirmLabel: 'Delete file',
       activeRuns: activeRunsFor(),
-      onConfirm: () => deleteDataFile.mutateAsync(file.id),
+      onConfirm: () => deleteDataFile(file.id),
     })
-  }
+  }, [activeRunsFor, deleteDataFile])
 
   function requestDeleteProject() {
     setDialog({
       kind: 'confirm',
       title: 'Delete project',
-      message: `Delete “${context?.project.name ?? projectId}”, all its pipelines, files and runs? This cannot be undone.`,
+      message: `Delete “${context ? formatProjectName(context.project.name) : projectId}”, all its pipelines, files and runs? This cannot be undone.`,
       confirmLabel: 'Delete project',
       activeRuns: activeRunsFor(),
       onConfirm: async () => {
@@ -578,16 +588,17 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     })
   }
 
-  function useArtifactId(id: string) {
-    if (canUseArtifact && selectedNode) {
-      updateConfig(selectedNode.id, 'artifact_id', id)
+  const selectedNodeId = selectedNode?.id
+  const useArtifactId = useCallback((id: string) => {
+    if (canUseArtifact && selectedNodeId !== undefined) {
+      updateConfig(selectedNodeId, 'artifact_id', id)
       showNotice('success', 'Artifact id added to the selected block.')
       return
     }
     showNotice('error', 'Select a block that accepts an artifact id first.', 'artifact-id')
-  }
+  }, [canUseArtifact, selectedNodeId, showNotice, updateConfig])
 
-  function focusIssue(issue: ValidationIssue) {
+  const focusIssue = useCallback((issue: ValidationIssue) => {
     if (!issue.block) {
       setSelection(null)
       setPortFocus(null)
@@ -597,7 +608,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setSelection({ kind: 'node', id: issue.block })
     setPortFocus(issue.port ? { block: issue.block, port: issue.port, side: issue.side ?? 'input' } : null)
     setRightOpen(true)
-  }
+  }, [])
 
   function newPipeline(nextName: string) {
     switchPipeline('new', () => {
@@ -637,7 +648,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       const key = event.key.toLowerCase()
       if (modifier && key === 'k') { event.preventDefault(); setDialog({ kind: 'command' }); return }
       if (modifier && key === 's') { event.preventDefault(); void persistDraft(true); return }
-      if (modifier && key === 'enter') { event.preventDefault(); startRunFlow(); return }
+      if (modifier && key === 'enter') { event.preventDefault(); void startDraftRunFlow(); return }
       if (modifier && key === 'b') { event.preventDefault(); setLeftOpen((open) => !open); return }
       if (modifier && key === 'i') { event.preventDefault(); setRightOpen((open) => !open); return }
       if (modifier && key === 'j') { event.preventDefault(); if (bottomOpen) setBottomOpen(false); else showBottom(); return }
@@ -673,6 +684,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     validation,
     visibleIssues,
     validating,
+    validationError,
     displayNodes,
     selectedNode,
     selectedEdge,
@@ -690,12 +702,10 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     edgeStyle,
     canUndoLayout: previousPositions !== null,
     canUseArtifact,
-    health,
-    offline,
     nodeCount: nodes.length,
     edgeCount: edges.length,
     saving: savePipeline.isPending,
-    starting: startRun.isPending,
+    starting: checkingDraftRun || startRun.isPending,
     leftPanel,
     rightPanel,
     bottomPanel,
@@ -703,8 +713,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setSection,
     setLeftOpen,
     setRightOpen,
-    toggleBottomCollapsed: () => setBottomCollapsed((collapsed) => !collapsed),
-    hideBottom: () => setBottomOpen(false),
+    toggleBottomCollapsed,
+    hideBottom,
     showBottom,
     updateRoute,
     onNodesChange,
@@ -716,6 +726,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     addBlock,
     updateConfig,
     removeSelection,
+    removeCanvasElement,
     duplicateSelection,
     applyLayout,
     undoLayout,
@@ -740,9 +751,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     useArtifactId,
     focusIssue,
     newPipeline,
-    openNewPipelineDialog: () => setDialog({ kind: 'pipeline', mode: 'create', name: uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? []) }),
-    openRenamePipelineDialog: (pipeline: PipelineInfo) => setDialog({ kind: 'pipeline', mode: 'rename', pipeline, name: pipeline.name }),
-    openUploadDialog: () => setDialog({ kind: 'upload' }),
+    openNewPipelineDialog,
+    openRenamePipelineDialog,
+    openUploadDialog,
     openCommandDialog: () => setDialog({ kind: 'command' }),
     openShortcutsDialog: () => setDialog({ kind: 'shortcuts' }),
     openImportDialog: () => setDialog({ kind: 'import' }),

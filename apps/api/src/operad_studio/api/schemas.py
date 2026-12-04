@@ -1,5 +1,7 @@
 """Pydantic API contracts."""
 
+from __future__ import annotations
+
 from datetime import datetime
 
 from pydantic import Base64Bytes, BaseModel, Field, field_validator, model_validator
@@ -109,17 +111,21 @@ class StartRunRequest(BaseModel):
     Exactly one of ``pipeline_id`` and ``definition`` is required. A stored id
     inherits its project from the pipeline; an inline definition may name the
     project whose files and artifacts it reads, so a draft run behaves like a
-    saved one without being stored.
+    saved one without being stored. ``draft_pipeline_id`` optionally links
+    that run to its saved pipeline without changing what executes.
     """
 
     pipeline_id: str | None = None
     definition: PipelineDefinition | None = None
     project_id: str | None = None
+    draft_pipeline_id: str | None = None
 
     @model_validator(mode="after")
     def _exactly_one_source(self) -> StartRunRequest:
         if (self.pipeline_id is None) == (self.definition is None):
             raise ValueError("provide exactly one of pipeline_id or definition")
+        if self.draft_pipeline_id is not None and self.definition is None:
+            raise ValueError("draft_pipeline_id requires an inline definition")
         return self
 
 
@@ -131,6 +137,7 @@ class StartedRun(BaseModel):
 class RunSummary(BaseModel):
     id: str
     pipeline: str
+    pipeline_id: str | None = None
     status: RunStatus
     started_at: datetime | None = None
     finished_at: datetime | None = None

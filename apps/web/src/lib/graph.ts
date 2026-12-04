@@ -137,7 +137,11 @@ export function layoutGraph(nodes: CanvasNode[], edges: Edge[]): Map<string, { x
   return new Map(nodes.map((node) => {
     const rank = incoming.get(node.id) === 0 ? (ranks.get(node.id) ?? 0) : unresolved
     const y = bottoms.get(rank) ?? 0
-    bottoms.set(rank, y + (node.measured?.height ?? 140) + 48)
+    const { inputs, outputs } = node.data.definition
+    const portRows = Math.max(inputs.length, outputs.length)
+    // Estimate the header, footer, and port rows before React Flow measures the block.
+    const estimatedHeight = 82 + (portRows > 0 ? 9 + portRows * 28 : 0)
+    bottoms.set(rank, y + (node.measured?.height ?? estimatedHeight) + 48)
     return [node.id, { x: rank * columnWidth, y }]
   }))
 }

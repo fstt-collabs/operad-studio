@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ArtifactInfo, BlockDefinition, DataFileInfo, ProjectContext, RunSummary } from '@/api/types'
+import { formatName } from '@/lib/format'
 import { EmptyState } from '@/components/common/EmptyState'
 import { GroupHeading } from '@/components/common/GroupHeading'
 import { SearchInput } from '@/components/common/SearchInput'
@@ -39,7 +40,7 @@ export function CommandDialog({ context, blocks, onOpenPipeline, onOpenFile, onO
         run: () => onAddBlock(block),
       })),
       ...context.pipelines.map((pipeline) => ({
-        id: `pipeline-${pipeline.id}`, group: 'Pipelines', label: pipeline.name, run: () => onOpenPipeline(pipeline.id),
+        id: `pipeline-${pipeline.id}`, group: 'Pipelines', label: formatName(pipeline.name) || 'Untitled pipeline', run: () => onOpenPipeline(pipeline.id),
       })),
       ...context.data_files.map((file) => ({
         id: `file-${file.id}`, group: 'Data files', label: file.name, run: () => onOpenFile(file),
@@ -49,7 +50,7 @@ export function CommandDialog({ context, blocks, onOpenPipeline, onOpenFile, onO
         run: () => onOpenArtifact(artifact),
       })),
       ...context.runs.map((run) => ({
-        id: `run-${run.id}`, group: 'Runs', label: run.pipeline, detail: run.status, run: () => onOpenRun(run),
+        id: `run-${run.id}`, group: 'Runs', label: formatName(run.pipeline) || 'Untitled pipeline', detail: run.status, run: () => onOpenRun(run),
       })),
       { id: 'cmd-new', group: 'Commands', label: 'New pipeline', run: onNewPipeline },
       { id: 'cmd-upload', group: 'Commands', label: 'Upload data file', run: onUpload },
@@ -103,7 +104,10 @@ export function CommandDialog({ context, blocks, onOpenPipeline, onOpenFile, onO
         placeholder="Search…"
         ariaLabel="Search commands"
       />
-      <ScrollArea className="max-h-[55vh]">
+      <ScrollArea
+        className="max-h-[55vh]"
+        viewportClassName="min-w-0! px-1.5 py-1"
+      >
         <div ref={listRef} className="flex flex-col gap-1">
           {groups.size === 0 && <EmptyState variant="inline" description={`Nothing matches “${query}”.`} />}
           {[...groups].map(([group, items]) => (
@@ -116,14 +120,18 @@ export function CommandDialog({ context, blocks, onOpenPipeline, onOpenFile, onO
                       type="button"
                       data-command-index={index}
                       className={cn(
-                        'flex w-full justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted',
-                        index === active && 'bg-muted outline outline-1 outline-border',
+                        'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted focus-visible:outline-offset-[-2px]',
+                        index === active && 'bg-muted ring-1 ring-border ring-inset',
                       )}
                       onMouseEnter={() => setSelection({ query, index })}
                       onClick={() => choose(entry)}
                     >
-                      <span>{entry.label}</span>
-                      {entry.detail && <small className="text-muted-foreground">{entry.detail}</small>}
+                      <span className="min-w-0 truncate" title={entry.label}>{entry.label}</span>
+                      {entry.detail && (
+                        <small className="max-w-[45%] shrink-0 truncate text-muted-foreground" title={entry.detail}>
+                          {entry.detail}
+                        </small>
+                      )}
                     </button>
                   </li>
                 ))}

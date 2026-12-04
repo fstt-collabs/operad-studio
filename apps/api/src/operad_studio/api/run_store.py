@@ -21,7 +21,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from operad_studio.api.db import SessionLocal
-from operad_studio.api.models import BlockRun, PipelineRun, RunEventRecord
+from operad_studio.api.models import ArtifactMetadataRecord, BlockRun, PipelineRun, RunEventRecord
+from operad_studio.api.schemas import ArtifactInfo
 from operad_studio.runs.events import (
     BlockFailed,
     BlockSkipped,
@@ -76,6 +77,7 @@ def _to_record(
     return RunRecord(
         id=run.id,
         pipeline=run.pipeline,
+        pipeline_id=run.pipeline_id,
         status=run.status,
         started_at=run.started_at,
         finished_at=run.finished_at,
@@ -113,6 +115,7 @@ class RunStore:
         blocks: Iterable[str],
         *,
         project_id: str | None = None,
+        pipeline_id: str | None = None,
     ) -> None:
         """Insert a pending run with one pending block row per block instance."""
         with self._sessions() as session:
@@ -121,6 +124,7 @@ class RunStore:
                     id=run_id,
                     project_id=project_id,
                     pipeline=pipeline,
+                    pipeline_id=pipeline_id,
                     status=RunStatus.PENDING,
                 )
             )
@@ -188,7 +192,9 @@ class RunStore:
                 self._events(session, [run_id]).get(run_id, ()),
             )
 
-    def list(self, *, project_id: str | None = None, limit: int = 100) -> list[RunRecord]:
+    def list(
+        self, *, project_id: str | None = None, pipeline_id: str | None = None, limit: int = 100
+    ) -> list[RunRecord]:
         """Return the most recently started runs, newest first.
 
         ``project_id`` restricts the result to one project's runs; ``None``
@@ -198,6 +204,8 @@ class RunStore:
             statement = select(PipelineRun)
             if project_id is not None:
                 statement = statement.where(PipelineRun.project_id == project_id)
+            if pipeline_id is not None:
+                statement = statement.where(PipelineRun.pipeline_id == pipeline_id)
             runs = session.scalars(
                 statement.order_by(PipelineRun.started_at.desc(), PipelineRun.id).limit(limit)
             ).all()
@@ -205,6 +213,17 @@ class RunStore:
             blocks = self._blocks(session, ids)
             events = self._events(session, ids)
             return [_to_record(run, blocks.get(run.id, ()), events.get(run.id, ())) for run in runs]
+
+    def artifacts(self, run_id: str) -> list[ArtifactInfo] | None:
+        with self._sessions() as session:
+            if session.get(PipelineRun, run_id) is None:
+                return None
+            rows = session.scalars(
+                select(ArtifactMetadataRecord)
+                .where(ArtifactMetadataRecord.run_id == run_id)
+                .order_by(ArtifactMetadataRecord.block, ArtifactMetadataRecord.id)
+            )
+            return [ArtifactInfo.model_validate(row, from_attributes=True) for row in rows]
 
     def events(self, run_id: str) -> list[RunEvent]:
         """Return the events of one run in the order they were emitted."""

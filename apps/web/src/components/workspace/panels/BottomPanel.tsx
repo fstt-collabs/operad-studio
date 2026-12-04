@@ -5,6 +5,7 @@ import { EmptyState } from '@/components/common/EmptyState'
 import { GroupHeading } from '@/components/common/GroupHeading'
 import { StatusText } from '@/components/common/StatusText'
 import { Button } from '@/components/ui/button'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { RunDetail, ValidationIssue } from '@/api/types'
 import { cn } from '@/lib/utils'
@@ -14,7 +15,7 @@ import { RunLog } from '@/components/workspace/run-output/RunLog'
 import { RunProgress } from '@/components/workspace/run-output/RunProgress'
 import { RunTimeline } from '@/components/workspace/run-output/RunTimeline'
 
-export function BottomPanel({ tab, onTabChange, run, running, live, preview, issues, validating, collapsed, onToggle, onClose, onFocusIssue }: {
+export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, running, live, preview, issues, validating, validationError, collapsed, onToggle, onClose, onFocusIssue }: {
   tab: BottomTab
   onTabChange: (tab: BottomTab) => void
   run: RunDetail | null
@@ -23,6 +24,7 @@ export function BottomPanel({ tab, onTabChange, run, running, live, preview, iss
   preview: PreviewTarget
   issues: ValidationIssue[]
   validating: boolean
+  validationError: string | null
   collapsed: boolean
   onToggle: () => void
   onClose: () => void
@@ -90,23 +92,27 @@ export function BottomPanel({ tab, onTabChange, run, running, live, preview, iss
       </div>
       {!collapsed && (
         <div className="flex min-h-0 flex-1 flex-col px-2.5 py-1.5">
-          <TabsContent value="issues" className="min-h-0 overflow-auto">
-            <IssuesPanel issues={issues} validating={validating} onFocusIssue={onFocusIssue} />
+          <TabsContent value="issues" className="min-h-0">
+            <ScrollArea className="h-full">
+              <IssuesPanel issues={issues} validating={validating} validationError={validationError} onFocusIssue={onFocusIssue} />
+            </ScrollArea>
           </TabsContent>
           <TabsContent value="logs" className="min-h-0 overflow-hidden">
             <RunLog run={run} running={running} live={live} />
           </TabsContent>
-          <TabsContent value="timeline" className="min-h-0 overflow-auto">
-            <RunTimeline run={run} />
+          <TabsContent value="timeline" className="min-h-0">
+            <ScrollArea className="h-full">
+              <RunTimeline run={run} />
+            </ScrollArea>
           </TabsContent>
-          <TabsContent value="preview" className="min-h-0 overflow-auto">
-            <ContentPreview target={preview} />
+          <TabsContent value="preview" className="min-h-0 overflow-clip">
+            <ContentPreview target={preview} className="max-h-full" />
           </TabsContent>
         </div>
       )}
     </Tabs>
   )
-}
+})
 
 function RunIndicator({ run, running }: { run: RunDetail; running: boolean }) {
   const done = run.blocks.filter((block) =>
@@ -122,12 +128,14 @@ function RunIndicator({ run, running }: { run: RunDetail; running: boolean }) {
   )
 }
 
-function IssuesPanel({ issues, validating, onFocusIssue }: {
+function IssuesPanel({ issues, validating, validationError, onFocusIssue }: {
   issues: ValidationIssue[]
   validating: boolean
+  validationError: string | null
   onFocusIssue: (issue: ValidationIssue) => void
 }) {
   if (validating) return <EmptyState variant="inline" description="Checking pipeline…" />
+  if (validationError) return <EmptyState variant="inline" description={`Could not check pipeline: ${validationError}`} />
   if (issues.length === 0) return <ValidationEmpty />
   const errors = issues.filter((issue) => issue.severity === 'error')
   const warnings = issues.filter((issue) => issue.severity === 'warning')
@@ -148,3 +156,4 @@ function IssuesPanel({ issues, validating, onFocusIssue }: {
     </div>
   )
 }
+import { memo } from 'react'

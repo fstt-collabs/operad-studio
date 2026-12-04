@@ -20,7 +20,7 @@ The platform foundation, the metadata schema, and background execution are in pl
 
 ## Development
 
-Native and container workflows are independent: the container mounts the checkout at `/workspace`, keeps `apps/api/.venv` and `apps/web/node_modules` in named volumes, and has its own app data. Both bind ports 8000/5173, so only one dev server runs at a time.
+Native and container workflows are independent: the container mounts the checkout at `/workspace`, keeps `apps/api/.venv` and `apps/web/node_modules` in named volumes, and has its own app data. Docker maps container ports 8000 and 5173 to available loopback ports on the host; `just up` prints the assigned addresses.
 
 `just up` reuses the existing image. `just docker-build` is needed only after Dockerfile or toolchain changes; `docker/entrypoint.sh` resyncs dependencies from the lockfiles on the next start. The `justfile` runs Unix recipes under `bash` and Windows recipes under `cmd.exe`: host recipes stay one command per line, shell scripts are gated with `[unix]`/`[windows]`, and there is no host-side `bash -c`.
 

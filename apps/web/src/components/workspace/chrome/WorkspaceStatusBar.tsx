@@ -6,13 +6,12 @@ import { Button } from '@/components/ui/button'
 import { RunProgress } from '@/components/workspace/run-output/RunProgress'
 import { cn } from '@/lib/utils'
 
-export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, version, live, onCancel, onIssues, onOutput, onRun }: {
+export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, live, onCancel, onIssues, onOutput, onRun }: {
   dirty: boolean
   issues: ValidationIssue[]
   run: { status: RunStatus; done: number; total: number; startedAt: string | null; finishedAt: string | null } | null
   nodeCount: number
   edgeCount: number
-  version: string
   live: boolean
   onCancel: () => void
   onIssues: () => void
@@ -64,7 +63,6 @@ export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, v
         <Button variant="ghost" size="xs" className="whitespace-nowrap text-inherit hover:text-primary" onClick={onOutput} title="Show output panel">
           <Search aria-hidden className="size-3.5 icon-align" />Output
         </Button>
-        <span className="text-muted-foreground">v{version}</span>
       </div>
     </footer>
   )

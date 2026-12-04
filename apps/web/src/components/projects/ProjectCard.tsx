@@ -5,7 +5,7 @@ import { Spinner } from '@/components/common/Spinner'
 import { Stat } from '@/components/common/Stat'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import type { ProjectSummary } from '../../api/types'
-import { formatAbsolute, formatDateTime, formatRelative, plural } from '../../lib/format'
+import { formatAbsolute, formatDateTime, formatProjectName, formatRelative, plural } from '../../lib/format'
 
 const palette = ['#6b70a8', '#4c8d84', '#a9824f', '#7c74a6', '#a06b78', '#5b7fa8']
 
@@ -28,34 +28,34 @@ type ProjectCardProps = {
 export function ProjectCard({ project, deleting = false, onRename, onDelete }: ProjectCardProps) {
   return (
     <li
-      className="surface group/card relative flex transition-[border-color] duration-150 hover:border-accent/40 focus-within:border-ring"
+      className="surface relative flex min-h-36 transition-[border-color] duration-150 hover:border-accent/40 focus-within:border-ring"
       style={{ '--accent': accentFor(project.id) } as CSSProperties}
     >
       <a
-        className="flex min-w-0 flex-1 flex-col justify-between gap-4 rounded-[inherit] p-4 text-inherit no-underline outline-offset-4"
+        className="flex min-w-0 flex-1 flex-col justify-between gap-4 rounded-[inherit] p-5 text-inherit no-underline outline-offset-2"
         href={`#/projects/${encodeURIComponent(project.id)}`}
       >
         <span className="flex min-w-0 items-center gap-3 pr-7">
           <span
-            className="grid size-10 flex-none place-items-center rounded-xl border border-accent/20 bg-accent/10 text-accent"
+            className="grid size-11 flex-none place-items-center rounded-xl border border-accent/20 bg-accent/10 text-accent"
             aria-hidden="true"
           >
             <Layers size={20} />
           </span>
           <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-base font-semibold tracking-tight break-words">{project.name}</span>
-            <span className="flex flex-col gap-px text-xs text-muted-foreground">
+            <span className="text-base font-semibold wrap-anywhere">{formatProjectName(project.name)}</span>
+            <span className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+              <time dateTime={project.last_activity_at} title={formatDateTime(project.last_activity_at)}>
+                Active {formatRelative(project.last_activity_at, { style: 'day', fallback: 'recently' })}
+              </time>
               <time dateTime={project.created_at} title={formatDateTime(project.created_at)}>
                 Created {formatAbsolute(project.created_at)}
-              </time>
-              <time dateTime={project.modified_at} title={formatDateTime(project.modified_at)}>
-                Modified {formatRelative(project.modified_at, { style: 'day', fallback: 'recently' })}
               </time>
             </span>
           </span>
         </span>
 
-        <span className="flex flex-wrap gap-x-3.5 gap-y-1 border-t border-border pt-3">
+        <span className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3">
           <Stat
             icon={<Workflow size={13} aria-hidden className="icon-align text-accent/60" />}
             value={project.pipeline_count}
@@ -75,9 +75,8 @@ export function ProjectCard({ project, deleting = false, onRename, onDelete }: P
       </a>
 
       <RowActions
-        label={`Actions for ${project.name}`}
-        variant="outline"
-        triggerClassName="absolute top-2.5 right-2.5 z-[2] opacity-85 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100"
+        label={`Actions for ${formatProjectName(project.name)}`}
+        triggerClassName="absolute top-3 right-3 z-[2]"
         contentClassName="w-44"
       >
         <DropdownMenuItem onClick={() => onRename(project)}>

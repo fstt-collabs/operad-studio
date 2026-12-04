@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
-import { toast } from 'sonner'
 import { api } from '../api/client'
 import { errorMessage } from './errors'
-import { isVisualArtifact, readBlobAsDataUrl, readTextPreview } from './files'
+import { isTextPreview, isVisualArtifact, readBlobAsDataUrl, readTextPreview } from './files'
 
 export type PreviewSource = {
   kind: 'file' | 'artifact'
@@ -14,12 +13,28 @@ export type PreviewSource = {
 export type ContentPreview = {
   image: string | null
   text: string | null
+  table: TableSample | null
   loading: boolean
   truncated: boolean
   error: string | null
 }
 
-const empty: ContentPreview = { image: null, text: null, loading: false, truncated: false, error: null }
+export type TableSample = {
+  columns: { index: number; name: string }[]
+  rows: { number: number; values: string[] }[]
+  columnCount: number
+  rowCount: number
+}
+
+const empty: ContentPreview = { image: null, text: null, table: null, loading: false, truncated: false, error: null }
+const imageTypes = new Map([
+  ['png', 'image/png'],
+  ['jpg', 'image/jpeg'],
+  ['jpeg', 'image/jpeg'],
+  ['gif', 'image/gif'],
+  ['webp', 'image/webp'],
+  ['svg', 'image/svg+xml'],
+])
 
 function previewKey(target: PreviewSource | null): string {
   return target ? `${target.kind}:${target.id}:${target.name ?? ''}:${target.artifactKind ?? ''}` : ''
@@ -33,35 +48,48 @@ export function useContentPreview(target: PreviewSource | null): ContentPreview 
   useEffect(() => {
     if (!target || loaded.key === key) return
     const source = target
-    let cancelled = false
+    const request = new AbortController()
     const url = source.kind === 'file'
       ? api.dataFiles.getContentUrl(source.id)
       : api.artifacts.getContentUrl(source.id)
-    const visual = source.kind === 'artifact'
-      && isVisualArtifact(`${source.artifactKind ?? ''} ${source.name ?? ''}`)
+    const name = source.name ?? ''
+    const extension = name.match(/\.([^.]+)$/)?.[1].toLowerCase() ?? ''
+    const imageType = imageTypes.get(extension)
+    const visual = imageType
+      || (source.kind === 'artifact' && isVisualArtifact(`${source.artifactKind ?? ''} ${name}`))
 
     async function run() {
       try {
         let value: ContentPreview
-        if (visual) {
-          const response = await fetch(url)
+        if (extension === 'csv' || extension === 'tsv' || extension === 'tab') {
+          const format = extension === 'csv' ? 'csv' : 'tsv'
+          const response = await fetch(`${url}?table=${format}`, { signal: request.signal })
+          if (!response.ok) throw new Error(response.status === 422
+            ? 'This table contains an invalid or oversized record.'
+            : `Could not load preview (${response.status})`)
+          const table: TableSample = await response.json()
+          value = { ...empty, table }
+        } else if (visual) {
+          const response = await fetch(url, { signal: request.signal })
           if (!response.ok) throw new Error(`Could not load preview (${response.status})`)
-          const image = await readBlobAsDataUrl(await response.blob())
-          value = { image, text: null, loading: false, truncated: false, error: null }
+          const blob = await response.blob()
+          const image = await readBlobAsDataUrl(imageType ? blob.slice(0, blob.size, imageType) : blob)
+          value = { ...empty, image }
+        } else if (source.kind === 'artifact' || isTextPreview(name)) {
+          const result = await readTextPreview(url, request.signal)
+          value = { ...empty, text: result.content, truncated: result.truncated }
         } else {
-          const result = await readTextPreview(url)
-          value = { image: null, text: result.content, loading: false, truncated: result.truncated, error: null }
+          value = empty
         }
-        if (!cancelled) setLoaded({ key, value })
+        if (!request.signal.aborted) setLoaded({ key, value })
       } catch (err) {
-        if (cancelled) return
+        if (request.signal.aborted) return
         const message = errorMessage(err, 'Could not load preview')
         setLoaded({ key, value: { ...empty, error: message } })
-        toast.error(message, { id: `preview-${source.kind}-${source.id}` })
       }
     }
     void run()
-    return () => { cancelled = true }
+    return () => request.abort()
   }, [key, loaded.key, target])
 
   if (loaded.key === key) return loaded.value

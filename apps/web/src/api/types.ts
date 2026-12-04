@@ -162,6 +162,7 @@ export type StartRunRequest = {
   pipeline_id?: string
   /** Run an unsaved draft in place without storing it. */
   definition?: PipelineDefinition
+  draft_pipeline_id?: string
   /** Project whose files and artifacts a draft run may use. */
   project_id?: string
 }
@@ -174,6 +175,7 @@ export type StartedRun = {
 export type RunSummary = {
   id: string
   pipeline: string
+  pipeline_id: string | null
   status: RunStatus
   started_at: string | null
   finished_at: string | null
