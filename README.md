@@ -104,7 +104,7 @@ Native Windows and macOS use the OS file watchers, so they do not need polling. 
 
 The container is for development only. It mounts the checkout at `/workspace` and mounts named volumes over `apps/api/.venv` and `apps/web/node_modules`.
 
-The dependencies live only inside those volumes. The container does not use or create the host `.venv`/`node_modules`, and the host cannot use the container's dependencies. The two workflows also keep separate app data (`operad-home` volume vs. the host app home), so a database created in one is not visible in the other. Run one dev server at a time: both use ports 8000 and 5173.
+The dependencies live only inside those volumes. The container does not use or create the host `.venv`/`node_modules`, and the host cannot use the container's dependencies. The two workflows also keep separate app data (`operad-home` volume vs. the host app home), so a database created in one is not visible in the other. Docker assigns available loopback ports on the host, so the container and native dev servers can run at the same time.
 
 On Windows, Docker Desktop must be running with the WSL 2 backend because the development image is Linux. This applies only to the container workflow; the native workflow above does not use Docker or WSL.
 
@@ -120,11 +120,13 @@ Equivalent without `just`:
 
 ```bash
 docker compose up -d --wait
+docker compose port dev 5173
+docker compose port dev 8000
 docker compose exec dev uv run --project apps/api python scripts/dev.py dev --host 0.0.0.0
 docker compose down
 ```
 
-Open <http://127.0.0.1:5173> and <http://127.0.0.1:8000/api/docs> from the host. `--host 0.0.0.0` is required for the published ports to work.
+Use the host addresses printed by `just up`, `just dev-docker`, or `docker compose port`: open `http://<web-address>` for Vite and `http://<api-address>/api/docs` for the API docs. The addresses can change when Docker recreates the container. `--host 0.0.0.0` is required inside the container for the published ports to work.
 
 The image ships the tools used while developing: `git` with `ssh`, `jq`, `sqlite3`, `nano`, `file`, `lsof`, and a C toolchain. Extend `docker/Dockerfile` and rebuild instead of installing packages into a running container, since those changes are lost when it is recreated.
 
