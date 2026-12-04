@@ -8,6 +8,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TextIO
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -165,14 +166,29 @@ class DataFileStore:
         with suppress(OSError):
             project_directory.rmdir()
 
-    def read(self, file_id: str) -> bytes:
-        """Return a file's bytes, verifying the recorded checksum."""
+    def _stored_file(self, file_id: str) -> DataFile:
         with self._sessions() as session:
             row = session.get(DataFile, file_id)
             if row is None:
                 raise DataFileNotFoundError(file_id)
-            path = self._path(row)
+            return row
+
+    def open_text_preview(self, file_id: str) -> TextIO:
         try:
+            return self._path(self._stored_file(file_id)).open(
+                encoding="utf-8-sig", errors="replace", newline=""
+            )
+        except FileNotFoundError:
+            raise DataFileNotFoundError(file_id) from None
+
+    def read(self, file_id: str, *, limit: int | None = None) -> bytes:
+        """Read a preview prefix, or read and verify the full file."""
+        row = self._stored_file(file_id)
+        path = self._path(row)
+        try:
+            if limit is not None:
+                with path.open("rb") as file:
+                    return file.read(limit)
             data = path.read_bytes()
         except FileNotFoundError:
             raise DataFileNotFoundError(file_id) from None

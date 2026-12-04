@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DragEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import {
   Background,
   Controls,
@@ -12,11 +12,12 @@ import {
   type OnEdgesChange,
   type OnNodesChange,
 } from '@xyflow/react'
-import { FileInput, PanelRight, Plus, Route, Spline, Undo2, Workflow } from 'lucide-react'
+import { FileInput, PanelRight, Plus, Route, Spline, Trash2, Undo2, Workflow } from 'lucide-react'
 import type { BlockDefinition, ValidationReport } from '@/api/types'
 import { EmptyState } from '@/components/common/EmptyState'
 import { Spinner } from '@/components/common/Spinner'
 import { Button } from '@/components/ui/button'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { isConnectionCompatible, type CanvasNode, type EdgeStyle } from '@/lib/graph'
 import type { CanvasSelection, PortFocus } from '@/components/workspace/types'
 import { RunProgress } from '@/components/workspace/run-output/RunProgress'
@@ -34,6 +35,7 @@ type Props = {
   onEdgesChange: OnEdgesChange<Edge>
   onConnect: (connection: Connection) => void
   onSelect: (selection: CanvasSelection) => void
+  onRemove: (target: NonNullable<CanvasSelection>) => void
   onAddBlockAt: (definition: BlockDefinition, position: { x: number; y: number }) => void
   onBrowse: () => void
   onImport: () => void
@@ -55,9 +57,11 @@ export function PipelineCanvas(props: Props) {
   )
 }
 
-function Canvas({ nodes, edges, validation, running, progress, resetKey, portFocus, onNodesChange, onEdgesChange, onConnect, onSelect, onAddBlockAt, onBrowse, onImport, onLayout, onUndoLayout, canUndoLayout, edgeStyle, onToggleEdgeStyle, definitions }: Props) {
+function Canvas({ nodes, edges, validation, running, progress, resetKey, portFocus, onNodesChange, onEdgesChange, onConnect, onSelect, onRemove, onAddBlockAt, onBrowse, onImport, onLayout, onUndoLayout, canUndoLayout, edgeStyle, onToggleEdgeStyle, definitions }: Props) {
   const [ready, setReady] = useState(false)
   const [dropActive, setDropActive] = useState(false)
+  const contextTarget = useRef<CanvasSelection>(null)
+  const [menuTarget, setMenuTarget] = useState<CanvasSelection>(null)
   const instance = useReactFlow<CanvasNode, Edge>()
   const empty = nodes.length === 0
   const issueBlocks = useMemo(
@@ -95,6 +99,19 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
 
   return (
     <div className="relative min-h-0 flex-1 bg-muted">
+      <ContextMenu
+        open={menuTarget !== null}
+        onOpenChange={(open) => {
+          setMenuTarget(open ? contextTarget.current : null)
+          contextTarget.current = null
+        }}
+      >
+        <ContextMenuTrigger
+          className="absolute inset-0"
+          onContextMenu={(event) => {
+            if (!contextTarget.current) event.preventBaseUIHandler()
+          }}
+        >
       <ReactFlow
         nodes={displayNodes}
         edges={edges}
@@ -111,6 +128,8 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
         }}
         onNodeClick={(_event, node) => onSelect({ kind: 'node', id: node.id })}
         onEdgeClick={(_event, edge) => onSelect({ kind: 'edge', id: edge.id })}
+        onNodeContextMenu={(_event, node) => { contextTarget.current = { kind: 'node', id: node.id } }}
+        onEdgeContextMenu={(_event, edge) => { contextTarget.current = { kind: 'edge', id: edge.id } }}
         onPaneClick={() => onSelect(null)}
         isValidConnection={(connection: Connection | Edge) => isConnectionCompatible(connection, nodes, definitions, edges)}
         minZoom={0.2}
@@ -163,6 +182,15 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
           </Controls>
         )}
       </ReactFlow>
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          {menuTarget && (
+            <ContextMenuItem variant="destructive" onClick={() => onRemove(menuTarget)}>
+              <Trash2 aria-hidden />{menuTarget.kind === 'node' ? 'Delete block' : 'Delete connection'}
+            </ContextMenuItem>
+          )}
+        </ContextMenuContent>
+      </ContextMenu>
       {dropActive && (
         <div className="pointer-events-none absolute inset-2 z-[4] rounded-xl border border-dashed border-primary bg-primary/5" />
       )}

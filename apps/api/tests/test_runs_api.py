@@ -97,7 +97,8 @@ def _wait_detail(client: TestClient, run_id: str) -> dict[str, Any]:
 
 
 def test_start_run_is_non_blocking_and_persists(client: TestClient) -> None:
-    response = client.post("/api/runs", json=_payload(client))
+    payload = _payload(client)
+    response = client.post("/api/runs", json=payload)
 
     assert response.status_code == 202
     started = response.json()
@@ -105,6 +106,7 @@ def test_start_run_is_non_blocking_and_persists(client: TestClient) -> None:
     run_id = started["run_id"]
 
     detail = _wait_detail(client, run_id)
+    assert detail["pipeline_id"] == payload["pipeline_id"]
     assert detail["status"] == "succeeded"
     assert [block["status"] for block in detail["blocks"]] == ["succeeded", "succeeded"]
     kinds = [event["kind"] for event in detail["events"]]
@@ -124,6 +126,28 @@ def test_list_and_detail_routes(client: TestClient) -> None:
     assert detail.status_code == 200
     assert detail.json()["pipeline"] == "demo"
     assert client.get("/api/runs/unknown").status_code == 404
+
+
+def test_draft_run_keeps_saved_pipeline_link_without_saving(client: TestClient) -> None:
+    pipeline_id = _store_pipeline(client)
+    draft = {**_definition(), "name": "edited draft"}
+    payload = {"draft_pipeline_id": pipeline_id, "definition": draft}
+    other_project = client.post("/api/projects", json={"name": "other"}).json()
+    rejected = client.post("/api/runs", json={**payload, "project_id": other_project["id"]})
+    assert rejected.status_code == 404
+
+    started = client.post("/api/runs", json=payload)
+    assert started.status_code == 202
+    run_id = started.json()["run_id"]
+    detail = _wait_detail(client, run_id)
+    assert detail["pipeline"] == "edited draft"
+    assert detail["pipeline_id"] == pipeline_id
+    listing = client.get("/api/runs", params={"pipeline_id": pipeline_id})
+    assert [run["id"] for run in listing.json()] == [run_id]
+    assert client.get(f"/api/pipelines/{pipeline_id}").json()["definition"]["name"] == "demo"
+
+    assert client.delete(f"/api/pipelines/{pipeline_id}").status_code == 204
+    assert client.get(f"/api/runs/{run_id}").json()["pipeline_id"] is None
 
 
 def test_run_detail_keeps_persisted_evaluation_metrics(client: TestClient) -> None:

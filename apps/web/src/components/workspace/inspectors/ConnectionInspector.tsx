@@ -16,8 +16,7 @@ export function ConnectionInspector({ edge, onRemove }: { edge: Edge; onRemove: 
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold tracking-tight break-words">Connection</h2>
           <p className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-            <span>link</span>
-            <span aria-hidden>·</span>
+            <span>Link ID:</span>
             <span className="font-mono text-xs break-words">{edge.id}</span>
           </p>
         </div>

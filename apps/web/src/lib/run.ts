@@ -1,4 +1,5 @@
 import type { RunEvent, RunStatus } from '../api/types'
+import { formatName } from './format'
 
 export function isActiveStatus(status: RunStatus): boolean {
   return status === 'pending' || status === 'running'
@@ -13,7 +14,7 @@ export function runStatusVariant(status: RunStatus): 'default' | 'secondary' | '
 
 export function describeEvent(event: RunEvent): string {
   switch (event.kind) {
-    case 'run_started': return `${event.pipeline} ${event.blocks.length} blocks`
+    case 'run_started': return `${formatName(event.pipeline)} ${event.blocks.length} blocks`
     case 'block_started': return event.block
     case 'block_succeeded': return `${event.block} ${Object.keys(event.outputs).join(', ') || 'no outputs'}`
     case 'block_failed': return `${event.block} ${event.error}`

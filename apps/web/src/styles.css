@@ -66,8 +66,7 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
-    /* Native OS scrollbar (keeps the arrow buttons) at the smallest native
-       size. Scroll containers reserve their own gutter so nothing shifts. */
+    /* Keep native controls compact where the app doesn't use a ScrollArea. */
     scrollbar-width: thin;
   }
 
@@ -193,4 +192,3 @@
 [data-sonner-toast][data-styled="true"] [data-close-button] {
   box-shadow: none;
 }
-

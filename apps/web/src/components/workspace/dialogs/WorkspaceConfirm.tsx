@@ -4,6 +4,7 @@ import type { RunSummary } from '@/api/types'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import { errorMessage } from '@/lib/errors'
+import { formatName } from '@/lib/format'
 
 export function WorkspaceConfirm({ title, message, confirmLabel, activeRuns, onCancelRuns, onConfirm, onCancel, onClose }: {
   title: string
@@ -48,7 +49,7 @@ export function WorkspaceConfirm({ title, message, confirmLabel, activeRuns, onC
         <div className="rounded-xl border border-border p-2.5 text-xs">
           <p>Active runs are blocking this action. Cancel them first, then try again.</p>
           <ul className="my-1.5 list-disc pl-4">
-            {running.map((item) => <li key={item.id}>{item.pipeline} {item.status}</li>)}
+            {running.map((item) => <li key={item.id}>{formatName(item.pipeline)} {item.status}</li>)}
           </ul>
           <Button
             size="sm"

@@ -7,13 +7,14 @@ registerBlockEditor({
   blocks: ['data.filter_rows'],
   fields: {
     value: {
-      render: ({ spec, config, setValue }) => {
+      render: ({ spec, config, setValue, describedBy }) => {
         const operation = config.operation
         if (operation === 'in' || operation === 'not_in') {
           return (
             <ArrayControl
               spec={{ ...spec, itemsType: 'string' }}
               value={config[spec.key]}
+              describedBy={describedBy}
               onChange={setValue}
             />
           )
@@ -25,6 +26,7 @@ registerBlockEditor({
           <UnionControl
             spec={{ ...spec, numericText: true }}
             value={config[spec.key]}
+            describedBy={describedBy}
             onChange={setValue}
           />
         )
