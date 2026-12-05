@@ -14,13 +14,14 @@ function handleDragStart(event: DragEvent<HTMLElement>, definition: BlockDefinit
 }
 
 /** Right panel: block library, block inspector or connection inspector. */
-export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selectedNode, selectedEdge, onAddBlock, onUpdateConfig, onRemove, onDuplicate, onBack, onClose }: {
+export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selectedNode, selectedEdge, selectedSlot, onAddBlock, onUpdateConfig, onRemove, onDuplicate, onBack, onClose }: {
   blocks: BlockDefinition[]
   dataFiles: DataFileInfo[]
   artifacts: ArtifactInfo[]
   selection: CanvasSelection
   selectedNode: CanvasNode | null
   selectedEdge: Edge | null
+  selectedSlot?: { position: number; count: number }
   onAddBlock: (definition: BlockDefinition) => void
   onUpdateConfig: (nodeId: string, key: string, value: unknown) => void
   onRemove: () => void
@@ -61,7 +62,7 @@ export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selected
           onRemove={onRemove}
         />
       ) : selectedEdge ? (
-        <ConnectionInspector edge={selectedEdge} onRemove={onRemove} />
+        <ConnectionInspector edge={selectedEdge} slot={selectedSlot} onRemove={onRemove} />
       ) : (
         <BlockLibrary blocks={blocks} onAdd={onAddBlock} onDragStart={handleDragStart} />
       )}

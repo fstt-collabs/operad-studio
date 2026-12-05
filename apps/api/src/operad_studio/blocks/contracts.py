@@ -22,7 +22,8 @@ class Port(BaseModel):
 
     ``required`` is what pipeline validation will check for inputs; every port
     carries it so definitions stay uniform. Input ports can accept additional
-    types without changing the type of any output.
+    types without changing the type of any output. A repeatable input receives
+    a list of values in link order; ``required`` sets whether it can be empty.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -31,6 +32,7 @@ class Port(BaseModel):
     data_type: DataType
     required: bool = True
     alternative_types: tuple[DataType, ...] = ()
+    repeatable: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @property
     def accepted_types(self) -> tuple[DataType, ...]:
@@ -54,6 +56,8 @@ class BlockDefinition(BaseModel):
 
     @model_validator(mode="after")
     def _unique_port_names(self) -> BlockDefinition:
+        if any(port.repeatable for port in self.outputs):
+            raise ValueError("output ports cannot be repeatable")
         for field_name in ("inputs", "outputs"):
             names = [port.name for port in getattr(self, field_name)]
             if len(names) != len(set(names)):

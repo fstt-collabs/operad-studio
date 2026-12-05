@@ -24,7 +24,7 @@ class MissingRequiredInputError(PipelineDefinitionError):
 
 
 class MultipleInputLinksError(PipelineDefinitionError):
-    """More than one link feeds a single input port."""
+    """More than one link feeds the same input port or repeatable slot."""
 
 
 class IncompatiblePortTypeError(PipelineDefinitionError):

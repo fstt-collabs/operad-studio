@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from itertools import chain
 from typing import Any, cast
 
 from pydantic import BaseModel
@@ -79,7 +80,7 @@ class PipelineExecutor:
         successors: dict[str, list[str]] = {step.id: [] for step in steps}
         indegree: dict[str, int] = {step.id: 0 for step in steps}
         for step in steps:
-            for binding in step.inputs.values():
+            for binding in chain(step.inputs.values(), *step.repeatable_inputs.values()):
                 if binding.block in by_id:
                     successors[binding.block].append(step.id)
                     indegree[step.id] += 1
@@ -133,6 +134,12 @@ class PipelineExecutor:
                     name: outputs_by_block[binding.block][binding.port]
                     for name, binding in step.inputs.items()
                 }
+                inputs.update(
+                    {
+                        name: [outputs_by_block[binding.block][binding.port] for binding in group]
+                        for name, group in step.repeatable_inputs.items()
+                    }
+                )
                 runner = self._runners.get(step.definition.id)
                 wants_log = self._runners.accepts_log(step.definition.id)
                 wants_context = self._runners.accepts_context(step.definition.id)
