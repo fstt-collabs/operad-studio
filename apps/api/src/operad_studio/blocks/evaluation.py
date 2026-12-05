@@ -15,22 +15,23 @@ Supported blocks
     MAE, MSE, RMSE, R², and MAPE for regression estimators.
 
 ``eval.cross_validate``
-    K-fold cross-validation; reports mean and standard deviation for the chosen
-    scoring metric across folds.
+    K-fold cross-validation with fold counts and a summary of successful scores.
 """
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Callable, Mapping
+from statistics import mean, pstdev
 from typing import Any, Literal, cast
 
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel, Field
-from sklearn.model_selection import cross_val_score
+from sklearn.base import is_classifier
+from sklearn.model_selection import BaseCrossValidator, check_cv
 
 from operad_studio.blocks.contracts import BlockDefinition, Port
+from operad_studio.blocks.cross_validation import evaluate_folds
 from operad_studio.blocks.types import DATASET, METRICS, MODEL
 from operad_studio.blocks.values import Metrics, as_dataset, as_model
 
@@ -94,7 +95,10 @@ class CrossValidateConfig(BaseModel):
         "r2",
         "neg_mean_squared_error",
         "neg_mean_absolute_error",
-    ] = Field(default="accuracy", description="Scikit-learn scoring string.")
+    ] = Field(
+        default="accuracy",
+        description="Scikit-learn scoring metric. Error scores are reported as nonnegative losses.",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -136,10 +140,10 @@ REGRESSION_METRICS = BlockDefinition.from_config_model(
 CROSS_VALIDATE = BlockDefinition.from_config_model(
     id="eval.cross_validate",
     name="Cross-Validate",
-    version="0.1.0",
+    version="0.2.0",
     description=(
-        "Run k-fold cross-validation on a fitted estimator and report "
-        "the mean and standard deviation of the chosen scoring metric."
+        "Refit an estimator on each training fold and report successful and failed folds, "
+        "plus the mean and standard deviation of successful scores."
     ),
     config_model=CrossValidateConfig,
     inputs=(
@@ -295,31 +299,39 @@ def run_cross_validate(
     inputs: Mapping[str, Any],
     log: Callable[[str], None],
 ) -> Mapping[str, Any]:
-    """Run k-fold cross-validation and report mean ± std of the scoring metric."""
+    """Report fold outcomes and summarize only finite scores."""
     cfg = CrossValidateConfig.model_validate(config)
     model = as_model(inputs["model"])
     dataset = as_dataset(inputs["data"])
 
     X, y = split_xy(dataset.frame, cfg.target, cfg.features)
     estimator = model.estimator
+    metric_name = cfg.scoring.removeprefix("neg_")
+    cv = cast(BaseCrossValidator, check_cv(cfg.cv, y, classifier=is_classifier(estimator)))
 
     log(
         f"running {cfg.cv}-fold cross-validation "
-        f"with scoring={cfg.scoring!r} on {type(estimator).__name__}"
+        f"with scoring={metric_name!r} on {type(estimator).__name__}"
     )
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        cv_scores = cross_val_score(estimator, X, y, cv=cfg.cv, scoring=cfg.scoring)
+    fold_scores = evaluate_folds(
+        estimator, X, y, splits=cv.split(X, y), scoring=cfg.scoring, log=log
+    )
+    successful = [score for score in fold_scores if score is not None]
+    failed = len(fold_scores) - len(successful)
+    mean_score = mean(successful) if successful else None
+    std_score = pstdev(successful) if successful else None
+    log(f"Cross-validation folds: {len(successful)} successful, {failed} failed")
+    if mean_score is None or std_score is None:
+        log(f"{metric_name}: no valid fold scores")
+    else:
+        log(f"{metric_name}: mean={mean_score:.4f} std={std_score:.4f}")
 
-    mean_score = float(np.mean(cv_scores))
-    std_score = float(np.std(cv_scores))
-    log(f"{cfg.scoring}: mean={mean_score:.4f} std={std_score:.4f}")
-
-    metric_name = cfg.scoring.removeprefix("neg_")
     scores: dict[str, float | None] = {
         f"{metric_name}_mean": mean_score,
         f"{metric_name}_std": std_score,
+        "successful_folds": float(len(successful)),
+        "failed_folds": float(failed),
     }
     return {"metrics": Metrics(values=scores)}
 
