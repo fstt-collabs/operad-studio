@@ -27,7 +27,7 @@ A definition is a JSON object with a `name`, a non-empty list of `blocks`, and a
 - `blocks[].block` is a **block id** from the registry (e.g. `source`, or a dotted id such as `builtin.source`).
 - `blocks[].config` is a JSON object passed through to the block. It defaults to `{}`.
 - `blocks[].position` is an optional `{ "x": <number>, "y": <number> }` canvas coordinate used by the editor. It has no effect on execution; definitions without positions are laid out automatically.
-- A link names an output port on one instance (`source`) and an input port on another (`target`), each as `{ "block": <instance id>, "port": <name> }`.
+- A link names an output port on one instance (`source`) and an input port on another (`target`), each as `{ "block": <instance id>, "port": <name> }`. A link into a repeatable input also carries a `slot` on the target: `{ "block": <instance id>, "port": <name>, "slot": <id> }`. Slot ids contain letters, numbers, underscores, or hyphens and are unique per input port.
 
 ## Validation
 
@@ -39,11 +39,11 @@ A definition is a JSON object with a `name`, a non-empty list of `blocks`, and a
 | `UnknownBlockError` | A block id or link endpoint is not known. |
 | `UnknownPortError` | A link names a port the block does not declare. |
 | `MissingRequiredInputError` | A required input has no incoming link. |
-| `MultipleInputLinksError` | More than one link feeds the same input port. |
+| `MultipleInputLinksError` | More than one link feeds the same input port, or the same slot of a repeatable input. |
 | `IncompatiblePortTypeError` | `is_compatible()` rejects the output/input types. |
 | `CycleError` | The links contain a cycle, so no execution order exists. |
 
-Fan-in and fan-out are allowed: one output can feed several inputs, and one block can take inputs from several upstream blocks. Each individual input port still accepts only one link.
+Fan-in and fan-out are allowed: one output can feed several inputs, and one block can take inputs from several upstream blocks. A non-repeatable input port accepts only one link. A repeatable input accepts any number, one per slot, and keeps them in definition link order; adding, removing, or reordering links does not affect the slot ids of the others. A repeatable link without a slot, or a slot on a non-repeatable input, is rejected (`missing_slot` and `unexpected_slot` in a draft report).
 
 ## Validating a draft
 
@@ -75,7 +75,7 @@ Config values are carried through as data. Validating them against the block's `
 
 - `name` — the definition name.
 - `steps` — block instances in **execution order** (topologically sorted). Ties are broken by instance id, so a graph with several independent roots or branches always gets the same order. With no links, isolated blocks come first in id order.
-- Each `WiredBlock` has its `id`, the registered `definition`, its `config`, and `inputs`: a mapping from input port name to `InputBinding(block, port)` describing the upstream output that feeds it.
+- Each `WiredBlock` has its `id`, the registered `definition`, its `config`, `inputs` (a mapping from input port name to `InputBinding(block, port)` describing the upstream output that feeds it), and `repeatable_inputs` (a mapping from repeatable input port name to an ordered tuple of `InputBinding`s).
 
 ```python
 from operad_studio.blocks import builtin_registry
