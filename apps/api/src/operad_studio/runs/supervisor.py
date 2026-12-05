@@ -37,7 +37,7 @@ from operad_studio.runs.pipeline_process import (
     start_pipeline,
 )
 from operad_studio.runs.recorder import RunRecorder, new_run_id
-from operad_studio.runs.snapshots import RunSnapshot
+from operad_studio.runs.snapshots import RunSnapshot, SnapshotInput
 from operad_studio.status import RunStatus
 
 
@@ -90,6 +90,7 @@ class RunSupervisor:
         project_id: str | None = None,
         pipeline_id: str | None = None,
         snapshot: RunSnapshot | None = None,
+        expected_inputs: tuple[SnapshotInput, ...] | None = None,
     ) -> str:
         """Persist and start a run, returning its id immediately.
 
@@ -124,6 +125,7 @@ class RunSupervisor:
                 ),
                 registry_factory=self._registry_factory,
                 capture_inputs=snapshot is not None,
+                expected_inputs=expected_inputs,
             )
             try:
                 call = start_pipeline(spec)
@@ -143,7 +145,8 @@ class RunSupervisor:
                     run_id=run_id,
                     project_id=project or self._context.project_id,
                     observe_input=(
-                        self._store.input_observer(run_id) if snapshot else self._context.observe_input
+                        self._store.input_observer(run_id, expected_inputs)
+                        if snapshot else self._context.observe_input
                     ),
                 )
                 if self._context is not None
