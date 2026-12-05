@@ -21,6 +21,7 @@ from operad_studio.blocks import BlockRegistry
 from operad_studio.pipelines import PipelineDefinitionError, PipelineManager, RunStatus
 from operad_studio.runs.events import RunEvent
 from operad_studio.runs.models import RunRecord
+from operad_studio.runs.snapshots import RunSnapshot
 from operad_studio.runs.supervisor import RunSupervisor
 
 router = APIRouter(tags=["runs"])
@@ -98,11 +99,11 @@ def start_run(
         stored = store.get(body.pipeline_id)
         if stored is None:
             raise HTTPException(status_code=404, detail=f"unknown pipeline {body.pipeline_id!r}")
-        source = stored.definition.model_dump(mode="json")
+        source = stored.definition
         project_id = stored.project_id
     else:
         assert body.definition is not None
-        source = body.definition.model_dump(mode="json")
+        source = body.definition
         project_id = body.project_id
         if body.draft_pipeline_id is not None:
             stored = store.get(body.draft_pipeline_id)
@@ -111,7 +112,7 @@ def start_run(
             pipeline_id = stored.id
             project_id = stored.project_id
     try:
-        pipeline = PipelineManager(registry).parse(source)
+        pipeline = PipelineManager(registry).parse(source.model_dump(mode="json"))
     except PipelineDefinitionError as error:
         issue = error.issue
         raise HTTPException(
@@ -122,7 +123,12 @@ def start_run(
             },
         ) from error
     return StartedRun(
-        run_id=supervisor.start(pipeline, project_id=project_id, pipeline_id=pipeline_id),
+        run_id=supervisor.start(
+            pipeline,
+            project_id=project_id,
+            pipeline_id=pipeline_id,
+            snapshot=RunSnapshot.capture(source, pipeline),
+        ),
         status=RunStatus.PENDING,
     )
 
