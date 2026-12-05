@@ -74,30 +74,7 @@ export function groupBlocks(blocks: BlockDefinition[]): BlockGroup[] {
     groups.set(label, current)
   }
   for (const block of blocks) {
-    const prefix = block.id.split('.')[0]
-    if (prefix === 'test' || ['source', 'transform', 'sink'].includes(block.id)) {
-      add('Test', block)
-    } else if (prefix === 'artifact' || block.id === 'model.load' || block.id === 'deep_learning.load_checkpoint') {
-      add('Artifacts', block)
-    } else if (prefix === 'eval') {
-      add('Evaluation', block)
-    } else if (prefix === 'viz') {
-      add('Visualization', block)
-    } else if (prefix === 'export') {
-      add('Export', block)
-    } else if (prefix === 'deep_learning') {
-      add('Deep learning', block)
-    } else if (prefix === 'model' && /predict|transform/.test(block.id)) {
-      add('Inference', block)
-    } else if (prefix === 'model') {
-      add('Train', block)
-    } else if (prefix === 'data') {
-      add('Data input', block)
-    } else if (prefix === 'features') {
-      add('Prepare & transform', block)
-    } else {
-      add('Other', block)
-    }
+    add(block.category || 'Other', block)
   }
   const order = [
     'Data input',
