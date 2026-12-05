@@ -1,4 +1,4 @@
-import { memo, type ReactNode } from 'react'
+import { memo, useState, type ReactNode } from 'react'
 import { ArrowUpRight, ChartNoAxesColumn, CheckCircle2, ChevronRight, CircleDashed, CircleX, Download, FileText, GitBranch, Link2, LoaderCircle, Package, Pencil, Play, Plus, Table2, Trash2, TriangleAlert, Upload, type LucideIcon } from 'lucide-react'
 import { api } from '@/api/client'
 import type { ArtifactInfo, DataFileInfo, PipelineInfo, ProjectContext, RunStatus, RunSummary } from '@/api/types'
@@ -13,6 +13,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { formatBytes } from '@/lib/files'
 import { formatDateTime, formatName, formatRelative, plural } from '@/lib/format'
+import { isActiveStatus } from '@/lib/run'
 import { cn } from '@/lib/utils'
 
 const artifactTypes: Record<string, { label: string; icon: LucideIcon }> = {
@@ -21,7 +22,7 @@ const artifactTypes: Record<string, { label: string; icon: LucideIcon }> = {
   dataset: { label: 'Dataset', icon: Table2 },
 }
 
-export const ResourceSidebar = memo(function ResourceSidebar({ context, section, activePipelineId, activeRunId, activeArtifactId, canUseArtifact, onSection, onOpenPipeline, onCreatePipeline, onRenamePipeline, onDeletePipeline, onUpload, onOpenFile, onUseArtifactId, onDeleteFile, onOpenRun, onOpenArtifact, onClose }: {
+export const ResourceSidebar = memo(function ResourceSidebar({ context, section, activePipelineId, activeRunId, activeArtifactId, canUseArtifact, onSection, onOpenPipeline, onCreatePipeline, onRenamePipeline, onDeletePipeline, onUpload, onOpenFile, onUseArtifactId, onDeleteFile, onOpenRun, onOpenRunSnapshot, onRerunSnapshot, rerunningSnapshot, onOpenArtifact, onClose }: {
   context: ProjectContext
   section: ResourceSection
   activePipelineId: string
@@ -38,15 +39,22 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
   onUseArtifactId: (id: string) => void
   onDeleteFile: (file: DataFileInfo) => void
   onOpenRun: (run: RunSummary) => void
+  onOpenRunSnapshot: (runId: string) => Promise<void>
+  onRerunSnapshot: (runId: string) => Promise<void>
+  rerunningSnapshot: boolean
   onOpenArtifact: (artifact: ArtifactInfo) => void
   onClose: () => void
 }) {
   const pipelineId = activePipelineId && activePipelineId !== 'new' ? activePipelineId : null
+  const [showUnlinked, setShowUnlinked] = useState(false)
+  const hasUnlinked = context.runs.some((run) => run.pipeline_id === null)
+  const viewingUnlinked = section === 'runs' && hasUnlinked && showUnlinked
+  const historyPipelineId = viewingUnlinked ? null : pipelineId
   const pipeline = context.pipelines.find((pipeline) => pipeline.id === pipelineId)
   const pipelineName = pipeline ? formatName(pipeline.name) || 'Untitled pipeline' : undefined
-  const runs = context.runs.filter((run) => run.pipeline_id === pipelineId).map((run, index, history) => ({
+  const runs = context.runs.filter((run) => run.pipeline_id === historyPipelineId).map((run, index, history) => ({
     run,
-    title: pipelineId ? `Run ${history.length - index}` : formatName(run.pipeline) || 'Untitled pipeline',
+    title: historyPipelineId ? `Run ${history.length - index}` : formatName(run.pipeline) || 'Untitled pipeline',
   }))
   const artifactsByRun = new Map<string, ArtifactInfo[]>()
   for (const artifact of context.artifacts) {
@@ -111,7 +119,14 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
           {(section === 'runs' || section === 'artifacts') && (
             <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground">
               <GitBranch aria-hidden className="size-3.5 shrink-0" />
-              <span className="truncate font-medium" title={pipelineName}>{pipelineName ?? 'Unlinked history'}</span>
+              <span className="min-w-0 flex-1 truncate font-medium" title={viewingUnlinked ? undefined : pipelineName}>
+                {viewingUnlinked ? 'Unlinked history' : pipelineName ?? 'Unlinked history'}
+              </span>
+              {section === 'runs' && pipelineId && hasUnlinked && (
+                <Button size="xs" variant="ghost" onClick={() => setShowUnlinked((show) => !show)}>
+                  {viewingUnlinked ? 'Current pipeline' : 'Unlinked runs'}
+                </Button>
+              )}
             </div>
           )}
           <ScrollArea className="min-h-0 flex-1" viewportClassName="min-w-0! p-2">
@@ -169,7 +184,7 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
               )
             )}
             {section === 'runs' && (
-              runs.length === 0 ? <EmptyState variant="inline" description={pipelineId ? 'No runs for this pipeline yet.' : 'No unlinked runs.'} /> : (
+              runs.length === 0 ? <EmptyState variant="inline" description={historyPipelineId ? 'No runs for this pipeline yet.' : 'No unlinked runs.'} /> : (
                 <ItemGroup className="gap-0.5">
                   {runs.map(({ run, title }) => (
                     <ResourceItem
@@ -185,6 +200,16 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
                           status={run.status}
                           artifacts={artifactsByRun.get(run.id)?.length ?? 0}
                         />
+                      }
+                      menu={
+                        <>
+                          <ContextMenuItem onClick={() => void onOpenRunSnapshot(run.id)}>
+                            <FileText aria-hidden className="icon-align" />Open snapshot as draft
+                          </ContextMenuItem>
+                          <ContextMenuItem disabled={rerunningSnapshot || isActiveStatus(run.status)} onClick={() => void onRerunSnapshot(run.id)}>
+                            <Play aria-hidden className="icon-align" />Rerun snapshot
+                          </ContextMenuItem>
+                        </>
                       }
                     />
                   ))}

@@ -85,6 +85,8 @@ def test_migration_creates_the_run_and_artifact_tables() -> None:
         "block_runs",
         "run_events",
         "artifact_metadata",
+        "run_snapshots",
+        "run_inputs",
     }
 
 
@@ -94,6 +96,8 @@ def test_models_are_registered_on_the_shared_base() -> None:
         "block_runs",
         "run_events",
         "artifact_metadata",
+        "run_snapshots",
+        "run_inputs",
     }
 
 
