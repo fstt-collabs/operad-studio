@@ -68,6 +68,7 @@ export const BlockInspector = memo(function BlockInspector({ nodeId, definition,
                       <div key={port.name} className="grid grid-cols-2 items-baseline gap-2 py-1.5 text-xs wrap-anywhere">
                         <dt className="font-medium">
                           {port.name}
+                          {port.repeatable && <span className="text-muted-foreground"> · Repeatable</span>}
                           {port.required && <span className="text-destructive" title="Required"> *</span>}
                         </dt>
                         <dd className="text-right text-muted-foreground">

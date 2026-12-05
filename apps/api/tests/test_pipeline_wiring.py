@@ -8,6 +8,7 @@ from operad_studio.blocks import (
     NUMBER,
     BlockDefinition,
     BlockRegistry,
+    BlockRunnerRegistry,
     Port,
     builtin_registry,
 )
@@ -18,10 +19,12 @@ from operad_studio.pipelines import (
     InputBinding,
     MissingRequiredInputError,
     MultipleInputLinksError,
+    PipelineExecutor,
     PipelineManager,
     UnknownBlockError,
     UnknownPortError,
 )
+from operad_studio.pipelines.models import PipelineDefinition
 
 
 def _instance(block_id: str, block: str, config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -47,6 +50,83 @@ def _registry(*definitions: BlockDefinition) -> BlockRegistry:
     for definition in definitions:
         registry.register(definition)
     return registry
+
+
+@pytest.fixture
+def repeatable_pipeline() -> tuple[PipelineManager, dict[str, Any]]:
+    source = BlockDefinition(
+        id="number_source",
+        name="Number source",
+        version="1",
+        outputs=(Port(name="value", data_type=NUMBER), Port(name="data", data_type=DATASET)),
+    )
+    sink = BlockDefinition(
+        id="collector",
+        name="Collector",
+        version="1",
+        inputs=(
+            Port(name="values", data_type=NUMBER, repeatable=True),
+            Port(name="extras", data_type=NUMBER, repeatable=True, required=False),
+            Port(name="fixed", data_type=NUMBER, required=False),
+        ),
+    )
+    blocks = [
+        _instance("first", source.id, {"value": 1}),
+        _instance("second", source.id, {"value": 2}),
+        _instance("collect", sink.id),
+    ]
+    first = _link(("first", "value"), ("collect", "values"))
+    first["target"]["slot"] = "first-slot"
+    second = _link(("second", "value"), ("collect", "values"))
+    second["target"]["slot"] = "second-slot"
+    fixed = _link(("second", "value"), ("collect", "fixed"))
+    return PipelineManager(_registry(source, sink)), _pipeline(blocks, [second, fixed, first])
+
+
+def test_repeatable_inputs_run_in_link_order(
+    repeatable_pipeline: tuple[PipelineManager, dict[str, Any]],
+) -> None:
+    manager, definition = repeatable_pipeline
+    runners = BlockRunnerRegistry()
+    runners.register(
+        "number_source", lambda *, config, inputs: {"value": config["value"], "data": []}
+    )
+    runners.register("collector", lambda *, config, inputs: dict(inputs))
+    executor = PipelineExecutor(runners)
+    try:
+        second, fixed, first = definition["links"]
+        for links, expected in (
+            ([second, fixed, first], [2, 1]),
+            ([first, fixed, second], [1, 2]),
+            ([first, fixed], [1]),
+        ):
+            draft = {**definition, "links": links}
+            serialized = PipelineDefinition.model_validate(draft).model_dump(mode="json")
+            assert serialized["links"] == links
+            result = executor.run(manager.parse(serialized))
+            assert result.results[-1].outputs == {"values": expected, "extras": [], "fixed": 2}
+    finally:
+        executor.close()
+
+
+def test_repeatable_input_validation(
+    repeatable_pipeline: tuple[PipelineManager, dict[str, Any]],
+) -> None:
+    manager, definition = repeatable_pipeline
+    second, fixed, first = definition["links"]
+    assert manager.validate(definition).valid
+    cases = [
+        ([fixed], "missing_required_input"),
+        ([first, first], "multiple_input_links"),
+        ([second, _link(("first", "value"), ("collect", "values"))], "missing_slot"),
+        ([second, {**fixed, "target": {**fixed["target"], "slot": "extra"}}], "unexpected_slot"),
+        ([{**first, "source": {**first["source"], "port": "data"}}], "incompatible_types"),
+        ([{**first, "source": {**first["source"], "slot": "extra"}}], "unexpected_slot"),
+    ]
+    for links, code in cases:
+        report = manager.validate({**definition, "links": links})
+        assert not report.valid
+        assert report.issues[0].code == code
 
 
 def test_linear_builtin_pipeline_is_wired_in_order() -> None:
