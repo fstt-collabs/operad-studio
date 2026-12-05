@@ -136,7 +136,7 @@ class PipelineManager:
             instances[instance.id] = instance
 
         definitions: dict[str, BlockDefinition] = {}
-        for instance in definition.blocks:
+        for instance in instances.values():
             try:
                 definitions[instance.id] = self._registry.get(instance.block)
             except RegistryUnknownBlockError:
@@ -148,6 +148,8 @@ class PipelineManager:
                     message=message,
                     block=instance.id,
                 )
+                continue
+            _validate_config(instance, definitions[instance.id], issues)
 
         bindings: dict[str, dict[tuple[str, str | None], InputBinding]] = {
             instance.id: {} for instance in definition.blocks
@@ -313,6 +315,33 @@ class PipelineManager:
             if instance_id in definitions
         )
         return WiredPipeline(name=definition.name, steps=steps)
+
+
+def _validate_config(
+    instance: BlockInstance,
+    definition: BlockDefinition,
+    issues: list[ValidationIssue] | None,
+) -> None:
+    model = definition.config_model
+    if model is None:
+        return
+    try:
+        model.model_validate(instance.config)
+    except ValidationError as error:
+        for detail in error.errors(include_input=False, include_context=False):
+            issue = ValidationIssue(
+                code="invalid_block_config",
+                message=detail["msg"],
+                block=instance.id,
+                field_path=detail["loc"] or None,
+            )
+            if issues is None:
+                failure = PipelineDefinitionError(
+                    f"invalid configuration for {instance.id!r}: {issue.message}"
+                )
+                failure.issue = issue
+                raise failure from error
+            issues.append(issue)
 
 
 def _problem(

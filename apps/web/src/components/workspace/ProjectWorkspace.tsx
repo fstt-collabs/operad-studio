@@ -182,6 +182,7 @@ function WorkspaceLayout() {
                   selectedNode={ws.selectedNode}
                   selectedEdge={ws.selectedEdge}
                   selectedSlot={ws.selectedSlot}
+                  issues={ws.visibleIssues}
                   issueFocus={ws.issueFocus}
                   onAddBlock={ws.addBlock}
                   onUpdateConfig={ws.updateConfig}
@@ -218,7 +219,6 @@ function WorkspaceLayout() {
         selectedNode={ws.selectedNode}
         onNewPipeline={ws.newPipeline}
         onRenamePipeline={ws.renamePipeline}
-        onStartRun={(draft) => void (draft ? ws.runDraft() : ws.proceedWithRun())}
         onRenameProject={ws.renameProjectByName}
         onRequestDeleteProject={ws.requestDeleteProject}
         onCancelRuns={ws.cancelRuns}
