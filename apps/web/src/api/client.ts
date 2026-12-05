@@ -11,6 +11,7 @@ import type {
   ProjectInfo,
   ProjectSummary,
   RunDetail,
+  RunSnapshot,
   RunSummary,
   StartedRun,
   StartRunRequest,
@@ -179,6 +180,9 @@ export const api = {
       return request<RunSummary[]>(`/runs${query}`)
     },
     get: (runId: string) => request<RunDetail>(`/runs/${encodeURIComponent(runId)}`),
+    snapshot: (runId: string) => request<RunSnapshot>(`/runs/${encodeURIComponent(runId)}/snapshot`),
+    rerun: (runId: string) =>
+      request<StartedRun>(`/runs/${encodeURIComponent(runId)}/rerun`, { method: 'POST' }),
     /** Live event stream for one run; resumes from `after` (an event id). */
     streamUrl: (runId: string, after = 0) =>
       `/api/runs/${encodeURIComponent(runId)}/stream${after > 0 ? `?after=${after}` : ''}`,
