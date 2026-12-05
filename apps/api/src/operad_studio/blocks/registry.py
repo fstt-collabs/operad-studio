@@ -16,6 +16,7 @@ from operad_studio.blocks.deep_learning_data import (
 )
 from operad_studio.blocks.diagnostics import DIAGNOSTIC_BLOCKS, DIAGNOSTIC_RUNNERS
 from operad_studio.blocks.evaluation import EVAL_BLOCKS, EVAL_RUNNERS
+from operad_studio.blocks.fitted_preprocessing import FIT_SCALER, run_fit_scaler
 from operad_studio.blocks.inference import INFERENCE_BLOCKS, INFERENCE_RUNNERS
 from operad_studio.blocks.preprocessing import PREPROCESSING_BLOCKS, PREPROCESSING_RUNNERS
 from operad_studio.blocks.real import REAL_BLOCKS, REAL_RUNNERS
@@ -75,6 +76,7 @@ def builtin_registry() -> BlockRegistry:
         *REAL_BLOCKS,
         *DATASET_BLOCKS,
         *PREPROCESSING_BLOCKS,
+        FIT_SCALER,
         *DEEP_LEARNING_BLOCKS,
         *DEEP_LEARNING_DATA_BLOCKS,
         *VIZ_BLOCKS,
@@ -155,6 +157,7 @@ def builtin_runner_registry() -> BlockRunnerRegistry:
         **REAL_RUNNERS,
         **DATASET_RUNNERS,
         **PREPROCESSING_RUNNERS,
+        FIT_SCALER.id: run_fit_scaler,
         **DEEP_LEARNING_RUNNERS,
         **DEEP_LEARNING_DATA_RUNNERS,
         **VIZ_RUNNERS,

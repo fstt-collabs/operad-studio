@@ -1,0 +1,66 @@
+"""Preprocessing that learns reusable state from training data."""
+
+from __future__ import annotations
+
+import pickle
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from pydantic import BaseModel, Field
+from sklearn.preprocessing import StandardScaler
+
+from operad_studio.blocks.context import BlockContext
+from operad_studio.blocks.contracts import BlockDefinition, Port
+from operad_studio.blocks.inference import run_transform
+from operad_studio.blocks.types import ARTIFACT, DATASET, MODEL
+from operad_studio.blocks.values import Model, as_dataset
+
+
+class FitScalerConfig(BaseModel):
+    columns: list[str] = Field(
+        min_length=1,
+        description="Numeric feature columns to scale. Leave the target column out.",
+    )
+
+
+FIT_SCALER = BlockDefinition.from_config_model(
+    id="features.fit_scaler",
+    name="Fit Scaler",
+    version="0.1.0",
+    description="Standardize selected training columns and save the scaler for reuse.",
+    config_model=FitScalerConfig,
+    inputs=(Port(name="data", data_type=DATASET),),
+    outputs=(
+        Port(name="data", data_type=DATASET),
+        Port(name="model", data_type=MODEL),
+        Port(name="model_file", data_type=ARTIFACT),
+    ),
+)
+
+
+def run_fit_scaler(
+    *,
+    config: Mapping[str, Any],
+    inputs: Mapping[str, Any],
+    context: BlockContext,
+    log: Callable[[str], None],
+) -> Mapping[str, Any]:
+    """Fit a scaler on training rows and emit the transformed data and fitted state."""
+    settings = FitScalerConfig.model_validate(config)
+    data = as_dataset(inputs["data"])
+    frame = data.frame
+    if frame.empty:
+        raise ValueError("fitting a scaler requires a dataset with rows and feature columns")
+    if not frame.columns.is_unique or len(set(settings.columns)) != len(settings.columns):
+        raise ValueError("features contain duplicate column names")
+    missing = [name for name in settings.columns if name not in frame.columns]
+    if missing:
+        raise ValueError(f"missing feature columns: {', '.join(missing)}")
+
+    scaler = StandardScaler().fit(frame.loc[:, settings.columns])
+    transformed = run_transform(
+        config={"features": settings.columns}, inputs={"data": data, "model": Model(scaler)}
+    )["data"]
+    ref = context.emit_artifact(pickle.dumps(scaler), kind="sklearn.transformer")
+    log(f"fitted StandardScaler on {len(frame)} rows and {len(settings.columns)} columns")
+    return {"data": transformed, "model": Model(scaler, artifact=ref), "model_file": ref}
