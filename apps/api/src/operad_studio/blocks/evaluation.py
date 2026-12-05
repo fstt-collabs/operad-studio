@@ -15,24 +15,27 @@ Supported blocks
     MAE, MSE, RMSE, R², and MAPE for regression estimators.
 
 ``eval.cross_validate``
-    K-fold cross-validation; reports mean and standard deviation for the chosen
-    scoring metric across folds.
+    K-fold cross-validation with fold counts and a summary of successful scores.
 """
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Callable, Mapping
+from statistics import mean, pstdev
 from typing import Any, Literal, cast
 
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel, Field
-from sklearn.model_selection import cross_val_score
+from sklearn.base import is_classifier
+from sklearn.compose import ColumnTransformer
+from sklearn.model_selection import BaseCrossValidator, check_cv
+from sklearn.pipeline import Pipeline
 
 from operad_studio.blocks.contracts import BlockDefinition, Port
+from operad_studio.blocks.cross_validation import evaluate_folds
 from operad_studio.blocks.types import DATASET, METRICS, MODEL
-from operad_studio.blocks.values import Metrics, as_dataset, as_model
+from operad_studio.blocks.values import Metrics, Model, as_dataset, as_model
 
 # ---------------------------------------------------------------------------
 # Config models
@@ -94,7 +97,10 @@ class CrossValidateConfig(BaseModel):
         "r2",
         "neg_mean_squared_error",
         "neg_mean_absolute_error",
-    ] = Field(default="accuracy", description="Scikit-learn scoring string.")
+    ] = Field(
+        default="accuracy",
+        description="Scikit-learn scoring metric. Error scores are reported as nonnegative losses.",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -139,15 +145,17 @@ CROSS_VALIDATE = BlockDefinition.from_config_model(
     id="eval.cross_validate",
     category="Evaluation",
     name="Cross-Validate",
-    version="0.1.0",
+    version="0.3.0",
     description=(
-        "Run k-fold cross-validation on a fitted estimator and report "
-        "the mean and standard deviation of the chosen scoring metric."
+        "Refit an estimator on each training fold and report successful and failed folds, "
+        "plus the mean and standard deviation of successful scores. "
+        "An optional preprocessor is refitted on each training fold."
     ),
     config_model=CrossValidateConfig,
     inputs=(
         Port(name="model", data_type=MODEL),
         Port(name="data", data_type=DATASET),
+        Port(name="preprocessor", data_type=MODEL, required=False),
     ),
     outputs=(Port(name="metrics", data_type=METRICS),),
 )
@@ -187,6 +195,39 @@ def split_xy(
     if x.empty or len(x.columns) == 0:
         raise ValueError("at least one feature column is required")
     return x, cast(pd.Series, frame[target])
+
+
+def _with_fold_preprocessing(estimator: Any, preprocessor: Model, features: pd.Index) -> Pipeline:
+    """Build a pipeline that scikit-learn can clone and refit on each fold."""
+    transformer = preprocessor.estimator
+    if not (
+        callable(getattr(transformer, "fit", None))
+        and callable(getattr(transformer, "transform", None))
+    ):
+        raise TypeError("preprocessor must support fit and transform")
+    if not features.is_unique:
+        raise ValueError("features contain duplicate column names")
+
+    fitted_columns = getattr(transformer, "feature_names_in_", None)
+    if fitted_columns is not None:
+        columns = list(fitted_columns)
+        missing = [str(name) for name in columns if name not in features]
+        if missing:
+            raise ValueError(
+                f"preprocessor columns missing from evaluation features: {', '.join(missing)}"
+            )
+        remaining = [name for name in features if name not in columns]
+        transformer = ColumnTransformer(
+            [("unscaled", "passthrough", remaining), ("selected", transformer, columns)]
+        )
+    elif (
+        n_features := getattr(transformer, "n_features_in_", None)
+    ) is not None and n_features != len(features):
+        raise ValueError(
+            f"preprocessor was fitted on {n_features} features without column names, "
+            f"but the evaluation data has {len(features)} feature columns"
+        )
+    return Pipeline([("preprocess", transformer), ("estimator", estimator)])
 
 
 # ---------------------------------------------------------------------------
@@ -298,31 +339,44 @@ def run_cross_validate(
     inputs: Mapping[str, Any],
     log: Callable[[str], None],
 ) -> Mapping[str, Any]:
-    """Run k-fold cross-validation and report mean ± std of the scoring metric."""
+    """Report fold outcomes and summarize only finite scores."""
     cfg = CrossValidateConfig.model_validate(config)
     model = as_model(inputs["model"])
     dataset = as_dataset(inputs["data"])
 
     X, y = split_xy(dataset.frame, cfg.target, cfg.features)
     estimator = model.estimator
+    classifier = is_classifier(estimator)
+    if "preprocessor" in inputs:
+        preprocessor = as_model(inputs["preprocessor"])
+        estimator = _with_fold_preprocessing(estimator, preprocessor, X.columns)
+        log("refitting preprocessing inside each training fold")
+    metric_name = cfg.scoring.removeprefix("neg_")
+    cv = cast(BaseCrossValidator, check_cv(cfg.cv, y, classifier=classifier))
 
     log(
         f"running {cfg.cv}-fold cross-validation "
-        f"with scoring={cfg.scoring!r} on {type(estimator).__name__}"
+        f"with scoring={metric_name!r} on {type(estimator).__name__}"
     )
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        cv_scores = cross_val_score(estimator, X, y, cv=cfg.cv, scoring=cfg.scoring)
+    fold_scores = evaluate_folds(
+        estimator, X, y, splits=cv.split(X, y), scoring=cfg.scoring, log=log
+    )
+    successful = [score for score in fold_scores if score is not None]
+    failed = len(fold_scores) - len(successful)
+    mean_score = mean(successful) if successful else None
+    std_score = pstdev(successful) if successful else None
+    log(f"Cross-validation folds: {len(successful)} successful, {failed} failed")
+    if mean_score is None or std_score is None:
+        log(f"{metric_name}: no valid fold scores")
+    else:
+        log(f"{metric_name}: mean={mean_score:.4f} std={std_score:.4f}")
 
-    mean_score = float(np.mean(cv_scores))
-    std_score = float(np.std(cv_scores))
-    log(f"{cfg.scoring}: mean={mean_score:.4f} std={std_score:.4f}")
-
-    metric_name = cfg.scoring.removeprefix("neg_")
     scores: dict[str, float | None] = {
         f"{metric_name}_mean": mean_score,
         f"{metric_name}_std": std_score,
+        "successful_folds": float(len(successful)),
+        "failed_folds": float(failed),
     }
     return {"metrics": Metrics(values=scores)}
 

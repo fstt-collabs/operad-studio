@@ -190,13 +190,14 @@ class PipelineExecutor:
                 runner = self._runners.get(step.definition.id)
                 wants_log = self._runners.accepts_log(step.definition.id)
                 wants_context = self._runners.accepts_context(step.definition.id)
-                block_context = base_context.for_block(block_id)
 
                 arguments: dict[str, Any] = {"config": step.config, "inputs": inputs}
                 if wants_log:
                     arguments["log"] = recorder.logger(block=block_id)
                 if wants_context:
-                    arguments["context"] = block_context
+                    arguments["context"] = base_context.for_block(
+                        block_id, repeatable_inputs=step.repeatable_inputs
+                    )
                 call = cast(Callable[..., Mapping[str, Any]], runner)
 
                 def invoke() -> Mapping[str, Any]:
