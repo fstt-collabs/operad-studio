@@ -78,6 +78,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const deleteProject = useDeleteProject()
   const renameProject = useRenameProject(projectId)
   const startRun = useStartRun(projectId)
+  const rerun = useRerunSnapshot(projectId)
+  const activeRunId = useRef(runId)
+  useLayoutEffect(() => { activeRunId.current = runId }, [runId])
   const [checkingDraftRun, setCheckingDraftRun] = useState(false)
   const [checkingSave, setCheckingSave] = useState(false)
   const draftActionPending = useRef(false)
@@ -679,6 +682,24 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     }
   }
 
+  async function rerunSnapshot() {
+    if (!run || running || rerun.isPending) return
+    const sourceRun = run.id
+    try {
+      const started = await rerun.mutateAsync(sourceRun)
+      if (activeRunId.current !== sourceRun) return
+      showBottom()
+      updateRoute({ run: started.run_id, bottom: 'logs' })
+    } catch (error) {
+      if (activeRunId.current !== sourceRun) return
+      if (error instanceof ApiError && error.issues.length > 0) {
+        setDialog({ kind: 'snapshot-blocked', issues: error.issues })
+      } else {
+        showNotice('error', errorMessage(error, 'Could not rerun the snapshot'))
+      }
+    }
+  }
+
   const openPipeline = useCallback((id: string) => {
     if (id === pipelineId) return
     switchPipeline(id)
@@ -943,6 +964,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     snapshotReady: runSnapshot.data !== undefined,
     snapshotLoadError: runSnapshot.isError,
     openRunSnapshot,
+    rerunSnapshot,
+    rerunning: rerun.isPending,
     newPipeline,
     openNewPipelineDialog,
     openRenamePipelineDialog,
