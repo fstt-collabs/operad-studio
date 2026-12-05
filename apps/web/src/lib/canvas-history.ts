@@ -5,6 +5,16 @@ export type CanvasGraph = { nodes: CanvasNode[]; edges: Edge[] }
 
 const HISTORY_LIMIT = 100
 
+export function withoutCanvasSelection(graph: CanvasGraph): CanvasGraph {
+  const nodes = graph.nodes.some((node) => node.selected)
+    ? graph.nodes.map((node) => node.selected ? { ...node, selected: false } : node)
+    : graph.nodes
+  const edges = graph.edges.some((edge) => edge.selected)
+    ? graph.edges.map((edge) => edge.selected ? { ...edge, selected: false } : edge)
+    : graph.edges
+  return nodes === graph.nodes && edges === graph.edges ? graph : { nodes, edges }
+}
+
 export class CanvasHistory<T extends object> {
   readonly #past: T[] = []
   readonly #future: T[] = []
