@@ -6,6 +6,7 @@ import pickle
 from collections.abc import Callable, Mapping
 from typing import Any
 
+import pandas as pd
 from pydantic import BaseModel, Field, field_validator
 from sklearn.preprocessing import StandardScaler
 
@@ -63,6 +64,10 @@ def run_fit_scaler(
     missing = [name for name in settings.columns if name not in frame.columns]
     if missing:
         raise ValueError(f"missing feature columns: {', '.join(missing)}")
+    for column in settings.columns:
+        dtype = frame[column].dtype
+        if not pd.api.types.is_numeric_dtype(dtype) or pd.api.types.is_bool_dtype(dtype):
+            raise ValueError(f"Fit Scaler requires numeric column {column!r}")
 
     scaler = StandardScaler().fit(frame.loc[:, settings.columns])
     transformed = run_transform(

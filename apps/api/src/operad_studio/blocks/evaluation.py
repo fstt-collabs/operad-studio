@@ -213,6 +213,13 @@ def _with_fold_preprocessing(estimator: Any, preprocessor: Model, features: pd.I
         transformer = ColumnTransformer(
             [("unscaled", "passthrough", remaining), ("selected", transformer, columns)]
         )
+    elif (
+        n_features := getattr(transformer, "n_features_in_", None)
+    ) is not None and n_features != len(features):
+        raise ValueError(
+            f"preprocessor was fitted on {n_features} features without column names, "
+            f"but the evaluation data has {len(features)} feature columns"
+        )
     return Pipeline([("preprocess", transformer), ("estimator", estimator)])
 
 
