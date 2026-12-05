@@ -40,9 +40,9 @@ export const BlockInspector = memo(function BlockInspector({ nodeId, definition,
   return (
     <>
       <ScrollArea className="min-h-0 flex-1" viewportClassName="space-y-3 p-3">
-        <section className="space-y-2 px-0.5 py-1">
+        <section className="space-y-2 px-0.5">
           <BlockIdentity definition={definition} nodeId={nodeId} />
-          {definition.description && <p className="text-xs leading-relaxed text-muted-foreground">{definition.description}</p>}
+          {definition.description && <p className="pl-[2.625rem] text-xs leading-relaxed text-muted-foreground">{definition.description}</p>}
         </section>
 
         {runStatus && <BlockRunDetails status={runStatus} error={runError} outputs={runOutputs} />}
