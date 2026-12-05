@@ -15,7 +15,7 @@ import { RunLog } from '@/components/workspace/run-output/RunLog'
 import { RunProgress } from '@/components/workspace/run-output/RunProgress'
 import { RunTimeline } from '@/components/workspace/run-output/RunTimeline'
 
-export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, running, live, preview, issues, validating, validationError, collapsed, onToggle, onClose, onFocusIssue, canFocusRunBlock }: {
+export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, running, live, preview, issues, validating, validationError, collapsed, onToggle, onClose, onFocusIssue, canFocusRunBlock, snapshotReady, snapshotLoadError, rerunning, onOpenSnapshot, onRerunSnapshot }: {
   tab: BottomTab
   onTabChange: (tab: BottomTab) => void
   run: RunDetail | null
@@ -30,6 +30,11 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
   onClose: () => void
   onFocusIssue: (issue: ValidationIssue) => void
   canFocusRunBlock: (block: string) => boolean
+  snapshotReady: boolean
+  snapshotLoadError: boolean
+  rerunning: boolean
+  onOpenSnapshot: () => void
+  onRerunSnapshot: () => void
 }) {
   const tabs: Array<{ id: BottomTab; label: string; icon: LucideIcon }> = [
     { id: 'issues', label: 'Issues', icon: TriangleAlert },
@@ -99,7 +104,22 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
             </ScrollArea>
           </TabsContent>
           <TabsContent value="logs" className="min-h-0 overflow-hidden">
-            <RunLog run={run} running={running} live={live} />
+            <div className="flex h-full min-h-0 flex-col">
+              {run?.snapshot_available && (
+                <div className="flex flex-wrap items-center gap-1.5 pb-1">
+                  <Button size="xs" variant="outline" disabled={!snapshotReady} onClick={onOpenSnapshot}>
+                    Reopen snapshot
+                  </Button>
+                  <Button size="xs" variant="outline" disabled={running || rerunning} onClick={onRerunSnapshot}>
+                    {rerunning ? 'Starting…' : 'Rerun snapshot'}
+                  </Button>
+                  {snapshotLoadError && <span className="text-xs text-destructive">Could not load snapshot.</span>}
+                </div>
+              )}
+              <div className="min-h-0 flex-1">
+                <RunLog run={run} running={running} live={live} />
+              </div>
+            </div>
           </TabsContent>
           <TabsContent value="timeline" className="min-h-0">
             <ScrollArea className="h-full">
