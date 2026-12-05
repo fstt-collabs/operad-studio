@@ -15,19 +15,44 @@ import type {
   StartedRun,
   StartRunRequest,
   ValidatePipelineRequest,
+  ValidationIssue,
   ValidationReport,
 } from './types'
 
 export class ApiError extends Error {
   readonly status: number
   readonly detail?: string
+  readonly issues: ValidationIssue[]
 
-  constructor(status: number, message: string, detail?: string) {
+  constructor(status: number, message: string, detail?: string, issues: ValidationIssue[] = []) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.detail = detail
+    this.issues = issues
   }
+}
+
+function parseIssue(value: unknown): ValidationIssue[] {
+  if (!value || typeof value !== 'object') return []
+  const { code, message, severity, block, port, side, field_path } = value as Record<string, unknown>
+  if (
+    typeof code !== 'string' || !code || typeof message !== 'string' || !message ||
+    (severity !== 'error' && severity !== 'warning')
+  ) return []
+  const fieldPath = Array.isArray(field_path) && field_path.every(
+    (segment: unknown): segment is string | number =>
+      typeof segment === 'string' || (typeof segment === 'number' && Number.isInteger(segment)),
+  ) ? field_path : null
+  return [{
+    code,
+    message,
+    severity,
+    block: typeof block === 'string' ? block : null,
+    port: typeof port === 'string' ? port : null,
+    side: side === 'input' || side === 'output' ? side : null,
+    field_path: fieldPath,
+  }]
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -40,6 +65,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`
     let detail: string | undefined
+    let issues: ValidationIssue[] = []
     try {
       const body: unknown = await response.json()
       if (body && typeof body === 'object' && 'detail' in body) {
@@ -47,6 +73,15 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
         if (typeof rawDetail === 'string') {
           message = rawDetail
           detail = rawDetail
+        } else if (
+          rawDetail && typeof rawDetail === 'object' &&
+          'message' in rawDetail && typeof rawDetail.message === 'string'
+        ) {
+          message = rawDetail.message
+          detail = message
+          if ('issues' in rawDetail && Array.isArray(rawDetail.issues)) {
+            issues = rawDetail.issues.flatMap(parseIssue)
+          }
         } else if (Array.isArray(rawDetail)) {
           message = rawDetail.map((d: { msg?: string }) => d.msg ?? JSON.stringify(d)).join(', ')
           detail = message
@@ -55,7 +90,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     } catch {
       // Keep response.statusText when body is not JSON
     }
-    throw new ApiError(response.status, message, detail)
+    throw new ApiError(response.status, message, detail, issues)
   }
 
   if (response.status === 204) return undefined as T

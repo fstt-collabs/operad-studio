@@ -18,12 +18,13 @@ type BlockInspectorProps = Pick<PipelineNodeData, 'definition' | 'config' | 'run
   nodeId: string
   files: DataFileInfo[]
   artifacts: ArtifactInfo[]
+  issueFocus: { field: string | null } | null
   onChange: (key: string, value: unknown) => void
   onDuplicate: () => void
   onRemove: () => void
 }
 
-export const BlockInspector = memo(function BlockInspector({ nodeId, definition, config, runStatus, runError, runOutputs, files, artifacts, onChange, onDuplicate, onRemove }: BlockInspectorProps) {
+export const BlockInspector = memo(function BlockInspector({ nodeId, definition, config, runStatus, runError, runOutputs, files, artifacts, issueFocus, onChange, onDuplicate, onRemove }: BlockInspectorProps) {
   const registration = editorFor(definition.id)
   const context: BlockEditorContext = { definition, config, files, artifacts, onChange }
   const portGroups = [
@@ -49,6 +50,7 @@ export const BlockInspector = memo(function BlockInspector({ nodeId, definition,
           artifacts={artifacts}
           onChange={onChange}
           registration={registration}
+          issueFocus={issueFocus}
         />
 
         {registration?.sections?.map((section) => (

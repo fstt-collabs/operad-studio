@@ -15,7 +15,7 @@ import { RunLog } from '@/components/workspace/run-output/RunLog'
 import { RunProgress } from '@/components/workspace/run-output/RunProgress'
 import { RunTimeline } from '@/components/workspace/run-output/RunTimeline'
 
-export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, running, live, preview, issues, validating, validationError, collapsed, onToggle, onClose, onFocusIssue }: {
+export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, running, live, preview, issues, validating, validationError, collapsed, onToggle, onClose, onFocusIssue, canFocusRunBlock }: {
   tab: BottomTab
   onTabChange: (tab: BottomTab) => void
   run: RunDetail | null
@@ -29,6 +29,7 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
   onToggle: () => void
   onClose: () => void
   onFocusIssue: (issue: ValidationIssue) => void
+  canFocusRunBlock: (block: string) => boolean
 }) {
   const tabs: Array<{ id: BottomTab; label: string; icon: LucideIcon }> = [
     { id: 'issues', label: 'Issues', icon: TriangleAlert },
@@ -102,7 +103,7 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
           </TabsContent>
           <TabsContent value="timeline" className="min-h-0">
             <ScrollArea className="h-full">
-              <RunTimeline run={run} />
+              <RunTimeline run={run} canFocusRunBlock={canFocusRunBlock} onFocusIssue={onFocusIssue} />
             </ScrollArea>
           </TabsContent>
           <TabsContent value="preview" className="min-h-0 overflow-clip">
