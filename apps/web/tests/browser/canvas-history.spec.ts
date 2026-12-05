@@ -53,3 +53,20 @@ test('undo remains available after the last block is deleted', async ({ page, re
   await expect(node(page, 'source')).toBeVisible()
   await expect(page.getByText('Start with a block', { exact: true })).toHaveCount(0)
 })
+
+test('redo restores a block added from the library with the same instance id', async ({ page, request }) => {
+  const { projectId, fileId } = await projectWithEnergyFile(request)
+  const pipelineId = await addPipeline(request, projectId, fileId, { name: 'Extend an energy pipeline' })
+  await openPipeline(page, projectId, pipelineId)
+  await page.getByRole('searchbox', { name: 'Search blocks' }).fill('viz.histogram')
+  await page.getByRole('button', { name: /Histogram/ }).click()
+  const chart = node(page, 'block_3')
+  await expect(chart.getByText('Histogram', { exact: true })).toBeVisible()
+
+  const { undo, redo } = canvasHistory(page)
+  await undo.click()
+  await expect(chart).toHaveCount(0)
+  await redo.click()
+  await expect(chart.getByText('Histogram', { exact: true })).toBeVisible()
+  await expect(canvasLinks(page)).toHaveCount(1)
+})
