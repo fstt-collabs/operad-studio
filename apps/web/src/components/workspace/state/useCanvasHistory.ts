@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { applyNodeChanges, type Edge, type OnNodesChange } from '@xyflow/react'
+import type { Edge, OnNodesChange } from '@xyflow/react'
 import type { CanvasNode } from '@/lib/graph'
 
 export type CanvasGraph = { nodes: CanvasNode[]; edges: Edge[] }
@@ -28,8 +28,8 @@ export function useCanvasHistory() {
 
   const changeNodes: OnNodesChange<CanvasNode> = useCallback((changes) => {
     const previous = current.current
-    const nodes = applyNodeChanges(changes, previous.nodes)
-    const positions = changes.filter((change) => change.type === 'position')
+    const nodes = changes.applyTo(previous.nodes)
+    const positions = changes.getByType('position')
     if (positions.some((change) => change.dragging)) dragStart.current ??= previous
     if (positions.length > 0 && !nodes.some((node) => node.dragging)) {
       const before = dragStart.current ?? previous
