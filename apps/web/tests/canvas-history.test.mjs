@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CanvasHistory, withoutCanvasSelection } from '../src/lib/canvas-history.ts'
+import { beforeCanvasMove, CanvasHistory, captureCanvasPositions, withoutCanvasSelection } from '../src/lib/canvas-history.ts'
 
 test('undo and redo are unavailable before any edits', () => {
   const history = new CanvasHistory()
@@ -74,4 +74,23 @@ test('clearing visual selection preserves unaffected elements and saved referenc
   assert.equal(source.selected, true)
   assert.equal(edge.selected, true)
   assert.equal(withoutCanvasSelection(cleared), cleared)
+})
+
+test('a drag undo restores coordinates and preserves current config and connections', () => {
+  const source = { id: 'source', position: { x: 10, y: 20 } }
+  const positions = captureCanvasPositions([source])
+  assert.equal(beforeCanvasMove({ nodes: [source], edges: [] }, positions), null)
+
+  const config = { strategy: 'mean' }
+  const moved = { ...source, data: { config }, position: { x: 40, y: 70 }, dragging: true }
+  const newNode = { id: 'output', position: { x: 200, y: 20 } }
+  const edges = [{ id: 'new-link' }]
+  const previous = beforeCanvasMove({ nodes: [moved, newNode], edges }, positions)
+
+  assert.deepEqual(previous.nodes[0].position, source.position)
+  assert.equal(previous.nodes[0].dragging, false)
+  assert.equal(previous.nodes[0].data.config, config)
+  assert.equal(previous.nodes[1].position, newNode.position)
+  assert.equal(previous.edges, edges)
+  assert.deepEqual(moved.position, { x: 40, y: 70 })
 })
