@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+import numpy as np
 import pandas as pd
 import pytest
 from sklearn.datasets import make_classification, make_regression
@@ -349,6 +350,21 @@ def test_cross_validate_refits_preprocessing_on_training_rows_only() -> None:
     assert result["metrics"].values["r2_mean"] == pytest.approx(1.0)
     assert TrackingScaler.fit_rows == [(10, 11), (2, 3, 4, 5), (0, 1, 4, 5), (0, 1, 2, 3)]
     assert scaler.mean_ == pytest.approx([1500])
+
+
+def test_cross_validate_rejects_preprocessor_fitted_on_wrong_feature_count() -> None:
+    frame = pd.DataFrame({"x": [0, 1, 2], "y": [3, 4, 5], "z": [6, 7, 8], "target": [1, 2, 3]})
+    scaler = StandardScaler().fit(np.zeros((3, 2)))
+    with pytest.raises(ValueError, match="fitted on 2 features without column names"):
+        run_cross_validate(
+            config={"target": "target", "cv": 2, "scoring": "r2"},
+            inputs={
+                "model": Model(LinearRegression()),
+                "data": Dataset(frame),
+                "preprocessor": Model(scaler),
+            },
+            log=lambda _: None,
+        )
 
 
 def test_cross_validate_rejects_preprocessor_that_needs_the_target() -> None:

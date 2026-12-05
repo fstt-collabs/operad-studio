@@ -9,6 +9,7 @@ from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.blocks.artifacts import run_model_load
 from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.contracts import BlockDefinition, Port
+from operad_studio.blocks.fitted_preprocessing import run_fit_scaler
 from operad_studio.blocks.inference import run_transform
 from operad_studio.blocks.registry import builtin_registry, builtin_runner_registry
 from operad_studio.blocks.types import DATASET
@@ -36,6 +37,17 @@ def test_duplicate_scaler_columns_are_reported_on_the_settings_field() -> None:
         and "duplicate feature names" in issue.message
         for issue in report.issues
     )
+
+
+def test_fit_scaler_rejects_non_numeric_column() -> None:
+    data = Dataset(pd.DataFrame({"x": ["a", "b"], "target": [0, 1]}))
+    with pytest.raises(ValueError, match="Fit Scaler requires numeric column 'x'"):
+        run_fit_scaler(
+            config={"columns": ["x"]},
+            inputs={"data": data},
+            context=BlockContext(run_id="train"),
+            log=lambda _: None,
+        )
 
 
 def test_fit_scaler_reuses_training_state_on_validation_and_inference(tmp_path: Path) -> None:
