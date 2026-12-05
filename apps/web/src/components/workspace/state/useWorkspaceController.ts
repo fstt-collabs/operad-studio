@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { addEdge, useEdgesState, useNodesState, type Connection, type Edge } from '@xyflow/react'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/api/client'
+import { INVALID_BLOCK_CONFIG } from '@/lib/validation'
 import {
   useBlockCatalog,
   useCancelRun,
@@ -372,7 +373,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }
 
   async function persistDraft(redirect: boolean): Promise<string | null> {
-    const errors = (validation?.issues ?? []).filter((issue) => issue.severity === 'error')
+    const errors = (validation?.issues ?? []).filter(
+      (issue) => issue.severity === 'error' && issue.code !== INVALID_BLOCK_CONFIG,
+    )
     if (errors.length > 0) {
       setDialog({ kind: 'validation', issues: errors })
       setSelection(null)
