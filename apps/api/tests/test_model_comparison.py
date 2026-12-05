@@ -148,10 +148,11 @@ def test_compare_models_reuses_folds_and_leaves_incomplete_candidates_unranked()
 
         def __init__(self, *, constant: float, partial: bool = False):
             super().__init__(strategy="constant", constant=constant)
+            self.fold_key = constant
             self.partial = partial
 
         def fit(self, X, y, sample_weight=None):
-            self.folds.setdefault(self.constant, []).append(tuple(X.index))
+            self.folds.setdefault(self.fold_key, []).append(tuple(X.index))
             if self.partial and 0 not in X.index:
                 raise ValueError("training rows missing")
             return super().fit(X, y, sample_weight=sample_weight)
