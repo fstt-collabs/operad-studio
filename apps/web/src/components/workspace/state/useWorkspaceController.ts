@@ -313,11 +313,14 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const addBlock = useCallback((definition: BlockDefinition, position?: { x: number; y: number }) => {
     const id = nextBlockId(currentGraph.current.nodes)
     const instance = { id, block: definition.id, config: defaultConfig(definition) }
-    setNodes((current) => [...current, createNode(instance, definition, current.length, position)])
+    commitGraph((graph) => ({
+      ...graph,
+      nodes: [...graph.nodes, createNode(instance, definition, graph.nodes.length, position)],
+    }))
     setSelection({ kind: 'node', id })
     setPortFocus(null)
     setRightOpen(true)
-  }, [setNodes, setRightOpen])
+  }, [commitGraph, currentGraph])
 
   const updateConfig = useCallback((nodeId: string, key: string, value: unknown) => {
     setNodes((current) => current.map((node) => {
@@ -361,10 +364,10 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
         config: { ...selectedNode.data.config },
       },
     }
-    setNodes((current) => [...current, copy])
+    commitGraph((graph) => ({ ...graph, nodes: [...graph.nodes, copy] }))
     setSelection({ kind: 'node', id })
     setPortFocus(null)
-  }, [selection, setNodes])
+  }, [selection, commitGraph, currentGraph])
 
   function applyLayout() {
     setPreviousPositions(new Map(nodes.map((node) => [node.id, node.position])))
