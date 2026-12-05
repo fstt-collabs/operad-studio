@@ -12,6 +12,8 @@ import {
   usePipeline,
   useProjectContext,
   useRenameProject,
+  useRerunSnapshot,
+  useRunSnapshot,
   useSavePipeline,
   useStartRun,
 } from '@/api/hooks'
@@ -40,6 +42,7 @@ import {
   isConnectionCompatible,
   layoutGraph,
   nextBlockId,
+  samePipelineGraph,
   styleEdges,
   uniquePipelineName,
   type CanvasNode,
@@ -143,21 +146,19 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     draft: typeof draftContext
     report: ValidationReport
   } | null>(null)
-  const [startedDrafts, setStartedDrafts] = useState(() => new Map<string, typeof draftContext>())
   useLayoutEffect(() => {
     activeDraftContext.current = draftContext
   }, [draftContext])
   const dirty = savedSnapshot === null || draftSnapshot !== savedSnapshot
   const run = live.run
   const running = live.running
+  const runSnapshot = useRunSnapshot(run?.snapshot_available ? run.id : null)
   const savedPipelineAtRun = run?.pipeline_id && run.pipeline_id === pipelineId && !dirty &&
     pipelineQuery.data?.id === pipelineId && run.started_at &&
     Date.parse(pipelineQuery.data.updated_at) <= Date.parse(run.started_at)
-  const startedDraft = run && startedDrafts.get(run.id)
-  const runMatchesCanvas = run && (startedDraft
-    ? startedDraft.projectId === projectId && startedDraft.pipelineId === pipelineId &&
-      startedDraft.draftSnapshot === draftSnapshot
-    : Boolean(savedPipelineAtRun))
+  const runMatchesCanvas = useMemo(() => run?.snapshot_available
+    ? Boolean(runSnapshot.data && samePipelineGraph(draft, runSnapshot.data.definition))
+    : Boolean(savedPipelineAtRun), [run?.snapshot_available, runSnapshot.data, draft, savedPipelineAtRun])
   const canFocusRunBlock = useCallback(
     (block: string) => Boolean(runMatchesCanvas) && nodes.some((node) => node.id === block),
     [runMatchesCanvas, nodes],
@@ -166,7 +167,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const visibleReport = runStartReport ?? validation
   const visibleIssues = useMemo(() => visibleReport?.issues ?? [], [visibleReport])
 
-  const displayNodes = useMemo(() => decorateNodes(nodes, run?.blocks ?? []), [nodes, run?.blocks])
+  const displayNodes = useMemo(() => decorateNodes(nodes, runMatchesCanvas ? run?.blocks ?? [] : []), [nodes, run?.blocks, runMatchesCanvas])
   const selectedNode = selection?.kind === 'node' ? displayNodes.find((node) => node.id === selection.id) ?? null : null
   const selectedEdge = selection?.kind === 'edge' ? edges.find((edge) => edge.id === selection.id) ?? null : null
   const selectedSlotGroup = selectedEdge && typeof selectedEdge.data?.slot === 'string'
@@ -483,7 +484,6 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
         project_id: projectId,
         draft_pipeline_id: pipelineId && pipelineId !== 'new' ? pipelineId : undefined,
       })
-      setStartedDrafts((current) => new Map(current).set(started.run_id, draftContext))
       if (activeDraftContext.current !== draftContext) return
       showBottom()
       updateRoute({ run: started.run_id, bottom: 'logs' })
