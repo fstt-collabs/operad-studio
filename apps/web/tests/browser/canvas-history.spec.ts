@@ -135,3 +135,20 @@ test('undo restores positions before auto-layout and redo reapplies the layout',
   await expect.poll(positions).toEqual(arranged)
   await expect(canvasLinks(page)).toHaveCount(1)
 })
+
+test('changing edge style preserves the redo path', async ({ page, request }) => {
+  const { projectId, fileId } = await projectWithEnergyFile(request)
+  const pipelineId = await addPipeline(request, projectId, fileId, { name: 'Edge display style' })
+  await openPipeline(page, projectId, pipelineId)
+  await node(page, 'output').click()
+  await page.getByRole('button', { name: 'Duplicate', exact: true }).click()
+
+  const { undo, redo } = canvasHistory(page)
+  await undo.click()
+  await page.getByRole('button', { name: 'Use curved connections' }).click()
+  await expect(page.getByRole('button', { name: 'Use right-angle connections' })).toBeVisible()
+  await expect(undo).toBeDisabled()
+  await redo.click()
+  await expect(node(page, 'block_3')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Use right-angle connections' })).toBeVisible()
+})
