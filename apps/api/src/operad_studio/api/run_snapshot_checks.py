@@ -15,19 +15,23 @@ def check_block_versions(snapshot: RunSnapshot, registry: BlockRegistry) -> list
     for instance in snapshot.definition.blocks:
         expected = snapshot.block_versions[instance.block]
         if instance.block not in registry:
-            issues.append(ValidationIssue(
-                code="snapshot_block_missing",
-                block=instance.id,
-                message=f"Block {instance.block!r} ({expected}) is unavailable.",
-            ))
+            issues.append(
+                ValidationIssue(
+                    code="snapshot_block_missing",
+                    block=instance.id,
+                    message=f"Block {instance.block!r} ({expected}) is unavailable.",
+                )
+            )
             continue
         actual = registry.get(instance.block).version
         if actual != expected:
-            issues.append(ValidationIssue(
-                code="snapshot_block_changed",
-                block=instance.id,
-                message=f"Block {instance.block!r} changed from {expected} to {actual}.",
-            ))
+            issues.append(
+                ValidationIssue(
+                    code="snapshot_block_changed",
+                    block=instance.id,
+                    message=f"Block {instance.block!r} changed from {expected} to {actual}.",
+                )
+            )
     return issues
 
 
@@ -45,17 +49,20 @@ def check_input(dependency: SnapshotInput, context: BlockContext) -> ValidationI
         )
     except (DataFileIntegrityError, ArtifactIntegrityError):
         return ValidationIssue(
-            code="snapshot_input_changed", block=dependency.block,
+            code="snapshot_input_changed",
+            block=dependency.block,
             message=f"{label} failed checksum verification.",
         )
     except OSError:
         return ValidationIssue(
-            code="snapshot_input_unreadable", block=dependency.block,
+            code="snapshot_input_unreadable",
+            block=dependency.block,
             message=f"{label} could not be read.",
         )
     if hashlib.sha256(data).hexdigest() != dependency.checksum:
         return ValidationIssue(
-            code="snapshot_input_changed", block=dependency.block,
+            code="snapshot_input_changed",
+            block=dependency.block,
             message=f"{label} differs from the input recorded by this run.",
         )
     return None

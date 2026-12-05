@@ -13,7 +13,12 @@ def upgrade() -> None:
     op.add_column("pipeline_runs", sa.Column("snapshot", sa.JSON(), nullable=True))
     op.create_table(
         "run_snapshot_inputs",
-        sa.Column("run_id", sa.String(32), sa.ForeignKey("pipeline_runs.id", ondelete="CASCADE"), primary_key=True),
+        sa.Column(
+            "run_id",
+            sa.String(32),
+            sa.ForeignKey("pipeline_runs.id", ondelete="CASCADE"),
+            primary_key=True,
+        ),
         sa.Column("kind", sa.String(), primary_key=True),
         sa.Column("input_id", sa.String(), primary_key=True),
         sa.Column("block", sa.String(), nullable=False),
