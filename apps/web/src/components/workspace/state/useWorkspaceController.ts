@@ -85,6 +85,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
   const [selection, setSelection] = useState<CanvasSelection>(null)
   const [portFocus, setPortFocus] = useState<PortFocus>(null)
+  const [issueFocus, setIssueFocus] = useState<{ block: string; field: string | null } | null>(null)
   const [previousPositions, setPreviousPositions] = useState<Map<string, { x: number; y: number }> | null>(null)
   const [section, setSection] = useState<ResourceSection>('pipelines')
   const [leftOpen, setLeftOpen] = useState(() => window.innerWidth >= 900)
@@ -183,6 +184,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       loadedPipelineId.current = target
       setSelection(null)
       setPortFocus(null)
+      setIssueFocus(null)
       setPreviousPositions(null)
       if (target === 'new' || !detail) {
         const initialName = uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? [])
@@ -623,14 +625,11 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }, [canUseArtifact, selectedNodeId, showNotice, updateConfig])
 
   const focusIssue = useCallback((issue: ValidationIssue) => {
-    if (!issue.block) {
-      setSelection(null)
-      setPortFocus(null)
-      setRightOpen(true)
-      return
-    }
+    if (!issue.block || !latestNodes.current.some((node) => node.id === issue.block)) return
     setSelection({ kind: 'node', id: issue.block })
     setPortFocus(issue.port ? { block: issue.block, port: issue.port, side: issue.side ?? 'input' } : null)
+    const field = issue.field_path?.[0]
+    setIssueFocus({ block: issue.block, field: typeof field === 'string' ? field : null })
     setRightOpen(true)
   }, [])
 
@@ -652,6 +651,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   function select(next: CanvasSelection) {
     setSelection(next)
     setPortFocus(null)
+    setIssueFocus(null)
   }
 
   function clearSelection() {
@@ -714,6 +714,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     selectedEdge,
     selection,
     portFocus,
+    issueFocus: issueFocus?.block === selectedNode?.id ? issueFocus : null,
     preview,
     dialog,
     section,
