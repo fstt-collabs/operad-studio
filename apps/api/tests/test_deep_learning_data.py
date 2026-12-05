@@ -58,7 +58,8 @@ def _run_pipeline(
     started = client.post("/api/runs", json={"pipeline_id": stored.json()["id"]})
     assert started.status_code == 202, started.text
     run_id = started.json()["run_id"]
-    deadline = time.monotonic() + 30
+    # Windows workers import the full ML stack before reporting any progress.
+    deadline = time.monotonic() + 120
     while True:
         response = client.get(f"/api/runs/{run_id}")
         assert response.status_code == 200, response.text
