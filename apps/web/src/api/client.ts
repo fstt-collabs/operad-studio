@@ -4,6 +4,7 @@ import type {
   CreatePipelineRequest,
   CreateProjectRequest,
   DataFileInfo,
+  DatasetLoader,
   Health,
   PipelineDetail,
   PipelineInfo,
@@ -159,6 +160,14 @@ export const api = {
     list: (projectId: string) =>
       request<DataFileInfo[]>(`/projects/${encodeURIComponent(projectId)}/data-files`),
     get: (fileId: string) => request<DataFileInfo>(`/data-files/${encodeURIComponent(fileId)}`),
+    columns: (fileId: string, loader: DatasetLoader, signal?: AbortSignal) => {
+      const query = new URLSearchParams({ loader: loader.loader })
+      if (loader.loader === 'json') query.set('lines', String(loader.lines))
+      if (loader.loader === 'excel') {
+        query.set(typeof loader.sheet === 'number' ? 'sheet_index' : 'sheet_name', String(loader.sheet))
+      }
+      return request<string[]>(`/data-files/${encodeURIComponent(fileId)}/columns?${query}`, { signal })
+    },
     getContentUrl: (fileId: string) => `/api/data-files/${encodeURIComponent(fileId)}/content`,
   },
 
