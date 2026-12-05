@@ -11,6 +11,7 @@ import {
   usePipeline,
   useProjectContext,
   useRenameProject,
+  useRerunSnapshot,
   useSavePipeline,
   useStartRun,
 } from '@/api/hooks'
@@ -43,6 +44,7 @@ import {
   type EdgeStyle,
 } from '@/lib/graph'
 import { isActiveStatus } from '@/lib/run'
+import { parsePipelineDefinition } from '@/lib/import'
 
 export type WorkspaceProps = {
   projectId: string
@@ -72,6 +74,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const deleteProject = useDeleteProject()
   const renameProject = useRenameProject(projectId)
   const startRun = useStartRun(projectId)
+  const rerun = useRerunSnapshot(projectId)
   const [checkingDraftRun, setCheckingDraftRun] = useState(false)
   const cancelRun = useCancelRun(projectId)
 
@@ -128,6 +131,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const draft = useMemo(() => graphToDefinition(name, nodes, edges), [name, nodes, edges])
   const draftSnapshot = useMemo(() => JSON.stringify(draft), [draft])
   const dirty = savedSnapshot === null || draftSnapshot !== savedSnapshot
+  const latestDirty = useRef(dirty)
+  useLayoutEffect(() => { latestDirty.current = dirty }, [dirty])
   const run = live.run
   const running = live.running
   const visibleIssues = useMemo(() => validation?.issues ?? [], [validation])
@@ -517,6 +522,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setSavedSnapshot(null)
     setSelection(null)
     setPortFocus(null)
+    setPreviousPositions(null)
     setRightOpen(true)
     updateRoute({ pipeline: 'new', run: null })
   }
@@ -525,6 +531,38 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     if (id === pipelineId) return
     switchPipeline(id)
   }, [pipelineId, switchPipeline])
+
+  async function openRunSnapshot(runId: string) {
+    try {
+      const snapshot = await api.runs.snapshot(runId)
+      const definition = parsePipelineDefinition(JSON.stringify(snapshot.definition), blocks)
+      const open = () => importDefinition(definition)
+      if (latestDirty.current) {
+        setDialog({
+          kind: 'confirm',
+          title: 'Unsaved changes',
+          message: 'Discard unsaved changes and open the run snapshot as a draft?',
+          confirmLabel: 'Open snapshot',
+          onConfirm: open,
+        })
+      } else {
+        open()
+      }
+    } catch (err) {
+      showNotice('error', errorMessage(err, 'Could not open the run snapshot'), 'open-run-snapshot')
+    }
+  }
+
+  async function rerunSnapshot(runId: string) {
+    if (rerun.isPending) return
+    try {
+      const started = await rerun.mutateAsync(runId)
+      showBottom()
+      updateRoute({ run: started.run_id, bottom: 'logs' })
+    } catch (err) {
+      showNotice('error', errorMessage(err, 'Could not rerun the snapshot'), 'rerun-snapshot')
+    }
+  }
 
   const openFile = useCallback((file: DataFileInfo) => {
     setPreview({ kind: 'file', id: file.id, name: file.name })
@@ -747,6 +785,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     openFile,
     previewArtifact,
     openRun,
+    openRunSnapshot,
+    rerunSnapshot,
+    rerunningSnapshot: rerun.isPending,
     renamePipeline,
     useArtifactId,
     focusIssue,

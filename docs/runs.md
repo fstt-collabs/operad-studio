@@ -9,15 +9,23 @@ POST /api/runs
 {"pipeline_id": "<id of a stored pipeline>"}
 ```
 
-The route loads the [stored definition](pipelines.md#persistence) from `app.db`, validates it with `PipelineManager` against the block registry kept on `app.state`, starts the run, and returns `202` with `{"run_id": "...", "status": "pending"}`. The run is linked to the project that owns the pipeline, so it appears in that project's [context](api.md#project-context). An unknown pipeline id returns `404`; a stored definition that fails validation returns `422`. The response does not wait for execution. Store a definition with `POST /api/projects/{project_id}/pipelines` first.
+The route loads the [stored definition](pipelines.md#persistence) from `app.db` or accepts an unsaved `definition` in place of `pipeline_id`. A draft can include `project_id` to use that project's files and `draft_pipeline_id` to link it to its saved source. The route validates the chosen definition and returns `202` with `{"run_id": "...", "status": "pending"}` without waiting for execution. An unknown pipeline id returns `404` and a definition that fails validation returns `422`.
+
+## Run snapshots
+
+Before starting the worker, the API saves the exact definition it validated and the registered block version for each block instance. The worker records the IDs and checksums of external data files and artifacts it uses, including files whose IDs are read from another dataset. The snapshot stays with the run if the saved source pipeline is edited or deleted. Runs created before snapshots were introduced have no saved definition.
+
+In the Runs tab, open a run's context menu and choose **Open snapshot as draft** to load its definition into a new unsaved draft. **Rerun snapshot** starts a separate run using the recorded definition. Use **Unlinked runs** to find standalone drafts and runs whose source pipeline was deleted. Replay checks that the block versions and input bytes still match and reports missing and changed dependencies. Snapshots retain input identities while file and artifact bytes stay in their existing stores. Restoring a definition does not restore deleted data or freeze random seeds that were unset in that definition.
 
 ## Endpoints
 
 | Route | Result |
 | --- | --- |
-| `POST /api/runs` | Start a run from a stored pipeline id; `202` with its id and initial status. |
+| `POST /api/runs` | Start a run from a stored pipeline id or an inline draft. Returns `202` with its id and initial status. |
 | `GET /api/runs` | Most recently started runs, newest first; `limit` defaults to 100 and is capped at 500. |
 | `GET /api/runs/{id}` | Full `RunRecord`: status, times, per-block records, logs, and typed events. `404` when unknown. |
+| `GET /api/runs/{id}/snapshot` | Recorded definition, block versions by instance id, and external input identities. `404` when unavailable. |
+| `POST /api/runs/{id}/rerun` | Start a new run from the snapshot. Returns `409` while the original run is active or if dependencies are missing or changed. |
 | `POST /api/runs/{id}/cancel` | Request cancellation; `202` with the current summary. `404` when unknown, `409` when the run is not active. |
 
 Routes read from the supervisor stored on `app.state`, so there is no global run registry.
@@ -48,4 +56,4 @@ The worker pool is in-memory only. There is no queue, scheduling, worker identit
 
 ## Out of scope
 
-No frontend surfaces runs yet. Artifacts appear in a block's recorded outputs through their reference, and their metadata rows are linked to the run by the [artifact store](artifacts.md#emitting-an-artifact). Authentication, per-project isolation, durable result values across restarts, and resuming interrupted runs are not supported.
+Artifacts appear in a block's recorded outputs through their reference, and their metadata rows are linked to the run by the [artifact store](artifacts.md#emitting-an-artifact). Authentication, per-project isolation, durable result values across restarts, and resuming interrupted runs are not supported.
