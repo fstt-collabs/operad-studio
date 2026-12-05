@@ -154,6 +154,24 @@ def get_run(run_id: str, supervisor: SupervisorDep) -> RunDetail:
     return _detail(record, events=tuple(supervisor.store.events(run_id)))
 
 
+def _get_snapshot(
+    run_id: str, supervisor: RunSupervisor
+) -> tuple[RunSnapshot, str | None, str | None]:
+    record = supervisor.store.snapshot(run_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"unknown run {run_id!r}")
+    snapshot, project_id, pipeline_id = record
+    if snapshot is None:
+        raise HTTPException(status_code=409, detail="This run has no saved snapshot.")
+    return snapshot, project_id, pipeline_id
+
+
+@router.get("/runs/{run_id}/snapshot")
+def get_run_snapshot(run_id: str, supervisor: SupervisorDep) -> RunSnapshot:
+    snapshot, _, _ = _get_snapshot(run_id, supervisor)
+    return snapshot
+
+
 @router.get("/runs/{run_id}/artifacts")
 def list_run_artifacts(run_id: str, supervisor: SupervisorDep) -> list[ArtifactInfo]:
     """List the artifacts produced by this run."""
