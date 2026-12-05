@@ -26,7 +26,12 @@ def evaluate_folds(
     is_loss = scoring.startswith("neg_")
     scores: list[float | None] = []
     for fold, (train, test) in enumerate(splits, start=1):
-        model: Any = clone(estimator)
+        try:
+            model: Any = clone(estimator)
+        except Exception as error:
+            log(f"Fold {fold} failed during cloning: {type(error).__name__}: {error}")
+            scores.append(None)
+            continue
         try:
             model.fit(X.iloc[train], y.iloc[train])
         except Exception as error:
