@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { addPipeline, node, openPipeline, projectWithEnergyFile } from './fixtures'
+import type { PipelineDetail } from '../../src/api/types'
+import { addPipeline, api, node, openPipeline, projectWithEnergyFile } from './fixtures'
 
 test('a missing connection warns before a draft run and links back to the block', async ({ page, request }) => {
   const { projectId, fileId } = await projectWithEnergyFile(request, 'Pipeline errors')
@@ -40,4 +41,23 @@ test('a config issue focuses the affected field in the inspector', async ({ page
   }
   await expect(page.getByRole('button', { name: 'Suggest columns for Target' })).toBeVisible()
   await expect(target).toBeFocused()
+})
+
+test('running a newly invalid draft leaves the saved definition intact', async ({ page, request }) => {
+  const { projectId, fileId } = await projectWithEnergyFile(request, 'Pipeline errors')
+  const pipelineId = await addPipeline(request, projectId, fileId, { name: 'Saved training target' })
+  await openPipeline(page, projectId, pipelineId)
+  await node(page, 'output').click()
+  await page.getByRole('textbox', { name: 'Target', exact: true }).clear()
+  const runRequests: string[] = []
+  page.on('request', (sent) => {
+    if (sent.method() === 'POST' && new URL(sent.url()).pathname === '/api/runs') runRequests.push(sent.url())
+  })
+
+  await page.getByRole('button', { name: 'Run draft', exact: true }).click()
+  const validation = page.getByRole('dialog', { name: 'Fix validation errors' })
+  await expect(validation.getByRole('button', { name: /target/i })).toBeVisible()
+  expect(runRequests).toHaveLength(0)
+  const saved = await api<PipelineDetail>(request, `/pipelines/${pipelineId}`)
+  expect(saved.definition.blocks.find((block) => block.id === 'output')?.config.target).toBe('energy')
 })
