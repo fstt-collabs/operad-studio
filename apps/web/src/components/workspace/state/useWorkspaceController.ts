@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { addEdge, applyEdgeChanges, applyNodeChanges, type Connection, type Edge, type OnEdgesChange, type OnNodesChange } from '@xyflow/react'
+import { addEdge, applyEdgeChanges, type Connection, type Edge, type OnEdgesChange } from '@xyflow/react'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/api/client'
 import { checkRun, INVALID_BLOCK_CONFIG } from '@/lib/validation'
@@ -83,7 +83,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const [name, setName] = useState('New pipeline')
   const {
     nodes, edges, current: currentGraph, update: updateGraph, commit: commitGraph, reset: resetGraph,
-    remember: rememberGraph, undo, redo, canUndo, canRedo,
+    changeNodes: onNodesChange, undo, redo, canUndo, canRedo,
   } = useCanvasHistory()
   const setNodes = useCallback((edit: (current: CanvasNode[]) => CanvasNode[]) => {
     updateGraph((graph) => ({ ...graph, nodes: edit(graph.nodes) }))
@@ -91,9 +91,6 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const setEdges = useCallback((edit: (current: Edge[]) => Edge[]) => {
     updateGraph((graph) => ({ ...graph, edges: edit(graph.edges) }))
   }, [updateGraph])
-  const onNodesChange: OnNodesChange<CanvasNode> = (changes) => {
-    setNodes((current) => applyNodeChanges(changes, current))
-  }
   const onEdgesChange: OnEdgesChange<Edge> = (changes) => {
     setEdges((current) => applyEdgeChanges(changes, current))
   }
