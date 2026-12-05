@@ -85,9 +85,6 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     nodes, edges, current: currentGraph, update: updateGraph, commit: commitGraph, reset: resetGraph,
     changeNodes: onNodesChange, undo, redo, canUndo, canRedo,
   } = useCanvasHistory()
-  const setNodes = useCallback((edit: (current: CanvasNode[]) => CanvasNode[]) => {
-    updateGraph((graph) => ({ ...graph, nodes: edit(graph.nodes) }))
-  }, [updateGraph])
   const setEdges = useCallback((edit: (current: Edge[]) => Edge[]) => {
     updateGraph((graph) => ({ ...graph, edges: edit(graph.edges) }))
   }, [updateGraph])
@@ -98,7 +95,6 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const [selection, setSelection] = useState<CanvasSelection>(null)
   const [portFocus, setPortFocus] = useState<PortFocus>(null)
   const [issueFocus, setIssueFocus] = useState<{ block: string; field: string | null } | null>(null)
-  const [previousPositions, setPreviousPositions] = useState<Map<string, { x: number; y: number }> | null>(null)
   const [section, setSection] = useState<ResourceSection>('pipelines')
   const [leftOpen, setLeftOpen] = useState(() => window.innerWidth >= 900)
   const [dialog, setDialog] = useState<DialogState>(null)
@@ -112,6 +108,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const [edgeStyle, setEdgeStyle] = useState<EdgeStyle>(() =>
     window.localStorage.getItem('operad.workspace.edgeStyle') === 'bezier' ? 'bezier' : 'orthogonal',
   )
+  const displayEdges = useMemo(() => styleEdges(edges, edgeStyle), [edges, edgeStyle])
   const activeBottomTab: BottomTab = bottomTab ?? 'logs'
   const openRenamePipelineDialog = useCallback((pipeline: PipelineInfo) => {
     setDialog({ kind: 'pipeline', mode: 'rename', pipeline, name: pipeline.name })
@@ -217,7 +214,6 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       setSelection(null)
       setPortFocus(null)
       setIssueFocus(null)
-      setPreviousPositions(null)
       if (target === 'new' || !detail) {
         const initialName = uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? [])
         setName(initialName)
@@ -227,7 +223,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       }
       setName(detail.name)
       const graph = definitionToGraph(detail.definition, blocks)
-      resetGraph({ nodes: graph.nodes, edges: styleEdges(graph.edges, edgeStyle) })
+      resetGraph(graph)
       setSavedSnapshot(JSON.stringify(graphToDefinition(detail.name, graph.nodes, graph.edges)))
     }
     if (dirty && loadedPipelineId.current !== null) {
@@ -246,7 +242,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       return
     }
     apply()
-  }, [context, pipelineId, pipelineQuery.data, pipelineQuery.isLoading, blocks, dirty, edgeStyle, runId, activeBottomTab, updateRoute, resetGraph])
+  }, [context, pipelineId, pipelineQuery.data, pipelineQuery.isLoading, blocks, dirty, runId, activeBottomTab, updateRoute, resetGraph])
 
   useEffect(() => {
     let cancelled = false
@@ -378,22 +374,30 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }, [selection, commitGraph, currentGraph])
 
   function applyLayout() {
-    setPreviousPositions(new Map(nodes.map((node) => [node.id, node.position])))
-    const positions = layoutGraph(nodes, edges)
-    setNodes((current) => current.map((node) => ({ ...node, position: positions.get(node.id) ?? node.position })))
+    commitGraph((graph) => {
+      const positions = layoutGraph(graph.nodes, graph.edges)
+      const next = graph.nodes.map((node) => {
+        const position = positions.get(node.id)
+        return position && (position.x !== node.position.x || position.y !== node.position.y)
+          ? { ...node, position }
+          : node
+      })
+      return next.some((node, index) => node !== graph.nodes[index]) ? { ...graph, nodes: next } : graph
+    })
   }
 
-  function undoLayout() {
-    if (!previousPositions) return
-    setNodes((current) => current.map((node) => ({ ...node, position: previousPositions.get(node.id) ?? node.position })))
-    setPreviousPositions(null)
+  function changeHistory(action: 'undo' | 'redo') {
+    if (action === 'undo') undo()
+    else redo()
+    setSelection(null)
+    setPortFocus(null)
+    setIssueFocus(null)
   }
 
   function toggleEdgeStyle() {
     const next: EdgeStyle = edgeStyle === 'bezier' ? 'orthogonal' : 'bezier'
     setEdgeStyle(next)
     window.localStorage.setItem('operad.workspace.edgeStyle', next)
-    setEdges((current) => styleEdges(current, next))
   }
 
   async function persistDraft(redirect: boolean, issues: ValidationIssue[]): Promise<string | null> {
@@ -639,7 +643,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     const graph = definitionToGraph(definition, blocks)
     loadedPipelineId.current = 'new'
     setName(uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? [], definition.name))
-    resetGraph({ nodes: graph.nodes, edges: styleEdges(graph.edges, edgeStyle) })
+    resetGraph(graph)
     setSavedSnapshot(null)
     setSelection(null)
     setPortFocus(null)
@@ -825,7 +829,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     pipelineId: pipelineId ?? null,
     blocks,
     definitions,
-    edges,
+    edges: displayEdges,
     dirty,
     run,
     running,
@@ -852,7 +856,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     bottomCollapsed,
     activeBottomTab,
     edgeStyle,
-    canUndoLayout: previousPositions !== null,
+    canUndo,
+    canRedo,
     canUseArtifact,
     nodeCount: nodes.length,
     edgeCount: edges.length,
@@ -882,7 +887,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     removeCanvasElement,
     duplicateSelection,
     applyLayout,
-    undoLayout,
+    undoCanvas: () => changeHistory('undo'),
+    redoCanvas: () => changeHistory('redo'),
     toggleEdgeStyle,
     saveDraft,
     startRunFlow,
