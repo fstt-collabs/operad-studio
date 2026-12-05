@@ -11,7 +11,7 @@ The block registry is created once at startup and shared by the catalog and run 
 | `GET /api/blocks` | All registered `BlockDefinition`s, sorted by id. |
 | `GET /api/blocks/{id}` | One definition; `404` when the id is not registered. |
 
-Each entry carries `id`, `name`, `version`, `description`, ordered `inputs` and `outputs` (each with `name`, `data_type`, and `required`), and `config_schema`. That is enough to render a block palette, check port compatibility, and build configuration forms without a second source of truth. See [block definitions](blocks.md#http-catalog) for the contracts behind those fields.
+Each entry carries `id`, `name`, `version`, `description`, ordered `inputs` and `outputs` (each with `name`, `data_type`, `required`, and an optional `repeatable`), and `config_schema`. That is enough to render a block palette, check port compatibility, and build configuration forms without a second source of truth. See [block definitions](blocks.md#http-catalog) for the contracts behind those fields.
 
 ## Draft validation
 
