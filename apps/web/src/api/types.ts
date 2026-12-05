@@ -246,6 +246,12 @@ export type RunEvent =
       status: RunStatus
     }
 
+export type RunSnapshot = {
+  definition: PipelineDefinition
+  block_versions: Record<string, string>
+  inputs: Array<{ kind: 'data_file' | 'artifact'; id: string; checksum: string | null }>
+}
+
 export type RunDetail = RunSummary & {
   blocks: BlockRunRecord[]
   logs: LogEntry[]

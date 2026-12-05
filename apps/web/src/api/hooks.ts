@@ -104,6 +104,16 @@ export function useStartRun(projectId: string) {
   })
 }
 
+export function useRerunSnapshot(projectId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: api.runs.rerun,
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.projectContext(projectId) })
+    },
+  })
+}
+
 export function useCancelRun(projectId: string) {
   const client = useQueryClient()
   return useMutation({
