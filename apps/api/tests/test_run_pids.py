@@ -9,6 +9,7 @@ import pytest
 from operad_studio.runs import pids
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reaping relies on Linux procfs")
 def test_reap_orphans_stops_a_worker_left_by_a_dead_parent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
