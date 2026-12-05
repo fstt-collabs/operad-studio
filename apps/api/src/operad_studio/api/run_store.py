@@ -21,8 +21,16 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from operad_studio.api.db import SessionLocal
-from operad_studio.api.models import ArtifactMetadataRecord, BlockRun, PipelineRun, RunEventRecord
+from operad_studio.api.models import (
+    ArtifactMetadataRecord,
+    BlockRun,
+    PipelineRun,
+    RunEventRecord,
+    RunInputRow,
+    RunSnapshotRow,
+)
 from operad_studio.api.schemas import ArtifactInfo
+from operad_studio.pipelines.models import PipelineDefinition
 from operad_studio.runs.events import (
     BlockFailed,
     BlockSkipped,
@@ -32,6 +40,7 @@ from operad_studio.runs.events import (
 )
 from operad_studio.runs.models import BlockRunRecord, LogEntry, RunRecord
 from operad_studio.runs.recorder import RunObserver, RunRecorder
+from operad_studio.runs.snapshots import InputKind, RunInput, RunSnapshot
 from operad_studio.status import RunStatus
 
 _INTERRUPTED = "Run interrupted by application restart"
@@ -78,6 +87,7 @@ def _to_record(
         id=run.id,
         pipeline=run.pipeline,
         pipeline_id=run.pipeline_id,
+        project_id=run.project_id,
         status=run.status,
         started_at=run.started_at,
         finished_at=run.finished_at,
@@ -116,6 +126,7 @@ class RunStore:
         *,
         project_id: str | None = None,
         pipeline_id: str | None = None,
+        snapshot: RunSnapshot | None = None,
     ) -> None:
         """Insert a pending run with one pending block row per block instance."""
         with self._sessions() as session:
@@ -128,6 +139,15 @@ class RunStore:
                     status=RunStatus.PENDING,
                 )
             )
+            if snapshot is not None:
+                session.flush()
+                session.add(
+                    RunSnapshotRow(
+                        run_id=run_id,
+                        definition=snapshot.definition.model_dump(mode="json"),
+                        block_versions=snapshot.block_versions,
+                    )
+                )
             for position, block in enumerate(blocks):
                 session.add(
                     BlockRun(
@@ -138,6 +158,64 @@ class RunStore:
                     )
                 )
             session.commit()
+
+    def get_snapshot(self, run_id: str) -> RunSnapshot | None:
+        with self._sessions() as session:
+            row = session.get(RunSnapshotRow, run_id)
+            if row is None:
+                return None
+            inputs = session.scalars(
+                select(RunInputRow)
+                .where(RunInputRow.run_id == run_id)
+                .order_by(RunInputRow.kind, RunInputRow.resource_id)
+            )
+            return RunSnapshot(
+                definition=PipelineDefinition.model_validate(row.definition),
+                block_versions=row.block_versions,
+                inputs=tuple(
+                    RunInput.model_validate(
+                        {
+                            "kind": item.kind,
+                            "id": item.resource_id,
+                            "checksum": item.checksum,
+                        }
+                    )
+                    for item in inputs
+                ),
+            )
+
+    def input_recorder(
+        self,
+        run_id: str,
+        expected: tuple[RunInput, ...] | None = None,
+    ) -> Callable[[InputKind, str, str | None], None]:
+        """Remember the first identity read, and enforce prior identities on replay."""
+        prior = None if expected is None else {(item.kind, item.id): item for item in expected}
+        seen: dict[tuple[str, str], RunInput] = {}
+
+        def record(kind: InputKind, resource_id: str, checksum: str | None) -> None:
+            item = RunInput(kind=kind, id=resource_id, checksum=checksum)
+            key = item.kind, item.id
+            if prior is not None and prior.get(key) != item:
+                raise ValueError(f"{item.kind} {item.id!r} differs from the run snapshot")
+            with self._write_lock:
+                if key in seen:
+                    if seen[key] != item:
+                        raise ValueError(f"{item.kind} {item.id!r} changed during the run")
+                    return
+                with self._sessions() as session:
+                    session.add(
+                        RunInputRow(
+                            run_id=run_id,
+                            kind=item.kind,
+                            resource_id=item.id,
+                            checksum=item.checksum,
+                        )
+                    )
+                    session.commit()
+                seen[key] = item
+
+        return record
 
     def observer(self, recorder: RunRecorder) -> RunObserver:
         """Return an observer that persists every event from ``recorder``."""
