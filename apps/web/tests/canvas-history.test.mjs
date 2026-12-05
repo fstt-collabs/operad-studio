@@ -11,3 +11,21 @@ test('undo and redo are unavailable before any edits', () => {
   assert.equal(history.undo(graph), null)
   assert.equal(history.redo(graph), null)
 })
+
+test('undo and redo restore adjacent graph states in order', () => {
+  const history = new CanvasHistory()
+  const first = { nodes: [], edges: [] }
+  const second = { nodes: ['source'], edges: [] }
+  const third = { nodes: ['source', 'output'], edges: ['source-output'] }
+  history.record(first)
+  history.record(second)
+
+  assert.equal(history.canUndo, true)
+  assert.equal(history.undo(third), second)
+  assert.equal(history.undo(second), first)
+  assert.equal(history.canUndo, false)
+  assert.equal(history.canRedo, true)
+  assert.equal(history.redo(first), second)
+  assert.equal(history.redo(second), third)
+  assert.equal(history.canRedo, false)
+})
