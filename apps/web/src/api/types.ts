@@ -133,6 +133,7 @@ export type BlockDefinition = {
   name: string
   version: string
   description: string
+  category?: string | null
   inputs: PortDefinition[]
   outputs: PortDefinition[]
   config_schema: Record<string, unknown>
