@@ -284,9 +284,7 @@ def _problem(
 ) -> None:
     """Raise ``error`` in strict mode, or append a structured issue in draft mode."""
     if issues is None:
-        error.issue = ValidationIssue(
-            code=code, message=message, block=block, port=port, side=side
-        )
+        error.issue = ValidationIssue(code=code, message=message, block=block, port=port, side=side)
         raise error
     issues.append(
         ValidationIssue(
