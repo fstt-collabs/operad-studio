@@ -160,6 +160,11 @@ function WorkspaceLayout() {
                   onClose={ws.hideBottom}
                   onFocusIssue={ws.focusIssue}
                   canFocusRunBlock={ws.canFocusRunBlock}
+                  snapshotReady={ws.snapshotReady}
+                  snapshotLoadError={ws.snapshotLoadError}
+                  rerunning={ws.rerunning}
+                  onOpenSnapshot={ws.openRunSnapshot}
+                  onRerunSnapshot={() => void ws.rerunSnapshot()}
                 />
               )}
               {!ws.bottomOpen && (
