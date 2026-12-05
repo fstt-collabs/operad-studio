@@ -6,7 +6,14 @@ import re
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    field_validator,
+    model_validator,
+)
 
 from operad_studio.blocks.types import DataType
 
@@ -59,6 +66,13 @@ class BlockDefinition(BaseModel):
     @property
     def config_model(self) -> type[BaseModel] | None:
         return self._config_model
+
+    @field_validator("category")
+    @classmethod
+    def _category_has_no_surrounding_whitespace(cls, category: str | None) -> str | None:
+        if category is not None and (not category.strip() or category != category.strip()):
+            raise ValueError("category must be non-empty and have no surrounding whitespace")
+        return category
 
     @model_validator(mode="after")
     def _unique_port_names(self) -> BlockDefinition:
