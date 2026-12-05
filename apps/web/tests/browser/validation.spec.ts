@@ -61,3 +61,19 @@ test('running a newly invalid draft leaves the saved definition intact', async (
   const saved = await api<PipelineDetail>(request, `/pipelines/${pipelineId}`)
   expect(saved.definition.blocks.find((block) => block.id === 'output')?.config.target).toBe('energy')
 })
+
+test('continuing past a missing input warning reports the API rejection in Issues', async ({ page, request }) => {
+  const { projectId, fileId } = await projectWithEnergyFile(request, 'Pipeline errors')
+  const pipelineId = await addPipeline(request, projectId, fileId, { name: 'Unwired training', linked: false })
+  await openPipeline(page, projectId, pipelineId)
+  await page.keyboard.press('ControlOrMeta+Enter')
+  const warning = page.getByRole('dialog', { name: 'Run with warnings?' })
+  const response = page.waitForResponse((received) =>
+    received.request().method() === 'POST' && new URL(received.url()).pathname === '/api/runs')
+  await warning.getByRole('button', { name: 'Run anyway' }).click()
+  expect((await response).status()).toBe(422)
+  const issues = page.getByRole('tabpanel', { name: /^Issues/ })
+  await issues.getByRole('button', { name: /required input/i }).click()
+  await expect(node(page, 'output')).toHaveClass(/selected/)
+  expect(await api<unknown[]>(request, `/runs?pipeline_id=${pipelineId}`)).toHaveLength(0)
+})
