@@ -11,6 +11,7 @@ import { BlockIdentity } from '@/components/workspace/panels/BlockIdentity'
 import { InspectorSection } from '@/components/workspace/panels/InspectorSection'
 import { IssueList } from '@/components/workspace/IssueList'
 import { formatType } from '@/lib/blocks'
+import type { ColumnSchema } from '@/lib/columns'
 import { INVALID_BLOCK_CONFIG } from '@/lib/validation'
 import type { PipelineNodeData } from '@/lib/graph'
 import { ConfigForm } from './block-forms/ConfigForm'
@@ -19,6 +20,7 @@ import { editorFor, type BlockEditorContext } from './block-forms/registry'
 type BlockInspectorProps = Pick<PipelineNodeData, 'definition' | 'config' | 'runStatus' | 'runError' | 'runOutputs'> & {
   nodeId: string
   files: DataFileInfo[]
+  columns: Map<string, ColumnSchema>
   artifacts: ArtifactInfo[]
   issues: ValidationIssue[]
   issueFocus: { field: string | null } | null
@@ -27,7 +29,7 @@ type BlockInspectorProps = Pick<PipelineNodeData, 'definition' | 'config' | 'run
   onRemove: () => void
 }
 
-export const BlockInspector = memo(function BlockInspector({ nodeId, definition, config, runStatus, runError, runOutputs, files, artifacts, issues, issueFocus, onChange, onDuplicate, onRemove }: BlockInspectorProps) {
+export const BlockInspector = memo(function BlockInspector({ nodeId, definition, config, runStatus, runError, runOutputs, files, columns, artifacts, issues, issueFocus, onChange, onDuplicate, onRemove }: BlockInspectorProps) {
   const configIssues = issues.filter((issue) => issue.block === nodeId && issue.code === INVALID_BLOCK_CONFIG)
   const registration = editorFor(definition.id)
   const context: BlockEditorContext = { definition, config, files, artifacts, onChange }
@@ -59,6 +61,7 @@ export const BlockInspector = memo(function BlockInspector({ nodeId, definition,
           definition={definition}
           config={config}
           files={files}
+          columns={columns}
           artifacts={artifacts}
           onChange={onChange}
           registration={registration}
