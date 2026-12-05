@@ -1,10 +1,11 @@
 import { useCallback, type DragEvent } from 'react'
 import type { Edge } from '@xyflow/react'
-import type { ArtifactInfo, BlockDefinition, DataFileInfo, ValidationIssue } from '@/api/types'
+import type { ArtifactInfo, BlockDefinition, DataFileInfo, PipelineDefinition, ValidationIssue } from '@/api/types'
 import { PanelHeader } from '@/components/common/PanelHeader'
 import type { CanvasNode } from '@/lib/graph'
 import type { CanvasSelection } from '@/components/workspace/types'
 import { BlockInspector } from '@/components/workspace/inspectors/BlockInspector'
+import { useUpstreamColumns } from '@/components/workspace/inspectors/block-forms/useUpstreamColumns'
 import { ConnectionInspector } from '@/components/workspace/inspectors/ConnectionInspector'
 import { BlockLibrary } from './BlockLibrary'
 
@@ -14,12 +15,13 @@ function handleDragStart(event: DragEvent<HTMLElement>, definition: BlockDefinit
 }
 
 /** Right panel: block library, block inspector or connection inspector. */
-export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selectedNode, selectedEdge, selectedSlot, issues, issueFocus, onAddBlock, onUpdateConfig, onRemove, onDuplicate, onBack, onClose }: {
+export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selectedNode, draft, selectedEdge, selectedSlot, issues, issueFocus, onAddBlock, onUpdateConfig, onRemove, onDuplicate, onBack, onClose }: {
   blocks: BlockDefinition[]
   dataFiles: DataFileInfo[]
   artifacts: ArtifactInfo[]
   selection: CanvasSelection
   selectedNode: CanvasNode | null
+  draft: PipelineDefinition
   selectedEdge: Edge | null
   selectedSlot?: { position: number; count: number }
   issues: ValidationIssue[]
@@ -32,6 +34,7 @@ export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selected
   onClose: () => void
 }) {
   const nodeId = selectedNode?.id
+  const columns = useUpstreamColumns(draft, nodeId, dataFiles)
   const changeConfig = useCallback((key: string, value: unknown) => {
     if (nodeId !== undefined) onUpdateConfig(nodeId, key, value)
   }, [nodeId, onUpdateConfig])
@@ -58,6 +61,7 @@ export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selected
           runError={selectedNode.data.runError}
           runOutputs={selectedNode.data.runOutputs}
           files={dataFiles}
+          columns={columns}
           artifacts={artifacts}
           issues={issues}
           issueFocus={issueFocus}
