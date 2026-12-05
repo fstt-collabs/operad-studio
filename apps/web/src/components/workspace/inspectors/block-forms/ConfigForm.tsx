@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { SlidersHorizontal } from 'lucide-react'
 import './editors'
 import type { ArtifactInfo, BlockDefinition, DataFileInfo } from '@/api/types'
@@ -20,14 +21,26 @@ import { descriptionText, describeField, type FieldSpec } from './schema'
 type FieldEntry = { key: string; spec: FieldSpec }
 type FieldCard = { id: string; label: string; fields: FieldEntry[]; defaultOpen?: boolean }
 
-export function ConfigForm({ definition, config, files, artifacts, onChange, registration }: {
+export function ConfigForm({ definition, config, files, artifacts, onChange, registration, issueFocus }: {
   definition: BlockDefinition
   config: Record<string, unknown>
   files: DataFileInfo[]
   artifacts: ArtifactInfo[]
   onChange: (key: string, value: unknown) => void
   registration?: BlockEditorRegistration
+  issueFocus: { field: string | null } | null
 }) {
+  const container = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!issueFocus?.field) return
+    const id = CSS.escape(`field-${issueFocus.field}`)
+    const frame = window.requestAnimationFrame(() => {
+      const control = container.current?.querySelector<HTMLElement>(`#${id}`)
+      control?.focus()
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [issueFocus])
+
   const editor = registration ?? editorFor(definition.id)
   const schema = getConfigSchema(definition)
   const fields = Object.entries(schema.properties)
@@ -47,13 +60,14 @@ export function ConfigForm({ definition, config, files, artifacts, onChange, reg
   const cards = groupFields(fields, editor?.groups)
 
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={container} className="flex flex-col gap-3">
       {cards.map((card) => (
         <InspectorSection
           key={card.id}
           title={card.label}
           icon={SlidersHorizontal}
           defaultOpen={card.defaultOpen ?? true}
+          reveal={card.fields.some(({ key }) => key === issueFocus?.field) ? issueFocus : null}
           roomy
         >
           {card.fields.length === 0 ? (

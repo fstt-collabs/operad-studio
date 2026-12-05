@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatDuration } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { issueText } from '@/lib/validation'
 
 export function RunTimeline({ run, canFocusRunBlock, onFocusIssue }: {
   run: RunDetail | null
@@ -32,7 +33,7 @@ export function RunTimeline({ run, canFocusRunBlock, onFocusIssue }: {
           {run.blocks.map((block) => {
             const issue = block.issue
             const focusable = issue?.block === block.block && canFocusRunBlock(block.block)
-            const result = issue?.message ?? block.error ?? Object.keys(block.outputs).join(', ')
+            const result = issue ? issueText(issue) : block.error ?? Object.keys(block.outputs).join(', ')
             return (
               <TableRow key={block.block} className={cn(block.status === 'running' && 'bg-primary/5')}>
                 <TableCell className="font-medium">{block.block}</TableCell>
