@@ -15,6 +15,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal
 
+from operad_studio.artifacts.errors import ArtifactNotFoundError
 from operad_studio.artifacts.models import ArtifactMetadata, ArtifactRef
 
 if TYPE_CHECKING:
@@ -84,10 +85,26 @@ class BlockContext:
         """Read the bytes of a stored artifact, verifying its checksum."""
         if self.artifacts is None:
             raise RuntimeError("no artifact store is available to this run")
-        return self.artifacts.read(artifact)
+        if self.observe_input is None:
+            return self.artifacts.read(artifact)
+        metadata = self.get_artifact_metadata(artifact)
+        data = self.artifacts.read(artifact)
+        if metadata.run != self.run_id:
+            self.observe_input("artifact", metadata.id, self.block_id, hashlib.sha256(data).hexdigest())
+        return data
 
     def get_artifact_metadata(self, artifact: ArtifactRef | str) -> ArtifactMetadata:
         """Return the metadata for a stored artifact."""
         if self.artifacts is None:
             raise RuntimeError("no artifact store is available to this run")
-        return self.artifacts.get_metadata(artifact)
+        if self.observe_input is None:
+            return self.artifacts.get_metadata(artifact)
+        artifact_id = artifact.id if isinstance(artifact, ArtifactRef) else artifact
+        try:
+            metadata = self.artifacts.get_metadata(artifact)
+        except ArtifactNotFoundError:
+            self.observe_input("artifact", artifact_id, self.block_id, None)
+            raise
+        if metadata.run != self.run_id:
+            self.observe_input("artifact", artifact_id, self.block_id, metadata.checksum)
+        return metadata
