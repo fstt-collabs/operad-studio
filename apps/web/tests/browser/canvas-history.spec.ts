@@ -70,3 +70,27 @@ test('redo restores a block added from the library with the same instance id', a
   await expect(chart.getByText('Histogram', { exact: true })).toBeVisible()
   await expect(canvasLinks(page)).toHaveCount(1)
 })
+
+test('redo recreates a duplicated block with its original settings', async ({ page, request }) => {
+  const { projectId, fileId } = await projectWithEnergyFile(request)
+  const pipelineId = await addPipeline(request, projectId, fileId, { name: 'Duplicate a training block' })
+  await openPipeline(page, projectId, pipelineId)
+  await node(page, 'output').click()
+  await page.getByRole('button', { name: 'Duplicate', exact: true }).click()
+
+  const copy = node(page, 'block_3')
+  const target = page.getByRole('textbox', { name: 'Target', exact: true })
+  await expect(copy).toBeVisible()
+  await expect(target).toHaveValue('energy')
+  await target.fill('hours')
+  await node(page, 'output').click()
+  await expect(target).toHaveValue('energy')
+
+  const { undo, redo } = canvasHistory(page)
+  await undo.click()
+  await undo.click()
+  await expect(copy).toHaveCount(0)
+  await redo.click()
+  await copy.click()
+  await expect(target).toHaveValue('energy')
+})
