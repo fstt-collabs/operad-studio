@@ -134,12 +134,23 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     draft: typeof draftContext
     report: ValidationReport
   } | null>(null)
+  const [startedDraft, setStartedDraft] = useState<{ id: string; draft: typeof draftContext } | null>(null)
   useLayoutEffect(() => {
     activeDraftContext.current = draftContext
   }, [draftContext])
   const dirty = savedSnapshot === null || draftSnapshot !== savedSnapshot
   const run = live.run
   const running = live.running
+  const savedPipelineAtRun = run?.pipeline_id && run.pipeline_id === pipelineId && !dirty &&
+    pipelineQuery.data?.id === pipelineId && run.started_at &&
+    Date.parse(pipelineQuery.data.updated_at) <= Date.parse(run.started_at)
+  const runMatchesCanvas = run && (run.id === startedDraft?.id
+    ? startedDraft.draft === draftContext
+    : Boolean(savedPipelineAtRun))
+  const canFocusRunBlock = useCallback(
+    (block: string) => Boolean(runMatchesCanvas) && nodes.some((node) => node.id === block),
+    [runMatchesCanvas, nodes],
+  )
   const runStartReport = runRejection?.draft === draftContext ? runRejection.report : null
   const visibleReport = runStartReport ?? validation
   const visibleIssues = useMemo(() => visibleReport?.issues ?? [], [visibleReport])
@@ -397,7 +408,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     try {
       const started = await startRun.mutateAsync({ pipeline_id: savedId })
       showBottom()
-      updateRoute({ run: started.run_id, bottom: 'logs' })
+      updateRoute({ pipeline: savedId, run: started.run_id, bottom: 'logs' })
     } catch (err) {
       reportRunStartFailure(err)
     }
@@ -411,6 +422,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
         project_id: projectId,
         draft_pipeline_id: pipelineId && pipelineId !== 'new' ? pipelineId : undefined,
       })
+      setStartedDraft({ id: started.run_id, draft: draftContext })
       showBottom()
       updateRoute({ run: started.run_id, bottom: 'logs' })
     } catch (err) {
@@ -775,6 +787,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     renamePipeline,
     useArtifactId,
     focusIssue,
+    canFocusRunBlock,
     newPipeline,
     openNewPipelineDialog,
     openRenamePipelineDialog,
