@@ -33,10 +33,12 @@ export function ConfigForm({ definition, config, files, artifacts, onChange, reg
   const container = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!issueFocus?.field) return
-    const id = CSS.escape(`field-${issueFocus.field}`)
+    const field = CSS.escape(issueFocus.field)
     const frame = window.requestAnimationFrame(() => {
-      const control = container.current?.querySelector<HTMLElement>(`#${id}`)
+      const wrapper = container.current?.querySelector<HTMLElement>(`[data-config-field="${field}"]`)
+      const control = wrapper?.querySelector<HTMLElement>(`#field-${field}`)
       control?.focus()
+      if (!control || document.activeElement !== control) wrapper?.focus()
     })
     return () => window.cancelAnimationFrame(frame)
   }, [issueFocus])

@@ -202,12 +202,18 @@ def test_failed_config_validation_is_reported_per_block() -> None:
     # Exercise the executor directly with invalid config after bypassing preflight.
     invalid_step = pipeline.steps[0].model_copy(update={"config": {}})
     pipeline = pipeline.model_copy(update={"steps": (invalid_step,)})
+    recorder = RunRecorder()
 
-    run = PipelineExecutor(builtin_runner_registry()).run(pipeline)
+    run = PipelineExecutor(builtin_runner_registry()).run(pipeline, recorder=recorder)
 
     assert run.status is RunStatus.FAILED
     assert run.results[0].status is RunStatus.FAILED
     assert "ValidationError" in str(run.results[0].error)
+    issue = recorder.record.blocks[0].issue
+    assert issue is not None
+    assert issue.code == "invalid_block_config"
+    assert issue.block == "load"
+    assert issue.field_path == ("path",)
 
 
 def test_cancellation_before_a_block_skips_all_blocks() -> None:

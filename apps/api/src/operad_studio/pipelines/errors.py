@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from operad_studio.pipelines.validation import ValidationIssue
+from operad_studio.issues import ValidationIssue
 
 
 class PipelineDefinitionError(ValueError):
