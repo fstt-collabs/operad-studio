@@ -150,7 +150,7 @@ def test_runner_failure_is_reported_per_block_and_downstream_is_skipped() -> Non
 
 
 def test_missing_runner_is_reported_per_block() -> None:
-    pipeline = _wired(builtin_registry(), [_instance("load", "source")], [])
+    pipeline = _wired(builtin_registry(), [_instance("load", "source", {"path": "in.csv"})], [])
     events: list[RunEvent] = []
     recorder = RunRecorder(observers=[events.append])
 
@@ -198,7 +198,10 @@ def test_invalid_runner_outputs_are_reported(
 
 
 def test_failed_config_validation_is_reported_per_block() -> None:
-    pipeline = _wired(builtin_registry(), [_instance("load", "source", {})], [])
+    pipeline = _wired(builtin_registry(), [_instance("load", "source", {"path": "in.csv"})], [])
+    # Exercise the executor directly with invalid config after bypassing preflight.
+    invalid_step = pipeline.steps[0].model_copy(update={"config": {}})
+    pipeline = pipeline.model_copy(update={"steps": (invalid_step,)})
 
     run = PipelineExecutor(builtin_runner_registry()).run(pipeline)
 
@@ -208,7 +211,7 @@ def test_failed_config_validation_is_reported_per_block() -> None:
 
 
 def test_cancellation_before_a_block_skips_all_blocks() -> None:
-    pipeline = _wired(builtin_registry(), [_instance("load", "source")], [])
+    pipeline = _wired(builtin_registry(), [_instance("load", "source", {"path": "in.csv"})], [])
 
     run = PipelineExecutor(builtin_runner_registry()).run(pipeline, should_cancel=lambda: True)
 
