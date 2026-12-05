@@ -89,7 +89,7 @@ def reap_orphans() -> list[str]:
             path.unlink(missing_ok=True)
             continue
         start = record.get("start")
-        if _alive(pid) and start is not None and _start_time(pid) == start:
+        if start is not None and _start_time(pid) == start and _alive(pid):
             _stop(pid)
             reaped.append(path.stem)
         path.unlink(missing_ok=True)
