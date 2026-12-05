@@ -261,7 +261,8 @@ def test_list_and_detail_routes(client: TestClient) -> None:
     assert client.get("/api/runs/unknown").status_code == 404
 
 
-def test_draft_run_keeps_saved_pipeline_link_without_saving(client: TestClient) -> None:
+def test_draft_run_keeps_saved_pipeline_link_without_saving(snapshot_runs: TestClient) -> None:
+    client = snapshot_runs
     pipeline_id = _store_pipeline(client)
     draft = {**_definition(), "name": "edited draft"}
     payload = {"draft_pipeline_id": pipeline_id, "definition": draft}
