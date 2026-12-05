@@ -191,10 +191,12 @@ def rerun_snapshot(
     artifacts: ArtifactStoreDep,
 ) -> StartedRun:
     """Start a new run from the recorded graph and dependency identities."""
-    snapshot, project_id, pipeline_id = _get_snapshot(run_id, supervisor)
     record = supervisor.get(run_id)
-    if record is None or record.status not in _TERMINAL:
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"unknown run {run_id!r}")
+    if record.status not in _TERMINAL:
         raise HTTPException(status_code=409, detail="Wait for the original run to finish.")
+    snapshot, project_id, pipeline_id = _get_snapshot(run_id, supervisor)
     context = BlockContext(run_id="", project_id=project_id, data_files=data_files, artifacts=artifacts)
     issues = check_block_versions(snapshot, registry)
     issues.extend(
