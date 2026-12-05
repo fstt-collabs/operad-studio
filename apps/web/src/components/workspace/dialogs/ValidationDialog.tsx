@@ -9,7 +9,7 @@ export function ValidationDialog({ issues, onFocusIssue, onClose }: { issues: Va
     <>
       <DialogHeader>
         <DialogTitle>Fix validation errors</DialogTitle>
-        <DialogDescription>Pick an issue to select the block and port it concerns. Saving is blocked until these are resolved.</DialogDescription>
+        <DialogDescription>Select an issue to locate the affected block, field, or port.</DialogDescription>
       </DialogHeader>
       <ScrollArea className="max-h-[55vh]">
         <div className="flex flex-col gap-1">

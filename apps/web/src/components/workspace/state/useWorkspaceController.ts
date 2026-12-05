@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { addEdge, useEdgesState, useNodesState, type Connection, type Edge } from '@xyflow/react'
 import { toast } from 'sonner'
-import { api } from '@/api/client'
+import { api, ApiError } from '@/api/client'
+import { checkRun, INVALID_BLOCK_CONFIG } from '@/lib/validation'
 import {
   useBlockCatalog,
   useCancelRun,
@@ -74,6 +75,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const renameProject = useRenameProject(projectId)
   const startRun = useStartRun(projectId)
   const [checkingDraftRun, setCheckingDraftRun] = useState(false)
+  const [checkingSave, setCheckingSave] = useState(false)
+  const draftActionPending = useRef(false)
   const cancelRun = useCancelRun(projectId)
 
   const [name, setName] = useState('New pipeline')
@@ -86,6 +89,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
   const [selection, setSelection] = useState<CanvasSelection>(null)
   const [portFocus, setPortFocus] = useState<PortFocus>(null)
+  const [issueFocus, setIssueFocus] = useState<{ block: string; field: string | null } | null>(null)
   const [previousPositions, setPreviousPositions] = useState<Map<string, { x: number; y: number }> | null>(null)
   const [section, setSection] = useState<ResourceSection>('pipelines')
   const [leftOpen, setLeftOpen] = useState(() => window.innerWidth >= 900)
@@ -128,10 +132,34 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const definitions = useMemo(() => new Map(blocks.map((block) => [block.id, block])), [blocks])
   const draft = useMemo(() => graphToDefinition(name, nodes, edges), [name, nodes, edges])
   const draftSnapshot = useMemo(() => JSON.stringify(draft), [draft])
+  const draftContext = useMemo(() => ({ projectId, pipelineId, draftSnapshot }), [projectId, pipelineId, draftSnapshot])
+  const activeDraftContext = useRef(draftContext)
+  const [runRejection, setRunRejection] = useState<{
+    draft: typeof draftContext
+    report: ValidationReport
+  } | null>(null)
+  const [startedDrafts, setStartedDrafts] = useState(() => new Map<string, typeof draftContext>())
+  useLayoutEffect(() => {
+    activeDraftContext.current = draftContext
+  }, [draftContext])
   const dirty = savedSnapshot === null || draftSnapshot !== savedSnapshot
   const run = live.run
   const running = live.running
-  const visibleIssues = useMemo(() => validation?.issues ?? [], [validation])
+  const savedPipelineAtRun = run?.pipeline_id && run.pipeline_id === pipelineId && !dirty &&
+    pipelineQuery.data?.id === pipelineId && run.started_at &&
+    Date.parse(pipelineQuery.data.updated_at) <= Date.parse(run.started_at)
+  const startedDraft = run && startedDrafts.get(run.id)
+  const runMatchesCanvas = run && (startedDraft
+    ? startedDraft.projectId === projectId && startedDraft.pipelineId === pipelineId &&
+      startedDraft.draftSnapshot === draftSnapshot
+    : Boolean(savedPipelineAtRun))
+  const canFocusRunBlock = useCallback(
+    (block: string) => Boolean(runMatchesCanvas) && nodes.some((node) => node.id === block),
+    [runMatchesCanvas, nodes],
+  )
+  const runStartReport = runRejection?.draft === draftContext ? runRejection.report : null
+  const visibleReport = runStartReport ?? validation
+  const visibleIssues = useMemo(() => visibleReport?.issues ?? [], [visibleReport])
 
   const displayNodes = useMemo(() => decorateNodes(nodes, run?.blocks ?? []), [nodes, run?.blocks])
   const selectedNode = selection?.kind === 'node' ? displayNodes.find((node) => node.id === selection.id) ?? null : null
@@ -180,6 +208,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       loadedPipelineId.current = target
       setSelection(null)
       setPortFocus(null)
+      setIssueFocus(null)
       setPreviousPositions(null)
       if (target === 'new' || !detail) {
         const initialName = uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? [])
@@ -347,8 +376,10 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setEdges((current) => styleEdges(current, next))
   }
 
-  async function persistDraft(redirect: boolean): Promise<string | null> {
-    const errors = (validation?.issues ?? []).filter((issue) => issue.severity === 'error')
+  async function persistDraft(redirect: boolean, issues: ValidationIssue[]): Promise<string | null> {
+    const errors = issues.filter(
+      (issue) => issue.severity === 'error' && issue.code !== INVALID_BLOCK_CONFIG,
+    )
     if (errors.length > 0) {
       setDialog({ kind: 'validation', issues: errors })
       setSelection(null)
@@ -361,8 +392,10 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     const payload = { name: name.trim(), definition: draft }
     try {
       const saved = await savePipeline.mutateAsync({ id: currentId, data: payload })
+      const active = activeDraftContext.current
+      if (active.projectId !== projectId || active.pipelineId !== pipelineId) return null
       setSavedSnapshot(JSON.stringify(payload.definition))
-      if (!currentId && redirect) {
+      if (!currentId && redirect && active === draftContext) {
         loadedPipelineId.current = saved.id
         updateRoute({ pipeline: saved.id })
       }
@@ -374,72 +407,138 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     }
   }
 
+  async function saveDraft() {
+    if (draftActionPending.current || dialog?.kind === 'run-warning') return
+    draftActionPending.current = true
+    setCheckingSave(true)
+    try {
+      const { issues } = await api.pipelines.validate(draft)
+      if (activeDraftContext.current !== draftContext) return
+      await persistDraft(true, issues)
+    } catch (err) {
+      if (activeDraftContext.current === draftContext) {
+        showNotice('error', errorMessage(err, 'Could not validate the pipeline'), 'save-pipeline')
+      }
+    } finally {
+      draftActionPending.current = false
+      setCheckingSave(false)
+    }
+  }
+
+  function reportRunStartFailure(error: unknown) {
+    if (activeDraftContext.current !== draftContext) return
+    if (error instanceof ApiError && error.issues.length > 0) {
+      setRunRejection({ draft: draftContext, report: { valid: false, issues: error.issues } })
+      showBottom()
+      updateRoute({ bottom: 'issues' })
+      return
+    }
+    showNotice('error', errorMessage(error, 'Could not start the run'), 'start-run')
+  }
+
   async function proceedWithRun() {
-    const savedId = await persistDraft(false)
-    if (!savedId) return
+    setRunRejection(null)
+    // Both the direct and warning-confirmed paths have already validated this draft.
+    const savedId = await persistDraft(false, [])
+    if (!savedId || activeDraftContext.current !== draftContext) return
     try {
       const started = await startRun.mutateAsync({ pipeline_id: savedId })
+      if (activeDraftContext.current !== draftContext) return
       showBottom()
-      updateRoute({ run: started.run_id, bottom: 'logs' })
+      updateRoute({ pipeline: savedId, run: started.run_id, bottom: 'logs' })
     } catch (err) {
-      showNotice('error', errorMessage(err, 'Could not start the run'), 'start-run')
+      reportRunStartFailure(err)
     }
   }
 
   async function runDraft() {
+    setRunRejection(null)
     try {
       const started = await startRun.mutateAsync({
         definition: draft,
         project_id: projectId,
         draft_pipeline_id: pipelineId && pipelineId !== 'new' ? pipelineId : undefined,
       })
+      setStartedDrafts((current) => new Map(current).set(started.run_id, draftContext))
+      if (activeDraftContext.current !== draftContext) return
       showBottom()
       updateRoute({ run: started.run_id, bottom: 'logs' })
     } catch (err) {
-      showNotice('error', errorMessage(err, 'Could not start the run'), 'start-run')
+      reportRunStartFailure(err)
     }
   }
 
-  function startRunFlow() {
-    if ((validation?.issues ?? []).some((issue) => issue.severity === 'error')) {
-      void persistDraft(false)
-      return
-    }
-    const warnings = (validation?.issues ?? []).filter((issue) => issue.severity === 'warning')
-    if (warnings.length > 0) {
-      setDialog({ kind: 'run-warning', issues: warnings })
-      return
-    }
-    void proceedWithRun()
-  }
-
-  async function startDraftRunFlow() {
-    if (checkingDraftRun || savePipeline.isPending || startRun.isPending || running || dialog) return
+  async function validateAndRun(saveFirst: boolean) {
+    if (draftActionPending.current || savePipeline.isPending || startRun.isPending || running || dialog) return
+    draftActionPending.current = true
     setCheckingDraftRun(true)
     try {
       // The debounced report can still describe the previous canvas.
-      const { issues } = await api.pipelines.validate(draft)
-      const blocking = issues.filter((issue) => issue.severity === 'error')
-      if (blocking.length > 0) {
-        setDialog({ kind: 'validation', issues: blocking })
+      const decision = await checkRun(
+        () => api.pipelines.validate(draft),
+        saveFirst,
+      )
+      if (activeDraftContext.current !== draftContext) return
+      if (decision.kind === 'blocked') {
+        let savedId: string | null = null
+        if (decision.saveDraft) {
+          savedId = await persistDraft(false, decision.issues)
+          if (activeDraftContext.current !== draftContext) return
+        }
+        setDialog({ kind: 'validation', issues: decision.issues })
         setSelection(null)
         setPortFocus(null)
         showBottom()
-        updateRoute({ bottom: 'issues' })
+        if (savedId && (!pipelineId || pipelineId === 'new')) {
+          loadedPipelineId.current = savedId
+          updateRoute({ pipeline: savedId, bottom: 'issues' })
+        } else {
+          updateRoute({ bottom: 'issues' })
+        }
         return
       }
-      const warnings = issues.filter((issue) => issue.severity === 'warning')
-      if (warnings.length > 0) {
-        setDialog({ kind: 'run-warning', issues: warnings, draft: true })
+      if (decision.kind === 'warning') {
+        setDialog({
+          kind: 'run-warning',
+          issues: decision.issues,
+          draft: !saveFirst,
+          onConfirm: () => {
+            if (activeDraftContext.current !== draftContext) {
+              showNotice('error', 'The pipeline changed. Start the run again to check the current draft.')
+              return
+            }
+            void runCheckedDraft(saveFirst)
+          },
+        })
         return
       }
-      await runDraft()
+      if (saveFirst) await proceedWithRun()
+      else await runDraft()
     } catch (err) {
-      showNotice('error', errorMessage(err, 'Could not validate the pipeline'), 'run-draft')
+      if (activeDraftContext.current === draftContext) {
+        showNotice('error', errorMessage(err, 'Could not validate the pipeline'), saveFirst ? 'start-run' : 'run-draft')
+      }
     } finally {
+      draftActionPending.current = false
       setCheckingDraftRun(false)
     }
   }
+
+  async function runCheckedDraft(saveFirst: boolean) {
+    if (draftActionPending.current) return
+    draftActionPending.current = true
+    setCheckingDraftRun(true)
+    try {
+      if (saveFirst) await proceedWithRun()
+      else await runDraft()
+    } finally {
+      draftActionPending.current = false
+      setCheckingDraftRun(false)
+    }
+  }
+
+  const startRunFlow = () => void validateAndRun(true)
+  const startDraftRunFlow = () => void validateAndRun(false)
 
   async function cancelActive() {
     if (!runId) return
@@ -607,14 +706,11 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }, [canUseArtifact, selectedNodeId, showNotice, updateConfig])
 
   const focusIssue = useCallback((issue: ValidationIssue) => {
-    if (!issue.block) {
-      setSelection(null)
-      setPortFocus(null)
-      setRightOpen(true)
-      return
-    }
+    if (!issue.block || !latestNodes.current.some((node) => node.id === issue.block)) return
     setSelection({ kind: 'node', id: issue.block })
     setPortFocus(issue.port ? { block: issue.block, port: issue.port, side: issue.side ?? 'input' } : null)
+    const field = issue.field_path?.[0]
+    setIssueFocus({ block: issue.block, field: typeof field === 'string' ? field : null })
     setRightOpen(true)
   }, [])
 
@@ -661,6 +757,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   function select(next: CanvasSelection) {
     setSelection(next)
     setPortFocus(null)
+    setIssueFocus(null)
   }
 
   function clearSelection() {
@@ -680,7 +777,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       const modifier = event.metaKey || event.ctrlKey
       const key = event.key.toLowerCase()
       if (modifier && key === 'k') { event.preventDefault(); setDialog({ kind: 'command' }); return }
-      if (modifier && key === 's') { event.preventDefault(); void persistDraft(true); return }
+      if (modifier && key === 's') { event.preventDefault(); void saveDraft(); return }
       if (modifier && key === 'enter') { event.preventDefault(); void startDraftRunFlow(); return }
       if (modifier && key === 'b') { event.preventDefault(); setLeftOpen((open) => !open); return }
       if (modifier && key === 'i') { event.preventDefault(); setRightOpen((open) => !open); return }
@@ -714,16 +811,17 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     running,
     live: live.live && running,
     connecting: live.connecting,
-    validation,
+    validation: visibleReport,
     visibleIssues,
-    validating,
-    validationError,
+    validating: !runStartReport && validating,
+    validationError: runStartReport ? null : validationError,
     displayNodes,
     selectedNode,
     selectedEdge,
     selectedSlot,
     selection,
     portFocus,
+    issueFocus: issueFocus?.block === selectedNode?.id ? issueFocus : null,
     preview,
     dialog,
     section,
@@ -738,7 +836,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     canUseArtifact,
     nodeCount: nodes.length,
     edgeCount: edges.length,
-    saving: savePipeline.isPending,
+    saving: checkingSave || savePipeline.isPending,
     starting: checkingDraftRun || startRun.isPending,
     leftPanel,
     rightPanel,
@@ -766,10 +864,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     applyLayout,
     undoLayout,
     toggleEdgeStyle,
-    saveDraft: () => void persistDraft(true),
-    persistDraft,
-    proceedWithRun,
-    runDraft,
+    saveDraft,
     startRunFlow,
     startDraftRunFlow,
     cancelActive,
@@ -785,6 +880,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     renamePipeline,
     useArtifactId,
     focusIssue,
+    canFocusRunBlock,
     newPipeline,
     openNewPipelineDialog,
     openRenamePipelineDialog,

@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from operad_studio.blocks.types import DataType
 
@@ -53,6 +53,11 @@ class BlockDefinition(BaseModel):
     config_schema: dict[str, Any] = Field(
         default_factory=lambda: {"type": "object", "properties": {}}
     )
+    _config_model: type[BaseModel] | None = PrivateAttr(default=None)
+
+    @property
+    def config_model(self) -> type[BaseModel] | None:
+        return self._config_model
 
     @model_validator(mode="after")
     def _unique_port_names(self) -> BlockDefinition:
@@ -77,7 +82,7 @@ class BlockDefinition(BaseModel):
         description: str = "",
     ) -> BlockDefinition:
         """Build a definition whose config schema is a Pydantic model's JSON Schema."""
-        return cls(
+        definition = cls(
             id=id,
             name=name,
             version=version,
@@ -86,6 +91,8 @@ class BlockDefinition(BaseModel):
             outputs=outputs,
             config_schema=config_model.model_json_schema(),
         )
+        definition._config_model = config_model
+        return definition
 
 
 class BlockRunner(Protocol):
