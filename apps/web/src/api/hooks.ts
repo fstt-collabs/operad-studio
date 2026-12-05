@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from './client'
+import { api, ApiError } from './client'
 import { queryKeys } from './keys'
 import type { CreateDataFileRequest, CreatePipelineRequest, PipelineDetail } from './types'
 
@@ -98,6 +98,32 @@ export function useStartRun(projectId: string) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: api.runs.start,
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.projectContext(projectId) })
+    },
+  })
+}
+
+export function useRunDefinition(runId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.runDefinition(runId ?? ''),
+    enabled: runId !== null,
+    staleTime: Infinity,
+    queryFn: async () => {
+      try {
+        return (await api.runs.snapshot(runId as string)).definition
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null
+        throw error
+      }
+    },
+  })
+}
+
+export function useRerunSnapshot(projectId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: api.runs.rerun,
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: queryKeys.projectContext(projectId) })
     },
