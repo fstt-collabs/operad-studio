@@ -7,6 +7,7 @@ from inspect import Parameter
 
 from operad_studio.blocks.artifacts import ARTIFACT_BLOCKS, ARTIFACT_RUNNERS
 from operad_studio.blocks.builtins import BUILTIN_BLOCKS, BUILTIN_RUNNERS
+from operad_studio.blocks.comparison import COMPARE_MODELS, run_compare_models
 from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike
 from operad_studio.blocks.dataset import DATASET_BLOCKS, DATASET_RUNNERS
 from operad_studio.blocks.deep_learning import DEEP_LEARNING_BLOCKS, DEEP_LEARNING_RUNNERS
@@ -16,6 +17,7 @@ from operad_studio.blocks.deep_learning_data import (
 )
 from operad_studio.blocks.diagnostics import DIAGNOSTIC_BLOCKS, DIAGNOSTIC_RUNNERS
 from operad_studio.blocks.evaluation import EVAL_BLOCKS, EVAL_RUNNERS
+from operad_studio.blocks.fitted_preprocessing import FIT_SCALER, run_fit_scaler
 from operad_studio.blocks.inference import INFERENCE_BLOCKS, INFERENCE_RUNNERS
 from operad_studio.blocks.preprocessing import PREPROCESSING_BLOCKS, PREPROCESSING_RUNNERS
 from operad_studio.blocks.real import REAL_BLOCKS, REAL_RUNNERS
@@ -75,12 +77,14 @@ def builtin_registry() -> BlockRegistry:
         *REAL_BLOCKS,
         *DATASET_BLOCKS,
         *PREPROCESSING_BLOCKS,
+        FIT_SCALER,
         *DEEP_LEARNING_BLOCKS,
         *DEEP_LEARNING_DATA_BLOCKS,
         *VIZ_BLOCKS,
         *DIAGNOSTIC_BLOCKS,
         *ARTIFACT_BLOCKS,
         *EVAL_BLOCKS,
+        COMPARE_MODELS,
         *SUPERVISED_BLOCKS,
         *UNSUPERVISED_BLOCKS,
         *INFERENCE_BLOCKS,
@@ -155,12 +159,14 @@ def builtin_runner_registry() -> BlockRunnerRegistry:
         **REAL_RUNNERS,
         **DATASET_RUNNERS,
         **PREPROCESSING_RUNNERS,
+        FIT_SCALER.id: run_fit_scaler,
         **DEEP_LEARNING_RUNNERS,
         **DEEP_LEARNING_DATA_RUNNERS,
         **VIZ_RUNNERS,
         **DIAGNOSTIC_RUNNERS,
         **ARTIFACT_RUNNERS,
         **EVAL_RUNNERS,
+        COMPARE_MODELS.id: run_compare_models,
         **SUPERVISED_RUNNERS,
         **UNSUPERVISED_RUNNERS,
         **INFERENCE_RUNNERS,

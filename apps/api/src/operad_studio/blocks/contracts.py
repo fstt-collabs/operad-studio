@@ -6,7 +6,14 @@ import re
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    field_validator,
+    model_validator,
+)
 
 from operad_studio.blocks.types import DataType
 
@@ -48,6 +55,7 @@ class BlockDefinition(BaseModel):
     name: str = Field(min_length=1)
     version: str = Field(min_length=1)
     description: str = ""
+    category: str | None = Field(default=None, min_length=1)
     inputs: tuple[Port, ...] = ()
     outputs: tuple[Port, ...] = ()
     config_schema: dict[str, Any] = Field(
@@ -58,6 +66,13 @@ class BlockDefinition(BaseModel):
     @property
     def config_model(self) -> type[BaseModel] | None:
         return self._config_model
+
+    @field_validator("category")
+    @classmethod
+    def _category_has_no_surrounding_whitespace(cls, category: str | None) -> str | None:
+        if category is not None and (not category.strip() or category != category.strip()):
+            raise ValueError("category must be non-empty and have no surrounding whitespace")
+        return category
 
     @model_validator(mode="after")
     def _unique_port_names(self) -> BlockDefinition:
@@ -77,6 +92,7 @@ class BlockDefinition(BaseModel):
         name: str,
         version: str,
         config_model: type[BaseModel],
+        category: str | None = None,
         inputs: tuple[Port, ...] = (),
         outputs: tuple[Port, ...] = (),
         description: str = "",
@@ -86,6 +102,7 @@ class BlockDefinition(BaseModel):
             id=id,
             name=name,
             version=version,
+            category=category,
             description=description,
             inputs=inputs,
             outputs=outputs,

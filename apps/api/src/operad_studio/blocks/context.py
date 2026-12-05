@@ -10,8 +10,8 @@ pipeline.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from operad_studio.artifacts.errors import ArtifactNotFoundError
@@ -20,6 +20,7 @@ from operad_studio.artifacts.models import ArtifactMetadata, ArtifactRef
 if TYPE_CHECKING:
     from operad_studio.api.data_file_store import DataFileStore
     from operad_studio.artifacts.store import ArtifactStore
+    from operad_studio.pipelines.models import InputBinding
     from operad_studio.runs.snapshots import InputKind
 
 
@@ -40,10 +41,16 @@ class BlockContext:
     data_files: DataFileStore | None = None
     artifacts: ArtifactStore | None = None
     record_input: Callable[[InputKind, str, str | None], None] | None = None
+    repeatable_inputs: Mapping[str, tuple[InputBinding, ...]] = field(default_factory=dict)
 
-    def for_block(self, block_id: str) -> BlockContext:
+    def for_block(
+        self,
+        block_id: str,
+        *,
+        repeatable_inputs: Mapping[str, tuple[InputBinding, ...]] | None = None,
+    ) -> BlockContext:
         """Return the same services bound to another block instance."""
-        return replace(self, block_id=block_id)
+        return replace(self, block_id=block_id, repeatable_inputs=repeatable_inputs or {})
 
     def read_data_file(self, file_id: str) -> bytes:
         """Read a file stored in the run's project, verifying its checksum."""

@@ -184,6 +184,7 @@ _DATA_OUTPUT = (Port(name="data", data_type=DATASET),)
 
 SELECT_COLUMNS = BlockDefinition.from_config_model(
     id="data.select_columns",
+    category="Data input",
     name="Select Columns",
     version="0.1.0",
     description="Keep selected dataset columns in the configured order.",
@@ -194,6 +195,7 @@ SELECT_COLUMNS = BlockDefinition.from_config_model(
 
 RENAME_COLUMNS = BlockDefinition.from_config_model(
     id="data.rename_columns",
+    category="Data input",
     name="Rename Columns",
     version="0.1.0",
     description="Rename dataset columns while preserving their values and order.",
@@ -204,6 +206,7 @@ RENAME_COLUMNS = BlockDefinition.from_config_model(
 
 DROP_COLUMNS = BlockDefinition.from_config_model(
     id="data.drop_columns",
+    category="Data input",
     name="Drop Columns",
     version="0.1.0",
     description="Remove selected columns from a dataset.",
@@ -214,6 +217,7 @@ DROP_COLUMNS = BlockDefinition.from_config_model(
 
 FILTER_ROWS = BlockDefinition.from_config_model(
     id="data.filter_rows",
+    category="Data input",
     name="Filter Rows",
     version="0.1.0",
     description="Keep rows whose selected column matches a comparison.",
@@ -224,6 +228,7 @@ FILTER_ROWS = BlockDefinition.from_config_model(
 
 HANDLE_MISSING = BlockDefinition.from_config_model(
     id="data.handle_missing",
+    category="Data input",
     name="Handle Missing Values",
     version="0.1.0",
     description="Drop rows with missing values or fill selected columns.",
@@ -234,6 +239,7 @@ HANDLE_MISSING = BlockDefinition.from_config_model(
 
 CAST_COLUMNS = BlockDefinition.from_config_model(
     id="data.cast_columns",
+    category="Data input",
     name="Cast Column Types",
     version="0.1.0",
     description="Convert selected columns to common pandas types.",
@@ -244,6 +250,7 @@ CAST_COLUMNS = BlockDefinition.from_config_model(
 
 ENCODE_CATEGORICAL = BlockDefinition.from_config_model(
     id="data.encode_categorical",
+    category="Data input",
     name="Encode Categorical Columns",
     version="0.1.0",
     description="Replace selected categorical columns with one-hot indicator columns.",
@@ -254,6 +261,7 @@ ENCODE_CATEGORICAL = BlockDefinition.from_config_model(
 
 DATE_FEATURES = BlockDefinition.from_config_model(
     id="data.date_features",
+    category="Data input",
     name="Derive Date Features",
     version="0.1.0",
     description="Add selected calendar and time features from a date column.",

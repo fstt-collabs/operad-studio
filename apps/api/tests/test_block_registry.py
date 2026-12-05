@@ -83,10 +83,12 @@ def test_builtin_registry_is_populated() -> None:
         "deep_learning.text_dataset",
         "deep_learning.transformer_train",
         "eval.classification_metrics",
+        "eval.compare_models",
         "eval.cross_validate",
         "eval.regression_metrics",
         "export.dataset",
         "export.file",
+        "features.fit_scaler",
         "features.scale",
         "model.agglomerative_clustering",
         "model.dbscan",
@@ -170,6 +172,7 @@ def test_builtin_runner_registry_is_populated() -> None:
             "data.join",
             "data.group_by",
             "export.dataset",
+            "features.fit_scaler",
             "features.scale",
             "model.load",
             "model.train",
@@ -194,6 +197,7 @@ def test_builtin_runner_registry_is_populated() -> None:
             "viz.line",
             "viz.correlation_heatmap",
             "eval.classification_metrics",
+            "eval.compare_models",
             "eval.regression_metrics",
             "eval.cross_validate",
             "model.linear_regression",
@@ -214,7 +218,7 @@ def test_builtin_runner_registry_is_populated() -> None:
             "model.transform",
         )
     )
-    assert len(registry) == 65
+    assert len(registry) == 67
     assert "test.number" in registry and "test.collect_numbers" in registry
     assert not any(registry.accepts_log(block_id) for block_id in ("source", "transform", "sink"))
 

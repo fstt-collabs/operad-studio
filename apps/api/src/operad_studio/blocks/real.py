@@ -76,6 +76,7 @@ class ExportDatasetConfig(ExportConfig):
 
 LOAD_CSV = BlockDefinition.from_config_model(
     id="data.load_csv",
+    category="Data input",
     name="Load CSV",
     version="0.1.0",
     description="Read a stored CSV data file into a dataset.",
@@ -85,6 +86,7 @@ LOAD_CSV = BlockDefinition.from_config_model(
 
 LOAD_JSON = BlockDefinition.from_config_model(
     id="data.load_json",
+    category="Data input",
     name="Load JSON",
     version="0.1.0",
     description="Read a stored JSON data file into a dataset.",
@@ -94,6 +96,7 @@ LOAD_JSON = BlockDefinition.from_config_model(
 
 LOAD_EXCEL = BlockDefinition.from_config_model(
     id="data.load_excel",
+    category="Data input",
     name="Load Excel",
     version="0.1.0",
     description="Read a sheet from a stored Excel workbook into a dataset.",
@@ -103,6 +106,7 @@ LOAD_EXCEL = BlockDefinition.from_config_model(
 
 SCALE = BlockDefinition.from_config_model(
     id="features.scale",
+    category="Prepare & transform",
     name="Scale columns",
     version="0.1.0",
     description="Scale the dataset's numeric columns.",
@@ -113,6 +117,7 @@ SCALE = BlockDefinition.from_config_model(
 
 TRAIN = BlockDefinition.from_config_model(
     id="model.train",
+    category="Train",
     name="Train model",
     version="0.1.0",
     description="Fit a linear regression and emit it as a model artifact.",
@@ -126,6 +131,7 @@ TRAIN = BlockDefinition.from_config_model(
 
 EXPORT = BlockDefinition.from_config_model(
     id="export.file",
+    category="Export",
     name="Export artifact",
     version="0.1.0",
     description="Write a stored artifact to app outputs or the current project.",
@@ -135,6 +141,7 @@ EXPORT = BlockDefinition.from_config_model(
 
 EXPORT_DATASET = BlockDefinition.from_config_model(
     id="export.dataset",
+    category="Export",
     name="Export dataset",
     version="0.1.0",
     description="Write a dataset as CSV, JSON, or Excel based on the file extension.",
