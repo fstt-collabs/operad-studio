@@ -49,6 +49,7 @@ import {
   type EdgeStyle,
 } from '@/lib/graph'
 import { isActiveStatus } from '@/lib/run'
+import { parsePipelineDefinition } from '@/lib/import'
 
 export type WorkspaceProps = {
   projectId: string
@@ -391,8 +392,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }
 
   function changeHistory(action: 'undo' | 'redo') {
-    if (action === 'undo') undo()
-    else redo()
+    const changed = action === 'undo' ? undo() : redo()
+    if (!changed) return
     setSelection(null)
     setPortFocus(null)
     setIssueFocus(null)
@@ -666,14 +667,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
         ? runDefinition.data
         : (await api.runs.snapshot(snapshotRunId)).definition
       if (window.location.hash !== route) return
-      const missing = definition.blocks.filter((block) => !definitions.has(block.block))
-      if (missing.length > 0) {
-        const blockIds = [...new Set(missing.map((block) => block.block))]
-        showNotice('error', `Unavailable blocks in the snapshot (${blockIds.join(', ')})`)
-        return
-      }
+      const validated = parsePipelineDefinition(JSON.stringify(definition), blocks)
       const open = () => {
-        if (window.location.hash === route) loadDraft(definition, definition.name, snapshotRunId)
+        if (window.location.hash === route) loadDraft(validated, validated.name, snapshotRunId)
       }
       if (latestDirty.current) {
         setDialog({
@@ -831,11 +827,11 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     })
   }, [commitGraph])
 
-  function select(next: CanvasSelection) {
+  const select = useCallback((next: CanvasSelection) => {
     setSelection(next)
     setPortFocus(null)
     setIssueFocus(null)
-  }
+  }, [])
 
   function clearSelection() {
     setSelection(null)

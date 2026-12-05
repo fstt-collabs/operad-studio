@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import {
   Background,
   Controls,
@@ -74,12 +74,18 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
   const [menuTarget, setMenuTarget] = useState<CanvasSelection>(null)
   const instance = useReactFlow<CanvasNode, Edge>()
   const empty = nodes.length === 0
-  const displayEdges = useMemo(() => {
-    if (!highlightedSlot) return edges
-    return edges.map((edge) => edge.id === highlightedSlot
-      ? { ...edge, className: 'slot-highlight', zIndex: 100 }
-      : edge)
-  }, [edges, highlightedSlot])
+  const displayEdges = useMemo(() => edges.map((edge) => ({
+    ...edge,
+    ...(edge.id === highlightedSlot ? { className: 'slot-highlight', zIndex: 100 } : {}),
+    domAttributes: {
+      ...edge.domAttributes,
+      onKeyDownCapture: (event: KeyboardEvent<SVGGElement>) => {
+        if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+          onSelect({ kind: 'edge', id: edge.id })
+        }
+      },
+    },
+  })), [edges, highlightedSlot, onSelect])
   const removeSlot = useCallback((id: string) => onRemove({ kind: 'edge', id }), [onRemove])
   const slotEdges = useMemo(() => {
     const byTarget = new Map<string, Edge[]>()
@@ -103,13 +109,20 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
     const inputGroups = node.data.definition.inputs.some((port) => port.repeatable)
       ? { edges: slotEdges.get(node.id) ?? [], moveSlot: onMoveSlot, removeSlot, highlightSlot: setHighlightedSlot }
       : undefined
-    if (!hasIssue && !focus && !issueFocus && !inputGroups) return node
     return {
       ...node,
       selected: issueFocus ? issueFocus.block === node.id : node.selected,
+      domAttributes: {
+        ...node.domAttributes,
+        onKeyDownCapture: (event: KeyboardEvent<HTMLDivElement>) => {
+          if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+            onSelect({ kind: 'node', id: node.id })
+          }
+        },
+      },
       data: { ...node.data, hasIssue, focusedPort: focus, inputGroups },
     }
-  }), [nodes, issueBlocks, portFocus, issueFocus, slotEdges, onMoveSlot, removeSlot])
+  }), [nodes, issueBlocks, portFocus, issueFocus, slotEdges, onMoveSlot, removeSlot, onSelect])
 
   useEffect(() => {
     if (!ready || empty) return
