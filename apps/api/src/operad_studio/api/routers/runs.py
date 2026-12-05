@@ -200,8 +200,10 @@ def rerun_snapshot(
         except UnknownBlockError:
             problems.append(f"Block {block.id!r} ({block.block}) is missing")
             continue
-        version = snapshot.block_versions[block.id]
-        if current != version:
+        version = snapshot.block_versions.get(block.id)
+        if version is None:
+            problems.append(f"Block {block.id!r} ({block.block}) has no recorded version")
+        elif current != version:
             problems.append(
                 f"Block {block.id!r} ({block.block}) changed from {version} to {current}"
             )
