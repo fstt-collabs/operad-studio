@@ -167,6 +167,7 @@ class KnnConfig(_SupervisedTrainConfig):
 
 LINEAR_REGRESSION = BlockDefinition.from_config_model(
     id="model.linear_regression",
+    category="Train",
     name="Linear Regression",
     version="0.1.0",
     description="Fit an ordinary least-squares linear regression model.",
@@ -177,6 +178,7 @@ LINEAR_REGRESSION = BlockDefinition.from_config_model(
 
 LOGISTIC_REGRESSION = BlockDefinition.from_config_model(
     id="model.logistic_regression",
+    category="Train",
     name="Logistic Regression",
     version="0.1.0",
     description="Fit a logistic regression classifier.",
@@ -187,6 +189,7 @@ LOGISTIC_REGRESSION = BlockDefinition.from_config_model(
 
 DECISION_TREE = BlockDefinition.from_config_model(
     id="model.decision_tree",
+    category="Train",
     name="Decision Tree",
     version="0.1.0",
     description="Fit a decision tree classifier or regressor.",
@@ -197,6 +200,7 @@ DECISION_TREE = BlockDefinition.from_config_model(
 
 RANDOM_FOREST = BlockDefinition.from_config_model(
     id="model.random_forest",
+    category="Train",
     name="Random Forest",
     version="0.1.0",
     description="Fit a random forest classifier or regressor.",
@@ -207,6 +211,7 @@ RANDOM_FOREST = BlockDefinition.from_config_model(
 
 GRADIENT_BOOSTING = BlockDefinition.from_config_model(
     id="model.gradient_boosting",
+    category="Train",
     name="Gradient Boosting",
     version="0.1.0",
     description="Fit a gradient boosting classifier or regressor.",
@@ -217,6 +222,7 @@ GRADIENT_BOOSTING = BlockDefinition.from_config_model(
 
 SVM = BlockDefinition.from_config_model(
     id="model.svm",
+    category="Train",
     name="Support Vector Machine",
     version="0.1.0",
     description="Fit a support vector classifier (SVC) or regressor (SVR).",
@@ -227,6 +233,7 @@ SVM = BlockDefinition.from_config_model(
 
 KNN = BlockDefinition.from_config_model(
     id="model.knn",
+    category="Train",
     name="k-Nearest Neighbors",
     version="0.1.0",
     description="Fit a k-nearest neighbors classifier or regressor.",

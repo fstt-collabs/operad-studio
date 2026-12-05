@@ -34,6 +34,7 @@ class TestNumberConfig(BaseModel):
 
 SOURCE = BlockDefinition.from_config_model(
     id="source",
+    category="Test",
     name="Source",
     version="0.1.0",
     description="Load a dataset from a file.",
@@ -43,6 +44,7 @@ SOURCE = BlockDefinition.from_config_model(
 
 TRANSFORM = BlockDefinition.from_config_model(
     id="transform",
+    category="Test",
     name="Transform",
     version="0.1.0",
     description="Transform a dataset.",
@@ -53,6 +55,7 @@ TRANSFORM = BlockDefinition.from_config_model(
 
 SINK = BlockDefinition.from_config_model(
     id="sink",
+    category="Test",
     name="Sink",
     version="0.1.0",
     description="Write a dataset to a file.",
@@ -62,6 +65,7 @@ SINK = BlockDefinition.from_config_model(
 
 TEST_NUMBER = BlockDefinition.from_config_model(
     id="test.number",
+    category="Test",
     name="Test Number",
     version="0.1.0",
     description="Emit a configurable number for testing a pipeline.",
@@ -71,6 +75,7 @@ TEST_NUMBER = BlockDefinition.from_config_model(
 
 TEST_COLLECT_NUMBERS = BlockDefinition(
     id="test.collect_numbers",
+    category="Test",
     name="Test Collect Numbers",
     version="0.1.0",
     description="Collect numbers in slot order, with an optional first number.",

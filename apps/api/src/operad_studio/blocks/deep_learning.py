@@ -157,6 +157,7 @@ class LoadCheckpointConfig(BaseModel):
 
 MLP_TRAIN = BlockDefinition.from_config_model(
     id="deep_learning.mlp_train",
+    category="Deep learning",
     name="Train tabular MLP",
     version="0.1.0",
     description="Fit a feed-forward neural network on tabular data and persist it as a checkpoint.",
@@ -170,6 +171,7 @@ MLP_TRAIN = BlockDefinition.from_config_model(
 
 MLP_PREDICT = BlockDefinition.from_config_model(
     id="deep_learning.mlp_predict",
+    category="Deep learning",
     name="Predict with tabular MLP",
     version="0.1.0",
     description="Run inference with a trained MLP and append predictions to the dataset.",
@@ -183,6 +185,7 @@ MLP_PREDICT = BlockDefinition.from_config_model(
 
 CNN_TRAIN = BlockDefinition.from_config_model(
     id="deep_learning.cnn_train",
+    category="Deep learning",
     name="Train CNN",
     version="0.1.0",
     description="Fit a CNN on tabular features or a labeled image dataset and save a checkpoint.",
@@ -196,6 +199,7 @@ CNN_TRAIN = BlockDefinition.from_config_model(
 
 TRANSFORMER_TRAIN = BlockDefinition.from_config_model(
     id="deep_learning.transformer_train",
+    category="Deep learning",
     name="Train Transformer",
     version="0.1.0",
     description="Fit a Transformer encoder on tabular features or a labeled text dataset.",
@@ -209,6 +213,7 @@ TRANSFORMER_TRAIN = BlockDefinition.from_config_model(
 
 LOAD_CHECKPOINT = BlockDefinition.from_config_model(
     id="deep_learning.load_checkpoint",
+    category="Artifacts",
     name="Load model checkpoint",
     version="0.1.0",
     description="Restore a neural network model from a checkpoint artifact.",
