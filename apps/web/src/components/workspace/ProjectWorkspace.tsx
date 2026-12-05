@@ -156,6 +156,7 @@ function WorkspaceLayout() {
                   onToggle={ws.toggleBottomCollapsed}
                   onClose={ws.hideBottom}
                   onFocusIssue={ws.focusIssue}
+                  canFocusRunBlock={ws.canFocusRunBlock}
                 />
               )}
               {!ws.bottomOpen && (
