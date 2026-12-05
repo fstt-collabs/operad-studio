@@ -182,6 +182,7 @@ function WorkspaceLayout() {
                   selectedNode={ws.selectedNode}
                   selectedEdge={ws.selectedEdge}
                   selectedSlot={ws.selectedSlot}
+                  issues={ws.visibleIssues}
                   issueFocus={ws.issueFocus}
                   onAddBlock={ws.addBlock}
                   onUpdateConfig={ws.updateConfig}
