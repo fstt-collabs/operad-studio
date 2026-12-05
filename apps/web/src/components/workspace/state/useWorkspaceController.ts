@@ -12,6 +12,8 @@ import {
   usePipeline,
   useProjectContext,
   useRenameProject,
+  useRerunSnapshot,
+  useRunDefinition,
   useSavePipeline,
   useStartRun,
 } from '@/api/hooks'
@@ -45,6 +47,7 @@ import {
   type EdgeStyle,
 } from '@/lib/graph'
 import { isActiveStatus } from '@/lib/run'
+import { parsePipelineDefinition } from '@/lib/import'
 
 export type WorkspaceProps = {
   projectId: string
@@ -74,6 +77,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const deleteProject = useDeleteProject()
   const renameProject = useRenameProject(projectId)
   const startRun = useStartRun(projectId)
+  const rerun = useRerunSnapshot(projectId)
   const [checkingDraftRun, setCheckingDraftRun] = useState(false)
   const [checkingSave, setCheckingSave] = useState(false)
   const draftActionPending = useRef(false)
@@ -145,16 +149,28 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     activeDraftContext.current = draftContext
   }, [draftContext])
   const dirty = savedSnapshot === null || draftSnapshot !== savedSnapshot
+  const latestDirty = useRef(dirty)
+  useLayoutEffect(() => { latestDirty.current = dirty }, [dirty])
   const run = live.run
   const running = live.running
   const savedPipelineAtRun = run?.pipeline_id && run.pipeline_id === pipelineId && !dirty &&
     pipelineQuery.data?.id === pipelineId && run.started_at &&
     Date.parse(pipelineQuery.data.updated_at) <= Date.parse(run.started_at)
   const startedDraft = run && startedDrafts.get(run.id)
+  const runDefinition = useRunDefinition(startedDraft ? null : run?.id ?? null).data
+  const recordedDraft = useMemo(() => {
+    if (!runDefinition || !blocks.length) return null
+    const graph = definitionToGraph(runDefinition, blocks)
+    if (graph.nodes.length !== runDefinition.blocks.length || graph.edges.length !== runDefinition.links.length) {
+      return null
+    }
+    return JSON.stringify(graphToDefinition(runDefinition.name, graph.nodes, graph.edges))
+  }, [runDefinition, blocks])
+  const historyMatchesCanvas = runDefinition === null ? Boolean(savedPipelineAtRun) : recordedDraft === draftSnapshot
   const runMatchesCanvas = run && (startedDraft
     ? startedDraft.projectId === projectId && startedDraft.pipelineId === pipelineId &&
       startedDraft.draftSnapshot === draftSnapshot
-    : Boolean(savedPipelineAtRun))
+    : historyMatchesCanvas)
   const canFocusRunBlock = useCallback(
     (block: string) => Boolean(runMatchesCanvas) && nodes.some((node) => node.id === block),
     [runMatchesCanvas, nodes],
@@ -163,7 +179,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const visibleReport = runStartReport ?? validation
   const visibleIssues = useMemo(() => visibleReport?.issues ?? [], [visibleReport])
 
-  const displayNodes = useMemo(() => decorateNodes(nodes, run?.blocks ?? []), [nodes, run?.blocks])
+  const canvasRunBlocks = runMatchesCanvas ? run?.blocks : undefined
+  const displayNodes = useMemo(() => decorateNodes(nodes, canvasRunBlocks ?? []), [nodes, canvasRunBlocks])
   const selectedNode = selection?.kind === 'node' ? displayNodes.find((node) => node.id === selection.id) ?? null : null
   const selectedEdge = selection?.kind === 'edge' ? edges.find((edge) => edge.id === selection.id) ?? null : null
   const selectedSlotGroup = selectedEdge && typeof selectedEdge.data?.slot === 'string'
@@ -640,6 +657,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setSavedSnapshot(null)
     setSelection(null)
     setPortFocus(null)
+    setPreviousPositions(null)
     setRightOpen(true)
     updateRoute({ pipeline: 'new', run: null })
   }
@@ -648,6 +666,44 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     if (id === pipelineId) return
     switchPipeline(id)
   }, [pipelineId, switchPipeline])
+
+  async function openRunSnapshot(runId: string) {
+    const route = window.location.hash
+    try {
+      const snapshot = await api.runs.snapshot(runId)
+      if (window.location.hash !== route) return
+      const definition = parsePipelineDefinition(JSON.stringify(snapshot.definition), blocks)
+      const open = () => {
+        if (window.location.hash === route) importDefinition(definition)
+      }
+      if (latestDirty.current) {
+        setDialog({
+          kind: 'confirm',
+          title: 'Unsaved changes',
+          message: 'Discard unsaved changes and open the run snapshot as a draft?',
+          confirmLabel: 'Open snapshot',
+          onConfirm: open,
+        })
+      } else {
+        open()
+      }
+    } catch (err) {
+      showNotice('error', errorMessage(err, 'Could not open the run snapshot'), 'open-run-snapshot')
+    }
+  }
+
+  async function rerunSnapshot(runId: string) {
+    if (rerun.isPending) return
+    const route = window.location.hash
+    try {
+      const started = await rerun.mutateAsync(runId)
+      if (window.location.hash !== route) return
+      showBottom()
+      updateRoute({ run: started.run_id, bottom: 'logs' })
+    } catch (err) {
+      showNotice('error', errorMessage(err, 'Could not rerun the snapshot'), 'rerun-snapshot')
+    }
+  }
 
   const openFile = useCallback((file: DataFileInfo) => {
     setPreview({ kind: 'file', id: file.id, name: file.name })
@@ -895,6 +951,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     openFile,
     previewArtifact,
     openRun,
+    openRunSnapshot,
+    rerunSnapshot,
+    rerunningSnapshot: rerun.isPending,
     renamePipeline,
     useArtifactId,
     focusIssue,
