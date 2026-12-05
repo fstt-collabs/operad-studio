@@ -121,6 +121,7 @@ function WorkspaceLayout() {
                   progress={runInfo ? { done: runInfo.done, total: runInfo.total } : null}
                   resetKey={ws.pipelineId ?? 'new'}
                   portFocus={ws.portFocus}
+                  issueFocus={ws.issueFocus}
                   onNodesChange={ws.onNodesChange}
                   onEdgesChange={ws.onEdgesChange}
                   onConnect={ws.connect}
