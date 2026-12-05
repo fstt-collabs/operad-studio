@@ -180,6 +180,7 @@ function WorkspaceLayout() {
                   selection={ws.selection}
                   selectedNode={ws.selectedNode}
                   selectedEdge={ws.selectedEdge}
+                  issueFocus={ws.issueFocus}
                   onAddBlock={ws.addBlock}
                   onUpdateConfig={ws.updateConfig}
                   onRemove={ws.removeSelection}
