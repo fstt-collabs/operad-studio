@@ -67,38 +67,6 @@ export function defaultConfig(definition: BlockDefinition): Record<string, unkno
 }
 
 export function groupBlocks(blocks: BlockDefinition[]): BlockGroup[] {
-  const groups = new Map<string, BlockDefinition[]>()
-  const add = (label: string, block: BlockDefinition) => {
-    const current = groups.get(label) ?? []
-    current.push(block)
-    groups.set(label, current)
-  }
-  for (const block of blocks) {
-    const prefix = block.id.split('.')[0]
-    if (prefix === 'test' || ['source', 'transform', 'sink'].includes(block.id)) {
-      add('Test', block)
-    } else if (prefix === 'artifact' || block.id === 'model.load' || block.id === 'deep_learning.load_checkpoint') {
-      add('Artifacts', block)
-    } else if (prefix === 'eval') {
-      add('Evaluation', block)
-    } else if (prefix === 'viz') {
-      add('Visualization', block)
-    } else if (prefix === 'export') {
-      add('Export', block)
-    } else if (prefix === 'deep_learning') {
-      add('Deep learning', block)
-    } else if (prefix === 'model' && /predict|transform/.test(block.id)) {
-      add('Inference', block)
-    } else if (prefix === 'model') {
-      add('Train', block)
-    } else if (prefix === 'data') {
-      add('Data input', block)
-    } else if (prefix === 'features') {
-      add('Prepare & transform', block)
-    } else {
-      add('Other', block)
-    }
-  }
   const order = [
     'Data input',
     'Prepare & transform',
@@ -112,6 +80,16 @@ export function groupBlocks(blocks: BlockDefinition[]): BlockGroup[] {
     'Test',
     'Other',
   ]
+  const groups = new Map<string, BlockDefinition[]>()
+  const add = (label: string, block: BlockDefinition) => {
+    const current = groups.get(label) ?? []
+    current.push(block)
+    groups.set(label, current)
+  }
+  for (const block of blocks) {
+    const category = block.category && order.includes(block.category) ? block.category : 'Other'
+    add(category, block)
+  }
   return order.flatMap((label) => {
     const entries = groups.get(label)
     return entries ? [{ label, blocks: entries }] : []

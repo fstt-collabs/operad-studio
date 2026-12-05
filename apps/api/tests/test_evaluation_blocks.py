@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
+import numpy as np
 import pandas as pd
 import pytest
 from sklearn.datasets import make_classification, make_regression
+from sklearn.dummy import DummyRegressor
+from sklearn.exceptions import UndefinedMetricWarning
 from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.preprocessing import StandardScaler
 from sklearn.tree import DecisionTreeClassifier
 
 from operad_studio.blocks import builtin_registry
@@ -216,6 +222,8 @@ def test_cross_validate_classification(classification_data: Dataset) -> None:
     assert "accuracy_mean" in metrics.values
     assert "accuracy_std" in metrics.values
     assert metrics.values["accuracy_mean"] is not None and metrics.values["accuracy_mean"] > 0.7
+    assert metrics.values["successful_folds"] == 3
+    assert metrics.values["failed_folds"] == 0
     assert any("running 3-fold cross-validation" in log for log in logs)
 
 
@@ -310,15 +318,136 @@ def test_cross_validate_with_feature_subset(classification_data: Dataset) -> Non
     assert metrics.values["accuracy_mean"] is not None and metrics.values["accuracy_mean"] > 0.5
 
 
-def test_cross_validate_neg_scoring_strips_prefix_cleanly(regression_data: Dataset) -> None:
+@pytest.mark.parametrize(
+    ("metric", "expected_mean", "expected_std"),
+    [("mean_squared_error", 21.0, 16.0), ("mean_absolute_error", 4.0, 2.0)],
+)
+def test_cross_validate_reports_losses_with_positive_sign(
+    metric: str, expected_mean: float, expected_std: float
+) -> None:
+    data = Dataset(pd.DataFrame({"x": [0, 1, 2, 3], "target": [1, 3, 5, 7]}))
+    logs: list[str] = []
     result = run_cross_validate(
-        config={"target": "target", "cv": 3, "scoring": "neg_mean_squared_error"},
-        inputs={"model": Model(estimator=LinearRegression()), "data": regression_data},
-        log=lambda _: None,
+        config={"target": "target", "cv": 2, "scoring": f"neg_{metric}"},
+        inputs={"model": Model(DummyRegressor(strategy="constant", constant=0)), "data": data},
+        log=logs.append,
     )
     metrics = result["metrics"]
-    assert "mean_squared_error_mean" in metrics.values
-    assert "mean_squared_error_std" in metrics.values
+    assert metrics.values == {
+        f"{metric}_mean": expected_mean,
+        f"{metric}_std": expected_std,
+        "successful_folds": 2,
+        "failed_folds": 0,
+    }
+    assert f"{metric}: mean={expected_mean:.4f} std={expected_std:.4f}" in logs
+
+
+def test_cross_validate_omits_undefined_fold_scores_from_the_summary() -> None:
+    data = Dataset(pd.DataFrame({"x": [0, 1, 2, 3], "target": [0, 2, 4, 6]}))
+    logs: list[str] = []
+    estimator = LinearRegression()
+    with pytest.warns(UndefinedMetricWarning):
+        result = run_cross_validate(
+            config={"target": "target", "cv": 3, "scoring": "r2"},
+            inputs={"model": Model(estimator), "data": data},
+            log=logs.append,
+        )
+    assert result["metrics"].values == {
+        "r2_mean": 1.0,
+        "r2_std": 0.0,
+        "successful_folds": 1,
+        "failed_folds": 2,
+    }
+    assert any("Fold 2 failed during scoring" in line and "non-finite" in line for line in logs)
+    assert any("Fold 3 failed during scoring" in line and "non-finite" in line for line in logs)
+    assert not hasattr(estimator, "coef_")
+
+
+def test_cross_validate_reports_counts_when_all_fits_fail() -> None:
+    data = Dataset(pd.DataFrame({"x": [0, 1, 2, 3, 4, 5], "target": [0] * 6}))
+    logs: list[str] = []
+    result = run_cross_validate(
+        config={"target": "target", "cv": 3},
+        inputs={"model": Model(LogisticRegression()), "data": data},
+        log=logs.append,
+    )
+    assert result["metrics"].as_record()["values"] == {
+        "accuracy_mean": None,
+        "accuracy_std": None,
+        "successful_folds": 0,
+        "failed_folds": 3,
+    }
+    assert sum("failed during fit" in line for line in logs) == 3
+    assert "accuracy: no valid fold scores" in logs
+
+
+def test_cross_validate_rejects_impossible_split() -> None:
+    data = Dataset(pd.DataFrame({"x": [0, 1], "target": [0, 1]}))
+    with pytest.raises(ValueError, match="number of splits"):
+        run_cross_validate(
+            config={"target": "target", "cv": 3, "scoring": "r2"},
+            inputs={"model": Model(LinearRegression()), "data": data},
+            log=lambda _: None,
+        )
+
+
+def test_cross_validate_refits_preprocessing_on_training_rows_only() -> None:
+    class TrackingScaler(StandardScaler):
+        fit_rows: ClassVar[list[tuple[int, ...]]] = []
+
+        def fit(self, X, y=None, sample_weight=None):
+            assert list(X.columns) == ["x"]
+            self.fit_rows.append(tuple(X.index))
+            return super().fit(X, y, sample_weight=sample_weight)
+
+    frame = pd.DataFrame({"raw": [1, 0, 2, 1, 2, 1], "x": [0, 1, 2, 3, 4, 100]})
+    frame["target"] = 2 * frame["x"] + frame["raw"]
+    scaler = TrackingScaler().fit(pd.DataFrame({"x": [1000, 2000]}, index=[10, 11]))
+    result = run_cross_validate(
+        config={"target": "target", "cv": 3, "scoring": "r2"},
+        inputs={
+            "model": Model(LinearRegression()),
+            "data": Dataset(frame),
+            "preprocessor": Model(scaler),
+        },
+        log=lambda _: None,
+    )
+
+    assert result["metrics"].values["r2_mean"] == pytest.approx(1.0)
+    assert TrackingScaler.fit_rows == [(10, 11), (2, 3, 4, 5), (0, 1, 4, 5), (0, 1, 2, 3)]
+    assert scaler.mean_ == pytest.approx([1500])
+
+
+def test_cross_validate_rejects_preprocessor_fitted_on_wrong_feature_count() -> None:
+    frame = pd.DataFrame({"x": [0, 1, 2], "y": [3, 4, 5], "z": [6, 7, 8], "target": [1, 2, 3]})
+    scaler = StandardScaler().fit(np.zeros((3, 2)))
+    with pytest.raises(ValueError, match="fitted on 2 features without column names"):
+        run_cross_validate(
+            config={"target": "target", "cv": 2, "scoring": "r2"},
+            inputs={
+                "model": Model(LinearRegression()),
+                "data": Dataset(frame),
+                "preprocessor": Model(scaler),
+            },
+            log=lambda _: None,
+        )
+
+
+def test_cross_validate_rejects_preprocessor_that_needs_the_target() -> None:
+    frame = pd.DataFrame({"x": [0, 1, 2], "target": [1, 2, 3]})
+    scaler = StandardScaler().fit(frame)
+    with pytest.raises(
+        ValueError, match="preprocessor columns missing from evaluation features: target"
+    ):
+        run_cross_validate(
+            config={"target": "target", "cv": 2, "scoring": "r2"},
+            inputs={
+                "model": Model(LinearRegression()),
+                "data": Dataset(frame),
+                "preprocessor": Model(scaler),
+            },
+            log=lambda _: None,
+        )
 
 
 def test_evaluation_pipeline_wiring() -> None:

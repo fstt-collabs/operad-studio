@@ -13,6 +13,7 @@ import {
   useProjectContext,
   useRenameProject,
   useRerunSnapshot,
+  useRunDefinition,
   useSavePipeline,
   useStartRun,
 } from '@/api/hooks'
@@ -154,10 +155,20 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     pipelineQuery.data?.id === pipelineId && run.started_at &&
     Date.parse(pipelineQuery.data.updated_at) <= Date.parse(run.started_at)
   const startedDraft = run && startedDrafts.get(run.id)
+  const runDefinition = useRunDefinition(startedDraft ? null : run?.id ?? null).data
+  const recordedDraft = useMemo(() => {
+    if (!runDefinition || !blocks.length) return null
+    const graph = definitionToGraph(runDefinition, blocks)
+    if (graph.nodes.length !== runDefinition.blocks.length || graph.edges.length !== runDefinition.links.length) {
+      return null
+    }
+    return JSON.stringify(graphToDefinition(runDefinition.name, graph.nodes, graph.edges))
+  }, [runDefinition, blocks])
+  const historyMatchesCanvas = runDefinition === null ? Boolean(savedPipelineAtRun) : recordedDraft === draftSnapshot
   const runMatchesCanvas = run && (startedDraft
     ? startedDraft.projectId === projectId && startedDraft.pipelineId === pipelineId &&
       startedDraft.draftSnapshot === draftSnapshot
-    : Boolean(savedPipelineAtRun))
+    : historyMatchesCanvas)
   const canFocusRunBlock = useCallback(
     (block: string) => Boolean(runMatchesCanvas) && nodes.some((node) => node.id === block),
     [runMatchesCanvas, nodes],
@@ -166,7 +177,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const visibleReport = runStartReport ?? validation
   const visibleIssues = useMemo(() => visibleReport?.issues ?? [], [visibleReport])
 
-  const displayNodes = useMemo(() => decorateNodes(nodes, run?.blocks ?? []), [nodes, run?.blocks])
+  const canvasRunBlocks = runMatchesCanvas ? run?.blocks : undefined
+  const displayNodes = useMemo(() => decorateNodes(nodes, canvasRunBlocks ?? []), [nodes, canvasRunBlocks])
   const selectedNode = selection?.kind === 'node' ? displayNodes.find((node) => node.id === selection.id) ?? null : null
   const selectedEdge = selection?.kind === 'edge' ? edges.find((edge) => edge.id === selection.id) ?? null : null
   const selectedSlotGroup = selectedEdge && typeof selectedEdge.data?.slot === 'string'
@@ -640,10 +652,14 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }, [pipelineId, switchPipeline])
 
   async function openRunSnapshot(runId: string) {
+    const route = window.location.hash
     try {
       const snapshot = await api.runs.snapshot(runId)
+      if (window.location.hash !== route) return
       const definition = parsePipelineDefinition(JSON.stringify(snapshot.definition), blocks)
-      const open = () => importDefinition(definition)
+      const open = () => {
+        if (window.location.hash === route) importDefinition(definition)
+      }
       if (latestDirty.current) {
         setDialog({
           kind: 'confirm',
@@ -662,8 +678,10 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
 
   async function rerunSnapshot(runId: string) {
     if (rerun.isPending) return
+    const route = window.location.hash
     try {
       const started = await rerun.mutateAsync(runId)
+      if (window.location.hash !== route) return
       showBottom()
       updateRoute({ run: started.run_id, bottom: 'logs' })
     } catch (err) {

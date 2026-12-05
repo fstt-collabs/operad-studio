@@ -147,6 +147,7 @@ _SPLIT_OUTPUTS = (Port(name="train", data_type=DATASET), Port(name="test", data_
 
 TRAIN_TEST_SPLIT = BlockDefinition.from_config_model(
     id="data.train_test_split",
+    category="Data input",
     name="Train/Test Split",
     version="0.1.0",
     description="Split a dataset into train and test subsets.",
@@ -157,6 +158,7 @@ TRAIN_TEST_SPLIT = BlockDefinition.from_config_model(
 
 K_FOLD_SPLIT = BlockDefinition.from_config_model(
     id="data.k_fold_split",
+    category="Data input",
     name="K-Fold Split",
     version="0.1.0",
     description="Select one train/test partition from a k-fold dataset split.",
@@ -167,6 +169,7 @@ K_FOLD_SPLIT = BlockDefinition.from_config_model(
 
 SAMPLE = BlockDefinition.from_config_model(
     id="data.sample",
+    category="Data input",
     name="Sample Rows",
     version="0.1.0",
     description="Select a reproducible random sample of rows from a dataset.",
@@ -177,6 +180,7 @@ SAMPLE = BlockDefinition.from_config_model(
 
 JOIN = BlockDefinition.from_config_model(
     id="data.join",
+    category="Data input",
     name="Join Datasets",
     version="0.1.0",
     description="Join two datasets using shared keys or separate keys for each side.",
@@ -187,6 +191,7 @@ JOIN = BlockDefinition.from_config_model(
 
 GROUP_BY = BlockDefinition.from_config_model(
     id="data.group_by",
+    category="Data input",
     name="Group By",
     version="0.1.0",
     description="Aggregate dataset columns within groups.",
