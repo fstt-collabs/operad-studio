@@ -75,7 +75,7 @@ A `tensor_dataset` port carries a `TensorDataset` with a batch of PyTorch featur
 | `model.transform` | Applies a fitted transformer to the selected features while keeping other columns. |
 | `eval.classification_metrics` | Computes classification scores (accuracy, precision, recall, F1, ROC-AUC) for a fitted model. |
 | `eval.regression_metrics` | Computes regression scores (MAE, MSE, RMSE, R², MAPE) for a fitted regressor. |
-| `eval.cross_validate` | Evaluates an estimator via k-fold cross-validation and reports mean and std. |
+| `eval.cross_validate` | Reports successful and failed folds, plus the mean and standard deviation of valid scores. |
 | `export.file` | Writes an artifact's bytes to app outputs or to the project. |
 | `export.dataset` | Writes a dataset as CSV, JSON, or XLSX to app outputs or to the project. |
 | `test.number` | Emits a configured number for wiring and repeatable-input checks. |
@@ -123,6 +123,8 @@ Connect a trained or reloaded `Model` and an input `Dataset` to `model.predict`,
 `model.predict` keeps the input rows and columns and appends `prediction` or the configured `prediction_column`. `model.predict_proba` keeps the same rows and columns and appends one column per class, using `probability_prefix` (default `probability_`) followed by the class label. The classifier must expose `predict_proba`. Both blocks reject output names that already exist in the dataset.
 
 `model.transform` calls the fitted estimator's `transform` method. The output keeps the input row index and any unselected columns, then adds the transformed feature columns. Column names come from the transformed DataFrame or `get_feature_names_out()` when available, with `feature_1`, `feature_2`, and so on as fallbacks. Sparse outputs stay sparse. To reuse a fitted transformer such as PCA from an earlier run, connect `artifact.load` to `model.load` and its `model` output to `model.transform`.
+
+`eval.cross_validate` reports `successful_folds` and `failed_folds`. The block log shows each failed fold's number and the reason it failed. The mean and population standard deviation use only the successful folds. Both values are `null` if every fold fails. The `neg_mean_squared_error` and `neg_mean_absolute_error` settings use scikit-learn's scorer names. The reported metrics use `mean_squared_error` and `mean_absolute_error` with nonnegative values, where smaller means less error.
 
 The model diagnostic blocks emit a PNG on their `plot` output. Connect a fitted scikit-learn model from a training block or `model.load`. For the ROC, precision-recall, confusion matrix, and residual plots, also connect a labelled evaluation dataset to `data` and set `target` to the column with the true values. To override the model's fitted feature names, supply `features` in training order. Models without fitted names use all columns except the target by default.
 
