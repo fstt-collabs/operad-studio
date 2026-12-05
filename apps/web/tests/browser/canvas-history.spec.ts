@@ -1,0 +1,39 @@
+import { expect, test } from '@playwright/test'
+import { addPipeline, canvasHistory, canvasLinks, node, openPipeline, projectWithEnergyFile, storePipeline } from './fixtures'
+
+test('one undo restores all attached connections after context-menu deletion', async ({ page, request }) => {
+  const { projectId, fileId } = await projectWithEnergyFile(request)
+  const pipelineId = await storePipeline(request, projectId, {
+    name: 'Two charts from one source',
+    blocks: [
+      { id: 'source', block: 'data.load_csv', config: { file_id: fileId }, position: { x: 0, y: 90 } },
+      { id: 'energy', block: 'viz.histogram', config: { column: 'energy' }, position: { x: 360, y: 0 } },
+      { id: 'hours', block: 'viz.histogram', config: { column: 'hours' }, position: { x: 360, y: 190 } },
+    ],
+    links: ['energy', 'hours'].map((block) => ({
+      source: { block: 'source', port: 'data' },
+      target: { block, port: 'data' },
+    })),
+  })
+  await openPipeline(page, projectId, pipelineId)
+  const source = node(page, 'source')
+  const edges = canvasLinks(page)
+  await expect(edges).toHaveCount(2)
+  const edgeIds = () => edges.evaluateAll((elements) => elements.map((element) => element.getAttribute('data-id')))
+  const before = await edgeIds()
+
+  await source.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Delete block' }).click()
+  await expect(edges).toHaveCount(0)
+  await expect(node(page, 'energy')).toBeVisible()
+  await expect(node(page, 'hours')).toBeVisible()
+
+  const { undo, redo } = canvasHistory(page)
+  await undo.click()
+  await expect(source).toBeVisible()
+  await expect.poll(edgeIds).toEqual(before)
+  await expect(undo).toBeDisabled()
+  await redo.click()
+  await expect(source).toHaveCount(0)
+  await expect(edges).toHaveCount(0)
+})
