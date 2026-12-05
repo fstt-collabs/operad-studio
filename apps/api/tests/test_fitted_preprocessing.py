@@ -17,6 +17,27 @@ from operad_studio.pipelines.executor import PipelineExecutor
 from operad_studio.pipelines.manager import PipelineManager
 
 
+def test_duplicate_scaler_columns_are_reported_on_the_settings_field() -> None:
+    report = PipelineManager(builtin_registry()).validate(
+        {
+            "name": "Duplicate features",
+            "blocks": [
+                {
+                    "id": "fit",
+                    "block": "features.fit_scaler",
+                    "config": {"columns": ["x", "x"]},
+                }
+            ],
+        }
+    )
+    assert any(
+        issue.block == "fit"
+        and issue.field_path == ("columns",)
+        and "duplicate feature names" in issue.message
+        for issue in report.issues
+    )
+
+
 def test_fit_scaler_reuses_training_state_on_validation_and_inference(tmp_path: Path) -> None:
     training = pd.DataFrame({"x": [0, 4], "y": [10, 30], "target": [0, 1]}, index=[2, 9])
     validation = pd.DataFrame({"target": [1], "y": [50], "x": [8]}, index=[13])
@@ -62,9 +83,11 @@ def test_fit_scaler_reuses_training_state_on_validation_and_inference(tmp_path: 
         }
     )
     store = ArtifactStore(root=tmp_path / "artifacts")
-    result = PipelineExecutor(runners).run(
-        pipeline, context=BlockContext(run_id="train", artifacts=store)
-    )
+    executor = PipelineExecutor(runners)
+    try:
+        result = executor.run(pipeline, context=BlockContext(run_id="train", artifacts=store))
+    finally:
+        executor.close()
 
     assert result.status == "succeeded"
     fitted = result.results[1].outputs
