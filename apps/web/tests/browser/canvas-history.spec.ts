@@ -37,3 +37,19 @@ test('one undo restores all attached connections after context-menu deletion', a
   await expect(source).toHaveCount(0)
   await expect(edges).toHaveCount(0)
 })
+
+test('undo remains available after the last block is deleted', async ({ page, request }) => {
+  const { projectId, fileId } = await projectWithEnergyFile(request)
+  const pipelineId = await storePipeline(request, projectId, {
+    name: 'Only a source',
+    blocks: [{ id: 'source', block: 'data.load_csv', config: { file_id: fileId } }],
+    links: [],
+  })
+  await openPipeline(page, projectId, pipelineId)
+  await node(page, 'source').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Delete block' }).click()
+  await expect(page.getByText('Start with a block', { exact: true })).toBeVisible()
+  await canvasHistory(page).undo.click()
+  await expect(node(page, 'source')).toBeVisible()
+  await expect(page.getByText('Start with a block', { exact: true })).toHaveCount(0)
+})
