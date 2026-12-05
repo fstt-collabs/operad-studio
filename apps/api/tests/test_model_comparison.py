@@ -1,12 +1,20 @@
 """Verify how Compare Models scores and ranks candidates."""
 
+from typing import ClassVar
+
 import pandas as pd
 import pytest
 from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.tree import DecisionTreeClassifier
 
-from operad_studio.blocks.comparison import CompareModelsConfig, compare_holdout
+from operad_studio.blocks.comparison import CompareModelsConfig, compare_holdout, run_compare_models
+from operad_studio.blocks.context import BlockContext
+from operad_studio.blocks.contracts import BlockDefinition, Port
+from operad_studio.blocks.registry import builtin_registry, builtin_runner_registry
+from operad_studio.blocks.types import DATASET, MODEL
 from operad_studio.blocks.values import Dataset, Model
+from operad_studio.pipelines import PipelineExecutor, PipelineManager, RunStatus
+from operad_studio.pipelines.models import InputBinding
 
 
 def test_holdout_uses_fitted_candidates_and_ranks_ties() -> None:
@@ -60,3 +68,123 @@ def test_holdout_identifies_incompatible_candidate() -> None:
             data,
             CompareModelsConfig(target="target"),
         )
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_compare_models_names_follow_connections_through_pipeline(reverse: bool) -> None:
+    X = pd.DataFrame({"feature": [0, 1, 2, 3]})
+    y = [0, 0, 1, 1]
+    tree = DecisionTreeClassifier(random_state=0).fit(X, y)
+    baseline = DummyClassifier(strategy="constant", constant=0).fit(X, y)
+    registry = builtin_registry()
+    registry.register(
+        BlockDefinition(
+            id="test.candidates",
+            name="Candidates",
+            version="1",
+            outputs=(
+                Port(name="data", data_type=DATASET),
+                Port(name="tree", data_type=MODEL),
+                Port(name="baseline", data_type=MODEL),
+            ),
+        )
+    )
+    runners = builtin_runner_registry()
+    runners.register(
+        "test.candidates",
+        lambda **_: {
+            "data": Dataset(X.assign(target=y)),
+            "tree": Model(tree),
+            "baseline": Model(baseline),
+        },
+    )
+    links = [
+        {
+            "source": {"block": "candidates", "port": model},
+            "target": {"block": "compare", "port": "models", "slot": model},
+        }
+        for model in ("tree", "baseline")
+    ]
+    if reverse:
+        links.reverse()
+    links.append(
+        {
+            "source": {"block": "candidates", "port": "data"},
+            "target": {"block": "compare", "port": "data"},
+        }
+    )
+    pipeline = PipelineManager(registry).parse(
+        {
+            "name": "Compare holdout",
+            "links": links,
+            "blocks": [
+                {"id": "candidates", "block": "test.candidates"},
+                {
+                    "id": "compare",
+                    "block": "eval.compare_models",
+                    "config": {
+                        "target": "target",
+                        "candidate_names": {"candidates.tree": "Decision tree"},
+                    },
+                },
+            ],
+        }
+    )
+    executor = PipelineExecutor(runners)
+    try:
+        result = executor.run(pipeline)
+    finally:
+        executor.close()
+
+    assert result.status == RunStatus.SUCCEEDED
+    table = result.results[-1].outputs["table"].frame
+    assert table["candidate"].tolist() == ["Decision tree", "candidates.baseline"]
+    assert table["score"].tolist() == [1.0, 0.5]
+
+
+def test_compare_models_reuses_folds_and_leaves_incomplete_candidates_unranked() -> None:
+    class TrackingRegressor(DummyRegressor):
+        folds: ClassVar[dict[float, list[tuple[int, ...]]]] = {}
+
+        def __init__(self, *, constant: float, partial: bool = False):
+            super().__init__(strategy="constant", constant=constant)
+            self.partial = partial
+
+        def fit(self, X, y, sample_weight=None):
+            self.folds.setdefault(self.constant, []).append(tuple(X.index))
+            if self.partial and 0 not in X.index:
+                raise ValueError("training rows missing")
+            return super().fit(X, y, sample_weight=sample_weight)
+
+    data = Dataset(pd.DataFrame({"x": range(6), "target": range(6)}))
+    ports = tuple(
+        InputBinding(block=name, port="model") for name in ("closer", "farther", "partial")
+    )
+    logs: list[str] = []
+    output = run_compare_models(
+        config={
+            "target": "target",
+            "mode": "cross_validation",
+            "cv": 3,
+            "metric": "mean_absolute_error",
+        },
+        inputs={
+            "data": data,
+            "models": [
+                Model(TrackingRegressor(constant=value, partial=partial))
+                for value, partial in ((2, False), (8, False), (3, True))
+            ],
+        },
+        context=BlockContext(run_id="compare", repeatable_inputs={"models": ports}),
+        log=logs.append,
+    )
+    table = output["table"].frame
+    assert table["candidate"].tolist() == ["closer.model", "farther.model", "partial.model"]
+    assert table["rank"].iloc[:2].tolist() == [1, 2]
+    assert table["score"].iloc[:2].tolist() == pytest.approx([1.5, 5.5])
+    assert pd.isna(table.iloc[2]["rank"])
+    assert pd.isna(table.iloc[2]["score"])
+    assert table["successful_folds"].tolist() == [3, 3, 2]
+    assert table["failed_folds"].tolist() == [0, 0, 1]
+    assert TrackingRegressor.folds[2] == TrackingRegressor.folds[8] == TrackingRegressor.folds[3]
+    assert any("partial.model: Fold 1 failed during fit" in line for line in logs)
