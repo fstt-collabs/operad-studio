@@ -19,6 +19,7 @@ from operad_studio.api.schemas import (
 )
 from operad_studio.blocks import BlockRegistry
 from operad_studio.pipelines import PipelineDefinitionError, PipelineManager, RunStatus
+from operad_studio.runs.events import RunEvent
 from operad_studio.runs.models import RunRecord
 from operad_studio.runs.supervisor import RunSupervisor
 
@@ -62,6 +63,21 @@ def _summary(record: RunRecord) -> RunSummary:
     )
 
 
+def _detail(record: RunRecord, *, events: tuple[RunEvent, ...] = ()) -> RunDetail:
+    return RunDetail(
+        id=record.id,
+        pipeline=record.pipeline,
+        pipeline_id=record.pipeline_id,
+        status=record.status,
+        started_at=record.started_at,
+        finished_at=record.finished_at,
+        issue=record.issue,
+        blocks=record.blocks,
+        logs=record.logs,
+        events=events,
+    )
+
+
 @router.post("/runs", status_code=status.HTTP_202_ACCEPTED)
 def start_run(
     body: StartRunRequest,
@@ -97,7 +113,14 @@ def start_run(
     try:
         pipeline = PipelineManager(registry).parse(source)
     except PipelineDefinitionError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
+        issue = error.issue
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": str(error),
+                "issues": [issue.model_dump(exclude_none=True)] if issue else [],
+            },
+        ) from error
     return StartedRun(
         run_id=supervisor.start(pipeline, project_id=project_id, pipeline_id=pipeline_id),
         status=RunStatus.PENDING,
@@ -122,17 +145,7 @@ def get_run(run_id: str, supervisor: SupervisorDep) -> RunDetail:
     record = supervisor.get(run_id)
     if record is None:
         raise HTTPException(status_code=404, detail=f"unknown run {run_id!r}")
-    return RunDetail(
-        id=record.id,
-        pipeline=record.pipeline,
-        pipeline_id=record.pipeline_id,
-        status=record.status,
-        started_at=record.started_at,
-        finished_at=record.finished_at,
-        blocks=record.blocks,
-        logs=record.logs,
-        events=tuple(supervisor.store.events(run_id)),
-    )
+    return _detail(record, events=tuple(supervisor.store.events(run_id)))
 
 
 @router.get("/runs/{run_id}/artifacts")
@@ -184,7 +197,7 @@ async def stream_run(
                 cursor = event_id
                 payload = {**event.model_dump(mode="json"), "seq": event_id}
                 yield _sse_message("event", payload, event_id=event_id)
-            snapshot = _detail_payload(record)
+            snapshot = _detail(record).model_dump(mode="json")
             encoded = json.dumps(snapshot, sort_keys=True)
             if encoded != last_snapshot:
                 last_snapshot = encoded
@@ -210,46 +223,6 @@ def _sse_message(event: str, data: dict[str, Any], *, event_id: int | None = Non
     lines.append(f"event: {event}")
     lines.append(f"data: {json.dumps(data, separators=(',', ':'))}")
     return ("\n".join(lines) + "\n\n").encode()
-
-
-def _detail_payload(record: RunRecord) -> dict[str, Any]:
-    """Serialize the live snapshot, matching :class:`RunDetail`.
-
-    Events are omitted: a streaming client receives them separately, and
-    resending the history on every tick would defeat the stream.
-    """
-    return {
-        "id": record.id,
-        "pipeline": record.pipeline,
-        "pipeline_id": record.pipeline_id,
-        "status": record.status.value,
-        "started_at": record.started_at.isoformat() if record.started_at else None,
-        "finished_at": record.finished_at.isoformat() if record.finished_at else None,
-        "blocks": [
-            {
-                "block": block.block,
-                "status": block.status.value,
-                "started_at": block.started_at.isoformat() if block.started_at else None,
-                "finished_at": block.finished_at.isoformat() if block.finished_at else None,
-                "outputs": block.outputs,
-                "error": block.error,
-                "logs": [
-                    {
-                        "at": entry.at.isoformat(),
-                        "message": entry.message,
-                        "block": entry.block,
-                    }
-                    for entry in block.logs
-                ],
-            }
-            for block in record.blocks
-        ],
-        "logs": [
-            {"at": entry.at.isoformat(), "message": entry.message, "block": entry.block}
-            for entry in record.logs
-        ],
-        "events": [],
-    }
 
 
 @router.post("/runs/{run_id}/cancel", status_code=status.HTTP_202_ACCEPTED)

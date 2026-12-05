@@ -109,6 +109,8 @@ def test_builtin_registry_is_populated() -> None:
         "model.truncated_svd",
         "sink",
         "source",
+        "test.collect_numbers",
+        "test.number",
         "transform",
         "viz.bar",
         "viz.box",
@@ -214,7 +216,8 @@ def test_builtin_runner_registry_is_populated() -> None:
             "model.transform",
         )
     )
-    assert len(registry) == 64
+    assert len(registry) == 66
+    assert "test.number" in registry and "test.collect_numbers" in registry
     assert not any(registry.accepts_log(block_id) for block_id in ("source", "transform", "sink"))
 
 

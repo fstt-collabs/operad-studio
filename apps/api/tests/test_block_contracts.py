@@ -32,6 +32,20 @@ def test_definition_rejects_duplicate_port_names() -> None:
         )
 
 
+def test_repeatable_ports_are_input_only_and_omitted_when_unset() -> None:
+    repeatable = Port(name="values", data_type=NUMBER, repeatable=True)
+    assert repeatable.model_dump()["repeatable"] is True
+    assert "repeatable" not in Port(name="value", data_type=NUMBER).model_dump()
+
+    with pytest.raises(ValidationError, match="output ports cannot be repeatable"):
+        BlockDefinition(
+            id="broken",
+            name="Broken",
+            version="1.0.0",
+            outputs=(repeatable,),
+        )
+
+
 def test_default_config_schema() -> None:
     block = BlockDefinition(id="empty", name="Empty", version="1.0.0")
     assert block.config_schema == {"type": "object", "properties": {}}
