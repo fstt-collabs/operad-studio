@@ -194,6 +194,7 @@ export type BlockRunRecord = {
   finished_at: string | null
   outputs: Record<string, unknown>
   error: string | null
+  issue: ValidationIssue | null
   logs: LogEntry[]
 }
 
@@ -231,6 +232,7 @@ export type RunEvent =
       at: string
       block: string
       error: string
+      issue: ValidationIssue | null
     }
   | {
       kind: 'block_skipped'
@@ -244,9 +246,11 @@ export type RunEvent =
       run_id: string
       at: string
       status: RunStatus
+      issue: ValidationIssue | null
     }
 
 export type RunDetail = RunSummary & {
+  issue: ValidationIssue | null
   blocks: BlockRunRecord[]
   logs: LogEntry[]
   events: RunEvent[]
