@@ -1,19 +1,25 @@
 import { useEffect, useState } from 'react'
-import { CircleCheck, CircleX, Search, Square, TriangleAlert } from 'lucide-react'
+import { CircleCheck, CircleX, Search, TriangleAlert } from 'lucide-react'
 import type { RunStatus, ValidationIssue } from '@/api/types'
 import { StatusText } from '@/components/common/StatusText'
 import { Button } from '@/components/ui/button'
 import { RunProgress } from '@/components/workspace/run-output/RunProgress'
 import { cn } from '@/lib/utils'
 
-export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, live, onCancel, onIssues, onOutput, onRun }: {
+export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, live, onIssues, onOutput, onRun }: {
   dirty: boolean
   issues: ValidationIssue[]
-  run: { status: RunStatus; done: number; total: number; startedAt: string | null; finishedAt: string | null } | null
+  run: {
+    status: RunStatus
+    done: number
+    total: number
+    blockStatuses: RunStatus[]
+    startedAt: string | null
+    finishedAt: string | null
+  } | null
   nodeCount: number
   edgeCount: number
   live: boolean
-  onCancel: () => void
   onIssues: () => void
   onOutput: () => void
   onRun: () => void
@@ -37,10 +43,20 @@ export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, l
       </div>
       <div className="flex min-w-0 items-center gap-2">
         {run ? (
-          <Button variant="ghost" size="xs" className="whitespace-nowrap text-inherit hover:text-primary" onClick={onRun} title="Open run details">
-            <StatusText status={run.status} />
-            <span>{run.done}/{run.total}</span>
-            <RunClock startedAt={run.startedAt} finishedAt={run.finishedAt} />
+          <Button variant="ghost" size="xs" className="whitespace-nowrap text-inherit hover:text-primary" onClick={onRun} title={`Open ${run.status} run details`}>
+            {active
+              ? <>
+                  <StatusText status={run.status} />
+                  <span>{run.done}/{run.total}</span>
+                  <RunClock startedAt={run.startedAt} finishedAt={run.finishedAt} />
+                </>
+              : <>
+                  <span className={run.status === 'failed' ? 'text-destructive' : run.status === 'succeeded' ? 'text-success' : 'text-muted-foreground'}>
+                    {outcomeSummary(run.blockStatuses)}
+                  </span>
+                  <span className="text-muted-foreground">,</span>
+                  <RunClock startedAt={run.startedAt} finishedAt={run.finishedAt} />
+                </>}
             {active && <LiveDot live={live} />}
           </Button>
         ) : (
@@ -48,11 +64,6 @@ export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, l
         )}
         {run && active && (
           <RunProgress status={run.status} done={run.done} total={run.total} className="w-24 max-[899px]:hidden" />
-        )}
-        {active && (
-          <Button size="xs" variant="outline" onClick={onCancel}>
-            <Square aria-hidden className="icon-align" />Cancel
-          </Button>
         )}
       </div>
       <div className="flex min-w-0 items-center justify-end gap-2 max-[599px]:hidden">
@@ -66,6 +77,15 @@ export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, l
       </div>
     </footer>
   )
+}
+
+function outcomeSummary(statuses: RunStatus[]): string {
+  const outcomes: RunStatus[] = ['failed', 'skipped', 'cancelled', 'succeeded']
+  const summary = outcomes.flatMap((status) => {
+    const count = statuses.filter((item) => item === status).length
+    return count > 0 ? [`${count} ${status}`] : []
+  })
+  return summary.join(', ') || 'no blocks'
 }
 
 function LiveDot({ live }: { live: boolean }) {
@@ -86,6 +106,6 @@ function RunClock({ startedAt, finishedAt }: { startedAt: string | null; finishe
     return () => window.clearInterval(timer)
   }, [finishedAt])
   if (!startedAt) return <>—</>
-  const seconds = Math.max(0, Math.round((new Date(finishedAt ?? now).getTime() - new Date(startedAt).getTime()) / 1000))
-  return <>{seconds}s</>
+  const seconds = Math.max(0, (new Date(finishedAt ?? now).getTime() - new Date(startedAt).getTime()) / 1000)
+  return <>{seconds < 0.1 ? '<0.1s' : `${seconds.toFixed(1)}s`}</>
 }

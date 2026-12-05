@@ -9,15 +9,21 @@ export function BlockIdentity({ definition, nodeId }: {
   const Name = nodeId === undefined ? 'span' : 'h2'
 
   return (
-    <Root className="flex min-w-0 flex-1 items-start gap-2.5">
-      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-foreground">
+    <Root className="flex min-w-0 flex-1 items-center gap-2.5">
+      <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-foreground">
         <BlockGlyph blockId={definition.id} size={16} />
       </span>
       <Root className="min-w-0 flex-1">
-        <Name className="block text-sm leading-tight font-medium wrap-anywhere">{definition.name}</Name>
-        <span className="mt-0.5 flex flex-wrap gap-x-2 text-xs leading-tight wrap-anywhere text-muted-foreground">
-          {nodeId !== undefined && <span className="font-mono">{nodeId}</span>}
-          <span>{definition.id}{nodeId !== undefined && ` (v${definition.version})`}</span>
+        <Name className="block text-sm leading-5 font-semibold tracking-tight wrap-anywhere">{definition.name}</Name>
+        <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] leading-4 text-muted-foreground">
+          {nodeId !== undefined && (
+            <>
+              <span className="rounded bg-muted px-1.5 py-0.5 font-mono leading-none text-foreground/80">{nodeId}</span>
+              <span aria-hidden className="text-border">·</span>
+            </>
+          )}
+          <span className="font-mono wrap-anywhere">{definition.id}</span>
+          {nodeId !== undefined && <span className="text-muted-foreground/75">v{definition.version}</span>}
         </span>
       </Root>
     </Root>
