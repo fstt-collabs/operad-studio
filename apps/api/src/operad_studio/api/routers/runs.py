@@ -97,7 +97,14 @@ def start_run(
     try:
         pipeline = PipelineManager(registry).parse(source)
     except PipelineDefinitionError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
+        issue = error.issue
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": str(error),
+                "issues": [issue.model_dump(exclude_none=True)] if issue else [],
+            },
+        ) from error
     return StartedRun(
         run_id=supervisor.start(pipeline, project_id=project_id, pipeline_id=pipeline_id),
         status=RunStatus.PENDING,
