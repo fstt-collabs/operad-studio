@@ -334,14 +334,21 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
 
   const removeCanvasElement = useCallback((target: NonNullable<CanvasSelection>) => {
     if (target.kind === 'node') {
-      setNodes((current) => current.filter((node) => node.id !== target.id))
-      setEdges((current) => current.filter((edge) => edge.source !== target.id && edge.target !== target.id))
+      commitGraph((graph) => {
+        if (!graph.nodes.some((node) => node.id === target.id)) return graph
+        return {
+          nodes: graph.nodes.filter((node) => node.id !== target.id),
+          edges: graph.edges.filter((edge) => edge.source !== target.id && edge.target !== target.id),
+        }
+      })
       setPortFocus((current) => current?.block === target.id ? null : current)
     } else {
-      setEdges((current) => current.filter((edge) => edge.id !== target.id))
+      commitGraph((graph) => graph.edges.some((edge) => edge.id === target.id)
+        ? { ...graph, edges: graph.edges.filter((edge) => edge.id !== target.id) }
+        : graph)
     }
     setSelection((current) => current?.kind === target.kind && current.id === target.id ? null : current)
-  }, [setEdges, setNodes])
+  }, [commitGraph])
 
   const removeSelection = useCallback(() => {
     if (!selection) return
