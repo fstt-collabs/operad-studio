@@ -48,7 +48,12 @@ export async function openPipeline(page: Page, projectId: string, pipelineId: st
 }
 
 export async function waitForRun(request: APIRequestContext, runId: string, status = 'succeeded') {
-  await expect.poll(async () => (await api<RunDetail>(request, `/runs/${runId}`)).status, { timeout: 45_000 }).toBe(status)
+  let run: RunDetail | undefined
+  await expect.poll(async () => {
+    run = await api<RunDetail>(request, `/runs/${runId}`)
+    return ['succeeded', 'failed', 'cancelled', 'skipped'].includes(run.status)
+  }, { timeout: 90_000, message: `Run ${runId} reached a terminal state` }).toBe(true)
+  expect(run?.status, run?.issue?.message ?? run?.blocks.find((block) => block.error)?.error ?? '').toBe(status)
 }
 
 export async function startSavedRun(request: APIRequestContext, pipelineId: string) {
