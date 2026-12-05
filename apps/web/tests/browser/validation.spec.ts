@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
-import type { PipelineDetail } from '../../src/api/types'
-import { addPipeline, api, node, openPipeline, projectWithEnergyFile } from './fixtures'
+import type { PipelineDetail, StartedRun } from '../../src/api/types'
+import { addPipeline, api, node, openPipeline, projectWithEnergyFile, waitForRun } from './fixtures'
 
 test('a missing connection warns before a draft run and links back to the block', async ({ page, request }) => {
   const { projectId, fileId } = await projectWithEnergyFile(request, 'Pipeline errors')
@@ -76,4 +76,24 @@ test('continuing past a missing input warning reports the API rejection in Issue
   await issues.getByRole('button', { name: /required input/i }).click()
   await expect(node(page, 'output')).toHaveClass(/selected/)
   expect(await api<unknown[]>(request, `/runs?pipeline_id=${pipelineId}`)).toHaveLength(0)
+})
+
+test('a failed run links to its block until the current definition changes', async ({ page, request }) => {
+  const { projectId, fileId } = await projectWithEnergyFile(request, 'Pipeline errors')
+  const pipelineId = await addPipeline(request, projectId, fileId, {
+    name: 'Unknown training target',
+    config: { target: 'missing_target' },
+  })
+  const started = await api<StartedRun>(request, '/runs', { pipeline_id: pipelineId })
+  await waitForRun(request, started.run_id, 'failed')
+  await openPipeline(page, projectId, pipelineId, started.run_id)
+  await page.getByRole('tab', { name: 'Timeline', exact: true }).click()
+  const navigation = page.getByRole('button', { name: 'Go to block', exact: true })
+  await navigation.click()
+  await expect(node(page, 'output')).toHaveClass(/selected/)
+  const target = page.getByRole('textbox', { name: 'Target', exact: true })
+  await expect(target).toHaveValue('missing_target')
+  await target.fill('energy')
+  await expect(navigation).toHaveCount(0)
+  await expect(page.getByRole('tabpanel', { name: 'Timeline' }).getByText(/missing_target/)).toBeVisible()
 })
