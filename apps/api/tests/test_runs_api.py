@@ -94,7 +94,7 @@ def _wait_detail(client: TestClient, run_id: str) -> dict[str, Any]:
         detail = response.json()
         if detail["status"] in {"succeeded", "failed", "cancelled"}:
             return detail
-        time.sleep(0.01)
+        time.sleep(0.05)
     raise AssertionError(f"run {run_id} did not finish in time")
 
 
