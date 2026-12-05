@@ -103,6 +103,7 @@ def test_catalog_entry_describes_ports_and_config(client: TestClient) -> None:
 
     assert source["name"] == "Source"
     assert source["version"] == "0.1.0"
+    assert source["category"] == "Test"
     assert source["description"] == "Load a dataset from a file."
     assert source["inputs"] == []
     assert source["outputs"] == [
@@ -139,7 +140,9 @@ def test_catalog_reads_the_shared_registry(registry: BlockRegistry, client: Test
 
     ids = [block["id"] for block in client.get("/api/blocks").json()]
     assert ids == sorted(["custom", *_BUILTIN_IDS])
-    assert client.get("/api/blocks/custom").json()["name"] == "Custom"
+    custom = client.get("/api/blocks/custom").json()
+    assert custom["name"] == "Custom"
+    assert custom["category"] is None
 
 
 @pytest.mark.parametrize(
