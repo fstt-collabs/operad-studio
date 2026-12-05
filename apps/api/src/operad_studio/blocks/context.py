@@ -49,6 +49,7 @@ class BlockContext:
         """Read a file stored in the run's project, verifying its checksum."""
         if self.data_files is None:
             raise RuntimeError("no data file store is available to this run")
+        expected_checksum = None
         if self.project_id is not None or self.record_input is not None:
             info = self.data_files.get(file_id)
             if self.project_id is not None and (info is None or info.project_id != self.project_id):
@@ -57,7 +58,10 @@ class BlockContext:
                 raise FileNotFoundError(f"unknown data file {file_id!r} in this project")
             if self.record_input is not None:
                 self.record_input("data_file", file_id, info.checksum if info is not None else None)
-        return self.data_files.read(file_id)
+                if info is None:
+                    raise FileNotFoundError(f"unknown data file {file_id!r}")
+                expected_checksum = info.checksum
+        return self.data_files.read(file_id, expected_checksum=expected_checksum)
 
     def emit_artifact(self, data: bytes, *, kind: str) -> ArtifactRef:
         """Store bytes as an artifact produced by this block in this run."""
@@ -70,9 +74,10 @@ class BlockContext:
         """Read the bytes of a stored artifact, verifying its checksum."""
         if self.artifacts is None:
             raise RuntimeError("no artifact store is available to this run")
-        if self.record_input is not None:
-            self.get_artifact_metadata(artifact)
-        return self.artifacts.read(artifact)
+        expected_checksum = (
+            self.get_artifact_metadata(artifact).checksum if self.record_input is not None else None
+        )
+        return self.artifacts.read(artifact, expected_checksum=expected_checksum)
 
     def get_artifact_metadata(self, artifact: ArtifactRef | str) -> ArtifactMetadata:
         """Return the metadata for a stored artifact."""

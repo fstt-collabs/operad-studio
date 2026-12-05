@@ -181,9 +181,13 @@ class DataFileStore:
         except FileNotFoundError:
             raise DataFileNotFoundError(file_id) from None
 
-    def read(self, file_id: str, *, limit: int | None = None) -> bytes:
+    def read(
+        self, file_id: str, *, limit: int | None = None, expected_checksum: str | None = None
+    ) -> bytes:
         """Read a preview prefix, or read and verify the full file."""
         row = self._stored_file(file_id)
+        if expected_checksum is not None and row.checksum != expected_checksum:
+            raise DataFileIntegrityError(file_id)
         path = self._path(row)
         try:
             if limit is not None:
@@ -195,6 +199,20 @@ class DataFileStore:
         if hashlib.sha256(data).hexdigest() != row.checksum:
             raise DataFileIntegrityError(file_id)
         return data
+
+    def verified_checksum(self, file_id: str, *, project_id: str | None) -> str:
+        """Verify the current file without loading it all into memory."""
+        row = self._stored_file(file_id)
+        if project_id is not None and row.project_id != project_id:
+            raise DataFileNotFoundError(file_id)
+        try:
+            with self._path(row).open("rb") as file:
+                checksum = hashlib.file_digest(file, "sha256").hexdigest()
+        except FileNotFoundError:
+            raise DataFileNotFoundError(file_id) from None
+        if checksum != row.checksum:
+            raise DataFileIntegrityError(file_id)
+        return checksum
 
     @staticmethod
     def _info(row: DataFile) -> DataFileInfo:

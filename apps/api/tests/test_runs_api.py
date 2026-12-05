@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import json
 import time
 import uuid
@@ -23,11 +25,14 @@ from operad_studio.api.run_store import RunStore
 from operad_studio.blocks import (
     ANY,
     BlockDefinition,
+    BlockRegistry,
     BlockRunnerRegistry,
     Metrics,
     Port,
     builtin_registry,
+    builtin_runner_registry,
 )
+from operad_studio.blocks.context import BlockContext
 from operad_studio.migrations.runner import migrate
 from operad_studio.pipelines import PipelineExecutor, RunStatus
 from operad_studio.runs.recorder import RunRecorder
@@ -67,6 +72,134 @@ def _definition() -> dict[str, Any]:
             }
         ],
     }
+
+
+@pytest.fixture
+def snapshot_runs(client: TestClient) -> Iterator[TestClient]:
+    executor = PipelineExecutor(builtin_runner_registry())
+    supervisor = RunSupervisor(
+        executor=executor,
+        store=RunStore(),
+        context=BlockContext(
+            run_id="",
+            data_files=app.state.data_file_store,
+            artifacts=app.state.artifact_store,
+        ),
+        isolate=False,
+    )
+    original_supervisor = app.state.supervisor
+    original_registry = app.state.block_registry
+    app.state.supervisor = supervisor
+    try:
+        yield client
+    finally:
+        supervisor.shutdown(wait=True)
+        executor.close()
+        app.state.supervisor = original_supervisor
+        app.state.block_registry = original_registry
+
+
+def test_run_snapshot_replays_linked_draft_after_source_is_deleted(
+    snapshot_runs: TestClient,
+) -> None:
+    client = snapshot_runs
+    pipeline_id = _store_pipeline(client)
+    definition = _definition()
+    definition["name"] = "Unsaved draft"
+    definition["blocks"][0].update(config={"path": "draft.csv"}, position={"x": 25, "y": 50})
+    saved = client.post("/api/runs", json={"pipeline_id": pipeline_id})
+    assert saved.status_code == 202
+    assert (
+        client.get(f"/api/runs/{saved.json()['run_id']}/snapshot").json()["definition"]["name"]
+        == "demo"
+    )
+
+    response = client.post(
+        "/api/runs", json={"definition": definition, "draft_pipeline_id": pipeline_id}
+    )
+    assert response.status_code == 202
+    run_id = response.json()["run_id"]
+    assert _wait_detail(client, run_id)["status"] == "succeeded"
+    stored = client.get(f"/api/runs/{run_id}/snapshot").json()
+    assert stored["definition"]["name"] == "Unsaved draft"
+    assert stored["definition"]["blocks"][0] == definition["blocks"][0]
+    assert stored["block_versions"] == {
+        key: app.state.block_registry.get(block).version
+        for key, block in (("load", "source"), ("save", "sink"))
+    }
+    assert stored["inputs"] == []
+
+    assert _wait_detail(client, saved.json()["run_id"])["status"] == "succeeded"
+    assert client.delete(f"/api/pipelines/{pipeline_id}").status_code == 204
+    replay = client.post(f"/api/runs/{run_id}/rerun")
+    assert replay.status_code == 202, replay.text
+    replay_id = replay.json()["run_id"]
+    assert replay_id != run_id
+    detail = _wait_detail(client, replay_id)
+    assert detail["status"] == "succeeded"
+    assert detail["pipeline_id"] is None
+    assert client.get(f"/api/runs/{replay_id}/snapshot").json() == stored
+
+
+def test_run_snapshot_checks_data_artifacts_and_versions(snapshot_runs: TestClient) -> None:
+    client = snapshot_runs
+    project_id = client.post("/api/projects", json={"name": uuid.uuid4().hex}).json()["id"]
+    source = b"x\n12\n"
+    added = client.post(
+        f"/api/projects/{project_id}/data-files",
+        json={
+            "name": "data.csv",
+            "content": base64.b64encode(source).decode(),
+        },
+    )
+    assert added.status_code == 201
+    file_id = added.json()["id"]
+    artifact = app.state.artifact_store.write(
+        b"prior output", kind="test", block="prev", run="prior"
+    )
+    definition = {
+        "name": "Standalone draft",
+        "blocks": [
+            {"id": "load", "block": "data.load_csv", "config": {"file_id": file_id}},
+            {"id": "art", "block": "artifact.load", "config": {"artifact_id": artifact.id}},
+        ],
+    }
+    started = client.post("/api/runs", json={"definition": definition, "project_id": project_id})
+    assert started.status_code == 202
+    run_id = started.json()["run_id"]
+    assert _wait_detail(client, run_id)["status"] == "succeeded"
+    snap = client.get(f"/api/runs/{run_id}/snapshot").json()
+    assert snap["inputs"] == [
+        {
+            "id": artifact.id,
+            "kind": "artifact",
+            "checksum": hashlib.sha256(b"prior output").hexdigest(),
+        },
+        {"id": file_id, "kind": "data_file", "checksum": hashlib.sha256(source).hexdigest()},
+    ]
+    replay = client.post(f"/api/runs/{run_id}/rerun")
+    assert replay.status_code == 202, replay.text
+    assert _wait_detail(client, replay.json()["run_id"])["status"] == "succeeded"
+
+    (app.state.data_file_store.root / project_id / file_id).write_bytes(b"x\n99\n")
+    app.state.artifact_store.remove_files([artifact.id])
+    registry = BlockRegistry()
+    registry.register(
+        app.state.block_registry.get("data.load_csv").model_copy(update={"version": "2.0.0"})
+    )
+    app.state.block_registry = registry
+    conflict = client.post(f"/api/runs/{run_id}/rerun")
+    assert conflict.status_code == 409
+    detail = conflict.json()["detail"]
+    assert f"Data file {file_id!r} has changed" in detail
+    assert f"Artifact {artifact.id!r} is missing" in detail
+    assert "(data.load_csv) changed" in detail
+    assert "(artifact.load) is missing" in detail
+
+
+def test_legacy_run_has_no_snapshot(snapshot_runs: TestClient) -> None:
+    RunStore().create_run("legacy", "legacy", ())
+    assert snapshot_runs.get("/api/runs/legacy/snapshot").status_code == 404
 
 
 def _store_pipeline(client: TestClient, definition: dict[str, Any] | None = None) -> str:
@@ -180,7 +313,9 @@ def test_run_detail_keeps_persisted_evaluation_metrics(client: TestClient) -> No
     }
 
 
-def _metrics_api_runner(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+def _metrics_api_runner(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any]
+) -> Mapping[str, Any]:
     """Produce a real Metrics value through the executor."""
     return {"metrics": Metrics(values={"accuracy": 0.75, "roc_auc": None})}
 
@@ -280,9 +415,7 @@ def test_inline_definition_runs_without_being_stored(client: TestClient) -> None
 
 
 def test_start_run_requires_exactly_one_source(client: TestClient) -> None:
-    both = client.post(
-        "/api/runs", json={"pipeline_id": "x", "definition": _definition()}
-    )
+    both = client.post("/api/runs", json={"pipeline_id": "x", "definition": _definition()})
     neither = client.post("/api/runs", json={})
 
     assert both.status_code == 422
@@ -333,9 +466,7 @@ def test_stream_replays_only_events_after_the_cursor(client: TestClient) -> None
     _wait_detail(client, run_id)
 
     with client.stream("GET", f"/api/runs/{run_id}/stream", params={"after": 10_000}) as response:
-        replayed = [
-            line for line in response.iter_lines() if line.startswith("event: event")
-        ]
+        replayed = [line for line in response.iter_lines() if line.startswith("event: event")]
 
     assert replayed == []
 
