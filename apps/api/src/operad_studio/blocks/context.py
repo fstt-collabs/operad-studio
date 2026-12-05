@@ -71,7 +71,9 @@ class BlockContext:
                 self.observe_input("data_file", file_id, self.block_id, None)
             raise
         if self.observe_input is not None:
-            self.observe_input("data_file", file_id, self.block_id, hashlib.sha256(data).hexdigest())
+            self.observe_input(
+                "data_file", file_id, self.block_id, hashlib.sha256(data).hexdigest()
+            )
         return data
 
     def emit_artifact(self, data: bytes, *, kind: str) -> ArtifactRef:
@@ -90,7 +92,9 @@ class BlockContext:
         metadata = self.get_artifact_metadata(artifact)
         data = self.artifacts.read(artifact)
         if metadata.run != self.run_id:
-            self.observe_input("artifact", metadata.id, self.block_id, hashlib.sha256(data).hexdigest())
+            self.observe_input(
+                "artifact", metadata.id, self.block_id, hashlib.sha256(data).hexdigest()
+            )
         return data
 
     def get_artifact_metadata(self, artifact: ArtifactRef | str) -> ArtifactMetadata:

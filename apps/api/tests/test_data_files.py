@@ -62,7 +62,9 @@ def test_column_endpoint_uses_json_lines_and_selected_excel_sheet(
     client: TestClient, project_id: str
 ) -> None:
     file = DataFileStore().save(project_id, "example.ndjson", b'{"a": 1}\n{"b": 2}\n')
-    response = client.get(f"/api/data-files/{file.id}/columns", params={"loader": "json", "lines": 1})
+    response = client.get(
+        f"/api/data-files/{file.id}/columns", params={"loader": "json", "lines": 1}
+    )
     assert response.json() == ["a", "b"]
 
     workbook = Workbook()
@@ -202,7 +204,9 @@ def test_table_preview_includes_the_end_of_large_files(client: TestClient, proje
     )
     assert created.status_code == 201
 
-    response = client.get(f"/api/data-files/{created.json()['id']}/content", params={"table": "csv"})
+    response = client.get(
+        f"/api/data-files/{created.json()['id']}/content", params={"table": "csv"}
+    )
 
     assert response.status_code == 200
     table = response.json()

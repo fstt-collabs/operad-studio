@@ -237,7 +237,9 @@ def test_run_detail_keeps_persisted_evaluation_metrics(client: TestClient) -> No
     }
 
 
-def _metrics_api_runner(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+def _metrics_api_runner(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any]
+) -> Mapping[str, Any]:
     """Produce a real Metrics value through the executor."""
     return {"metrics": Metrics(values={"accuracy": 0.75, "roc_auc": None})}
 
@@ -365,9 +367,7 @@ def test_inline_definition_runs_without_being_stored(client: TestClient) -> None
 
 
 def test_start_run_requires_exactly_one_source(client: TestClient) -> None:
-    both = client.post(
-        "/api/runs", json={"pipeline_id": "x", "definition": _definition()}
-    )
+    both = client.post("/api/runs", json={"pipeline_id": "x", "definition": _definition()})
     neither = client.post("/api/runs", json={})
 
     assert both.status_code == 422
@@ -420,9 +420,7 @@ def test_stream_replays_only_events_after_the_cursor(client: TestClient) -> None
     _wait_detail(client, run_id)
 
     with client.stream("GET", f"/api/runs/{run_id}/stream", params={"after": 10_000}) as response:
-        replayed = [
-            line for line in response.iter_lines() if line.startswith("event: event")
-        ]
+        replayed = [line for line in response.iter_lines() if line.startswith("event: event")]
 
     assert replayed == []
 
