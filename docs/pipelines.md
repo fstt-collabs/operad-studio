@@ -98,7 +98,7 @@ Undo and redo cover canvas additions, deletions, connections, moves, layout, and
 
 Column fields offer suggestions when a connected dataset's columns can be determined. The picker names the upstream file and the field still accepts typed values.
 
-The Chromium regression suite starts the built app with a temporary home and SQLite database. From `apps/web` with Node and uv installed, run:
+The Chromium regression suite starts the built app with a temporary home and SQLite database. Run the following commands from `apps/web` with Node and uv installed.
 
 ```sh
 npm ci
