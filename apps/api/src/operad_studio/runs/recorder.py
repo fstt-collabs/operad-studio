@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from typing import Any
 
+from operad_studio.issues import ValidationIssue
 from operad_studio.runs.events import (
     BlockFailed,
     BlockSkipped,
@@ -117,6 +118,7 @@ class RunRecorder:
         status: RunStatus,
         outputs: dict[str, Any] | None = None,
         error: str | None = None,
+        issue: ValidationIssue | None = None,
     ) -> None:
         """Record a block outcome and emit the matching event."""
         at = _now()
@@ -126,7 +128,9 @@ class RunRecorder:
                 run_id=self._run_id, at=at, block=block, outputs=produced
             )
         elif status is RunStatus.FAILED:
-            event = BlockFailed(run_id=self._run_id, at=at, block=block, error=error or "")
+            event = BlockFailed(
+                run_id=self._run_id, at=at, block=block, error=error or "", issue=issue
+            )
         elif status in (RunStatus.SKIPPED, RunStatus.CANCELLED):
             # A cancelled block is recorded with the same event as a skipped
             # one; its status and error distinguish it in the run record.
