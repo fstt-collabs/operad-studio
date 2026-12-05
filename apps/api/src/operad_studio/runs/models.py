@@ -7,6 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from operad_studio.issues import ValidationIssue
 from operad_studio.status import RunStatus
 
 
@@ -32,6 +33,7 @@ class BlockRunRecord(BaseModel):
     finished_at: datetime | None = None
     outputs: dict[str, Any] = Field(default_factory=dict)
     error: str | None = None
+    issue: ValidationIssue | None = None
     logs: tuple[LogEntry, ...] = ()
 
     @property
@@ -54,6 +56,7 @@ class RunRecord(BaseModel):
     status: RunStatus = RunStatus.PENDING
     started_at: datetime | None = None
     finished_at: datetime | None = None
+    issue: ValidationIssue | None = None
     blocks: tuple[BlockRunRecord, ...] = ()
     logs: tuple[LogEntry, ...] = ()
 

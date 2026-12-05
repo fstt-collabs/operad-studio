@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from operad_studio.issues import ValidationIssue
+
 
 class PipelineDefinitionError(ValueError):
     """Base class for invalid pipeline definitions."""
+
+    issue: ValidationIssue | None = None
 
 
 class DuplicateBlockInstanceError(PipelineDefinitionError):
@@ -24,7 +28,7 @@ class MissingRequiredInputError(PipelineDefinitionError):
 
 
 class MultipleInputLinksError(PipelineDefinitionError):
-    """More than one link feeds a single input port."""
+    """More than one link feeds the same input port or repeatable slot."""
 
 
 class IncompatiblePortTypeError(PipelineDefinitionError):

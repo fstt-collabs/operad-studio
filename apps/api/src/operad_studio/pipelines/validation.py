@@ -8,25 +8,17 @@ port instead of parsing an exception message.
 
 from __future__ import annotations
 
-from typing import Literal
+from pydantic import BaseModel, ConfigDict
 
-from pydantic import BaseModel, ConfigDict, Field
-
-IssueSeverity = Literal["error", "warning"]
-IssueSide = Literal["input", "output"]
-
-
-class ValidationIssue(BaseModel):
-    """One problem found in a pipeline definition."""
-
-    model_config = ConfigDict(frozen=True)
-
-    code: str = Field(min_length=1, description="Stable machine-readable issue code.")
-    message: str = Field(min_length=1, description="Human-readable explanation.")
-    severity: IssueSeverity = "error"
-    block: str | None = None
-    port: str | None = None
-    side: IssueSide | None = None
+from operad_studio.issues import (
+    IssueSeverity as IssueSeverity,
+)
+from operad_studio.issues import (
+    IssueSide as IssueSide,
+)
+from operad_studio.issues import (
+    ValidationIssue as ValidationIssue,
+)
 
 
 class ValidationReport(BaseModel):
