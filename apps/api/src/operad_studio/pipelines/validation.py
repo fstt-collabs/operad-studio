@@ -12,7 +12,11 @@ from pydantic import BaseModel, ConfigDict
 
 from operad_studio.issues import (
     IssueSeverity as IssueSeverity,
+)
+from operad_studio.issues import (
     IssueSide as IssueSide,
+)
+from operad_studio.issues import (
     ValidationIssue as ValidationIssue,
 )
 
