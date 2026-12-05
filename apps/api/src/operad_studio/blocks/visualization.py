@@ -90,6 +90,7 @@ class HeatmapConfig(BaseModel):
 
 SCATTER = BlockDefinition.from_config_model(
     id="viz.scatter",
+    category="Visualization",
     name="Scatter plot",
     version="0.1.0",
     description="Plot two numeric columns as a scatter chart.",
@@ -100,6 +101,7 @@ SCATTER = BlockDefinition.from_config_model(
 
 HISTOGRAM = BlockDefinition.from_config_model(
     id="viz.histogram",
+    category="Visualization",
     name="Histogram",
     version="0.1.0",
     description="Plot the distribution of one numeric column as a histogram.",
@@ -110,6 +112,7 @@ HISTOGRAM = BlockDefinition.from_config_model(
 
 BOX = BlockDefinition.from_config_model(
     id="viz.box",
+    category="Visualization",
     name="Box plot",
     version="0.1.0",
     description="Summarise the spread and outliers of a numeric column.",
@@ -120,6 +123,7 @@ BOX = BlockDefinition.from_config_model(
 
 BAR = BlockDefinition.from_config_model(
     id="viz.bar",
+    category="Visualization",
     name="Bar chart",
     version="0.1.0",
     description="Plot aggregated bar heights for a categorical column.",
@@ -130,6 +134,7 @@ BAR = BlockDefinition.from_config_model(
 
 LINE = BlockDefinition.from_config_model(
     id="viz.line",
+    category="Visualization",
     name="Line chart",
     version="0.1.0",
     description="Plot one numeric column against another as a connected line.",
@@ -140,6 +145,7 @@ LINE = BlockDefinition.from_config_model(
 
 CORRELATION_HEATMAP = BlockDefinition.from_config_model(
     id="viz.correlation_heatmap",
+    category="Visualization",
     name="Correlation heatmap",
     version="0.1.0",
     description="Show pairwise correlations of all numeric columns as a heatmap.",

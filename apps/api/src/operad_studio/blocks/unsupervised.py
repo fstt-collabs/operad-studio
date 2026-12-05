@@ -101,6 +101,7 @@ class TruncatedSvdConfig(_UnsupervisedTrainConfig):
 
 KMEANS = BlockDefinition.from_config_model(
     id="model.kmeans",
+    category="Train",
     name="K-Means",
     version="0.1.0",
     description="Fit a K-Means clustering model and emit it as a model artifact.",
@@ -111,6 +112,7 @@ KMEANS = BlockDefinition.from_config_model(
 
 DBSCAN_BLOCK = BlockDefinition.from_config_model(
     id="model.dbscan",
+    category="Train",
     name="DBSCAN",
     version="0.1.0",
     description="Fit a DBSCAN density-based clustering model and emit it as a model artifact.",
@@ -121,6 +123,7 @@ DBSCAN_BLOCK = BlockDefinition.from_config_model(
 
 AGGLOMERATIVE_CLUSTERING = BlockDefinition.from_config_model(
     id="model.agglomerative_clustering",
+    category="Train",
     name="Agglomerative Clustering",
     version="0.1.0",
     description="Fit a hierarchical agglomerative clustering model and emit it as an artifact.",
@@ -131,6 +134,7 @@ AGGLOMERATIVE_CLUSTERING = BlockDefinition.from_config_model(
 
 GAUSSIAN_MIXTURE = BlockDefinition.from_config_model(
     id="model.gaussian_mixture",
+    category="Train",
     name="Gaussian Mixture",
     version="0.1.0",
     description="Fit a Gaussian Mixture Model and emit it as a model artifact.",
@@ -141,6 +145,7 @@ GAUSSIAN_MIXTURE = BlockDefinition.from_config_model(
 
 PCA_BLOCK = BlockDefinition.from_config_model(
     id="model.pca",
+    category="Train",
     name="PCA",
     version="0.1.0",
     description="Fit a Principal Component Analysis model and emit it as a model artifact.",
@@ -151,6 +156,7 @@ PCA_BLOCK = BlockDefinition.from_config_model(
 
 TRUNCATED_SVD = BlockDefinition.from_config_model(
     id="model.truncated_svd",
+    category="Train",
     name="Truncated SVD",
     version="0.1.0",
     description="Fit a Truncated SVD dimensionality-reduction model and emit it as an artifact.",

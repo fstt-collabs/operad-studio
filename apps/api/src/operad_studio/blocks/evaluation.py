@@ -103,6 +103,7 @@ class CrossValidateConfig(BaseModel):
 
 CLASSIFICATION_METRICS = BlockDefinition.from_config_model(
     id="eval.classification_metrics",
+    category="Evaluation",
     name="Classification Metrics",
     version="0.1.0",
     description=(
@@ -119,6 +120,7 @@ CLASSIFICATION_METRICS = BlockDefinition.from_config_model(
 
 REGRESSION_METRICS = BlockDefinition.from_config_model(
     id="eval.regression_metrics",
+    category="Evaluation",
     name="Regression Metrics",
     version="0.1.0",
     description=(
@@ -135,6 +137,7 @@ REGRESSION_METRICS = BlockDefinition.from_config_model(
 
 CROSS_VALIDATE = BlockDefinition.from_config_model(
     id="eval.cross_validate",
+    category="Evaluation",
     name="Cross-Validate",
     version="0.1.0",
     description=(
