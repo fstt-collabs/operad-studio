@@ -1,7 +1,7 @@
 import { CircleCheck, TriangleAlert } from 'lucide-react'
 import type { ValidationIssue } from '@/api/types'
 import { EmptyState } from '@/components/common/EmptyState'
-import { issueText } from '@/lib/validation'
+import { INVALID_BLOCK_CONFIG, issueText } from '@/lib/validation'
 
 export function IssueIcon({ severity }: { severity: ValidationIssue['severity'] }) {
   return (
@@ -30,7 +30,10 @@ export function IssueList({ issues, onSelect }: {
               title={issue.block ? `Go to ${issue.block}` : undefined}
             >
               <IssueIcon severity={issue.severity} />
-              <span>{issueText(issue)}</span>
+              <span>
+                {issue.code === INVALID_BLOCK_CONFIG && issue.block && <strong>{issue.block}: </strong>}
+                {issueText(issue)}
+              </span>
             </button>
           ) : (
             <>

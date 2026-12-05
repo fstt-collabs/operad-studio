@@ -33,7 +33,6 @@ type Props = {
   selectedNode: CanvasNode | null
   onNewPipeline: (name: string) => void
   onRenamePipeline: (pipeline: PipelineInfo, name: string) => Promise<void>
-  onStartRun: (draft?: boolean) => void
   onRenameProject: (name: string) => Promise<void>
   onRequestDeleteProject: () => void
   onCancelRuns: (runs: RunSummary[]) => Promise<void>
@@ -120,8 +119,8 @@ export function DialogHost(props: Props) {
         <DialogContent key="run-warning">
           <WarningDialog
             issues={dialog.issues}
-            draft={dialog.draft ?? false}
-            onConfirm={() => props.onStartRun(dialog.draft ?? false)}
+            draft={dialog.draft}
+            onConfirm={dialog.onConfirm}
             onClose={onClose}
           />
         </DialogContent>

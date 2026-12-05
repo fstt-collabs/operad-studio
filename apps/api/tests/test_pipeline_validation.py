@@ -18,7 +18,7 @@ def _definition() -> dict[str, Any]:
         "name": "valid",
         "blocks": [
             {"id": "load", "block": "source", "config": {"path": "in.csv"}},
-            {"id": "save", "block": "sink"},
+            {"id": "save", "block": "sink", "config": {"path": "out.csv"}},
         ],
         "links": [
             {
@@ -33,6 +33,26 @@ def test_valid_draft_has_no_issues() -> None:
     report = PipelineManager(builtin_registry()).validate(_definition())
 
     assert report == ValidationReport(valid=True, issues=())
+
+
+def test_config_errors_include_instance_ids_and_nested_paths() -> None:
+    report = PipelineManager(builtin_registry()).validate(
+        {
+            "name": "invalid settings",
+            "blocks": [
+                {"id": "load", "block": "source", "config": {"path": ""}},
+                {"id": "edit", "block": "transform", "config": {"columns": [42]}},
+            ],
+            "links": [],
+        }
+    )
+
+    assert not report.valid
+    assert [
+        (issue.block, issue.field_path)
+        for issue in report.issues
+        if issue.code == "invalid_block_config"
+    ] == [("load", ("path",)), ("edit", ("columns", 0))]
 
 
 def test_all_issues_are_reported_with_locations_and_severity() -> None:
@@ -66,6 +86,7 @@ def test_all_issues_are_reported_with_locations_and_severity() -> None:
         "unknown_instance",
         "unknown_port",
         "missing_required_input",
+        "invalid_block_config",
     }
     assert issues["unknown_port"].block == "save"
     assert issues["unknown_port"].port == "wrong"
@@ -99,7 +120,7 @@ def test_incompatible_types_are_reported_without_cascading_missing_input() -> No
         "name": "bad types",
         "blocks": [
             {"id": "num", "block": "number_source"},
-            {"id": "save", "block": "sink"},
+            {"id": "save", "block": "sink", "config": {"path": "out.csv"}},
         ],
         "links": [
             {

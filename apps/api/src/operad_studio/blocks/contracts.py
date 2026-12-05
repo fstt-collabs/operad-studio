@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from operad_studio.blocks.types import DataType
 
@@ -22,7 +22,8 @@ class Port(BaseModel):
 
     ``required`` is what pipeline validation will check for inputs; every port
     carries it so definitions stay uniform. Input ports can accept additional
-    types without changing the type of any output.
+    types without changing the type of any output. A repeatable input receives
+    a list of values in link order; ``required`` sets whether it can be empty.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -31,6 +32,7 @@ class Port(BaseModel):
     data_type: DataType
     required: bool = True
     alternative_types: tuple[DataType, ...] = ()
+    repeatable: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @property
     def accepted_types(self) -> tuple[DataType, ...]:
@@ -51,9 +53,16 @@ class BlockDefinition(BaseModel):
     config_schema: dict[str, Any] = Field(
         default_factory=lambda: {"type": "object", "properties": {}}
     )
+    _config_model: type[BaseModel] | None = PrivateAttr(default=None)
+
+    @property
+    def config_model(self) -> type[BaseModel] | None:
+        return self._config_model
 
     @model_validator(mode="after")
     def _unique_port_names(self) -> BlockDefinition:
+        if any(port.repeatable for port in self.outputs):
+            raise ValueError("output ports cannot be repeatable")
         for field_name in ("inputs", "outputs"):
             names = [port.name for port in getattr(self, field_name)]
             if len(names) != len(set(names)):
@@ -73,7 +82,7 @@ class BlockDefinition(BaseModel):
         description: str = "",
     ) -> BlockDefinition:
         """Build a definition whose config schema is a Pydantic model's JSON Schema."""
-        return cls(
+        definition = cls(
             id=id,
             name=name,
             version=version,
@@ -82,6 +91,8 @@ class BlockDefinition(BaseModel):
             outputs=outputs,
             config_schema=config_model.model_json_schema(),
         )
+        definition._config_model = config_model
+        return definition
 
 
 class BlockRunner(Protocol):

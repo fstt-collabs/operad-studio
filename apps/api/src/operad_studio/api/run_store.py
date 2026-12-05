@@ -30,6 +30,7 @@ from operad_studio.api.models import (
     RunSnapshotRow,
 )
 from operad_studio.api.schemas import ArtifactInfo
+from operad_studio.issues import ValidationIssue
 from operad_studio.pipelines.models import PipelineDefinition
 from operad_studio.runs.events import (
     BlockFailed,
@@ -72,7 +73,7 @@ def _to_record(
     blocks: Iterable[BlockRun],
     events: Iterable[RunEventRecord],
 ) -> RunRecord:
-    """Rebuild a run record from its rows, including logs from log events."""
+    """Rebuild a run record, including logs and diagnostics from stored events."""
     typed = [_parse_event(event) for event in events]
     logs = tuple(
         LogEntry(at=event.at, message=event.message, block=event.block)
@@ -83,6 +84,10 @@ def _to_record(
     for entry in logs:
         if entry.block is not None:
             block_logs[entry.block].append(entry)
+    block_issues = {event.block: event.issue for event in typed if isinstance(event, BlockFailed)}
+    run_issue = next(
+        (event.issue for event in reversed(typed) if isinstance(event, RunFinished)), None
+    )
     return RunRecord(
         id=run.id,
         pipeline=run.pipeline,
@@ -91,6 +96,7 @@ def _to_record(
         status=run.status,
         started_at=run.started_at,
         finished_at=run.finished_at,
+        issue=run_issue,
         blocks=tuple(
             BlockRunRecord(
                 block=row.block,
@@ -99,6 +105,7 @@ def _to_record(
                 finished_at=row.finished_at,
                 outputs=row.outputs,
                 error=row.error,
+                issue=block_issues.get(row.block),
                 logs=tuple(block_logs.get(row.block, ())),
             )
             for row in blocks
@@ -367,11 +374,20 @@ class RunStore:
         """
         return self.finalize(run_id, RunStatus.CANCELLED, _CANCELLED)
 
-    def finalize_failed(self, run_id: str, error: str) -> bool:
+    def finalize_failed(self, run_id: str, error: str, *, log_message: str | None = None) -> bool:
         """Finish a run whose worker crashed without reporting a result."""
-        return self.finalize(run_id, RunStatus.FAILED, error)
+        issue = ValidationIssue(code="run_worker_failed", message=error)
+        return self.finalize(run_id, RunStatus.FAILED, error, issue=issue, log_message=log_message)
 
-    def finalize(self, run_id: str, status: RunStatus, error: str) -> bool:
+    def finalize(
+        self,
+        run_id: str,
+        status: RunStatus,
+        error: str,
+        *,
+        issue: ValidationIssue | None = None,
+        log_message: str | None = None,
+    ) -> bool:
         """Set a terminal status for an unfinished run and its blocks.
 
         Shares the write lock with :meth:`persist` so a cancellation and a
@@ -382,7 +398,9 @@ class RunStore:
             run = session.get(PipelineRun, run_id)
             if run is None or run.status not in (RunStatus.PENDING, RunStatus.RUNNING):
                 return False
-            self._finalize(run, status, error, datetime.now(UTC), session)
+            self._finalize(
+                run, status, error, datetime.now(UTC), session, issue=issue, log_message=log_message
+            )
             session.commit()
             return True
 
@@ -393,6 +411,9 @@ class RunStore:
         error: str,
         at: datetime,
         session: Session,
+        *,
+        issue: ValidationIssue | None = None,
+        log_message: str | None = None,
     ) -> None:
         """Apply one terminal outcome to a run row and its unfinished blocks."""
         run.status = status
@@ -415,8 +436,8 @@ class RunStore:
             else:
                 continue
             session.add(_event_row(event))
-        session.add(_event_row(LogEmitted(run_id=run.id, at=at, message=error)))
-        session.add(_event_row(RunFinished(run_id=run.id, at=at, status=status)))
+        session.add(_event_row(LogEmitted(run_id=run.id, at=at, message=log_message or error)))
+        session.add(_event_row(RunFinished(run_id=run.id, at=at, status=status, issue=issue)))
 
     @staticmethod
     def _blocks(session: Session, run_ids: list[str]) -> dict[str, list[BlockRun]]:

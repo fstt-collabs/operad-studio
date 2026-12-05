@@ -19,7 +19,7 @@ def test_load_reads_a_json_definition(tmp_path: Path) -> None:
             "name": "example",
             "blocks": [
                 {"id": "load", "block": "source", "config": {"path": "in.csv"}},
-                {"id": "save", "block": "sink"},
+                {"id": "save", "block": "sink", "config": {"path": "out.csv"}},
             ],
             "links": [
                 {
