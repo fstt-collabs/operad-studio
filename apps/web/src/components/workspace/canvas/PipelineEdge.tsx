@@ -11,18 +11,18 @@ export function OrthogonalPipelineEdge(props: EdgeProps & Pick<SmoothStepEdgePro
   return <PipelineEdge {...props} path={path} />
 }
 
-function PipelineEdge({ path, data, style, interactionWidth, markerStart, markerEnd }: EdgeProps & { path: string }) {
+function PipelineEdge({ path, style, interactionWidth, markerStart, markerEnd }: EdgeProps & { path: string }) {
   const edgeGroup = useRef<SVGGElement>(null)
-  const repeatable = typeof data?.slot === 'string'
 
   useLayoutEffect(() => {
     const group = edgeGroup.current
-    const element = group?.querySelector('path')
-    if (!group || !element || !repeatable) return
-    // Measure from the target so dashes on the shared end of a fan-in match.
+    const element = group?.querySelector<SVGPathElement>('.react-flow__edge-path')
+    if (!group || !element) return
+    // Anchor every edge's dash phase at its target, not just repeatable fan-in
+    // edges, so all connections share a phase at equal distances from their ends.
     group.style.setProperty('--pipeline-dash-end', `${element.getTotalLength()}px`)
     return () => { group.style.removeProperty('--pipeline-dash-end') }
-  }, [path, repeatable])
+  }, [path])
 
   return (
     <g ref={edgeGroup}>
