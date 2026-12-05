@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { addEdge, useEdgesState, useNodesState, type Connection, type Edge } from '@xyflow/react'
 import { toast } from 'sonner'
-import { api } from '@/api/client'
+import { api, ApiError } from '@/api/client'
 import {
   useBlockCatalog,
   useCancelRun,
@@ -127,10 +127,21 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const definitions = useMemo(() => new Map(blocks.map((block) => [block.id, block])), [blocks])
   const draft = useMemo(() => graphToDefinition(name, nodes, edges), [name, nodes, edges])
   const draftSnapshot = useMemo(() => JSON.stringify(draft), [draft])
+  const draftContext = useMemo(() => ({ projectId, pipelineId, draftSnapshot }), [projectId, pipelineId, draftSnapshot])
+  const activeDraftContext = useRef(draftContext)
+  const [runRejection, setRunRejection] = useState<{
+    draft: typeof draftContext
+    report: ValidationReport
+  } | null>(null)
+  useLayoutEffect(() => {
+    activeDraftContext.current = draftContext
+  }, [draftContext])
   const dirty = savedSnapshot === null || draftSnapshot !== savedSnapshot
   const run = live.run
   const running = live.running
-  const visibleIssues = useMemo(() => validation?.issues ?? [], [validation])
+  const runStartReport = runRejection?.draft === draftContext ? runRejection.report : null
+  const visibleReport = runStartReport ?? validation
+  const visibleIssues = useMemo(() => visibleReport?.issues ?? [], [visibleReport])
 
   const displayNodes = useMemo(() => decorateNodes(nodes, run?.blocks ?? []), [nodes, run?.blocks])
   const selectedNode = selection?.kind === 'node' ? displayNodes.find((node) => node.id === selection.id) ?? null : null
@@ -366,7 +377,19 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     }
   }
 
+  function reportRunStartFailure(error: unknown) {
+    if (activeDraftContext.current !== draftContext) return
+    if (error instanceof ApiError && error.issues.length > 0) {
+      setRunRejection({ draft: draftContext, report: { valid: false, issues: error.issues } })
+      showBottom()
+      updateRoute({ bottom: 'issues' })
+      return
+    }
+    showNotice('error', errorMessage(error, 'Could not start the run'), 'start-run')
+  }
+
   async function proceedWithRun() {
+    setRunRejection(null)
     const savedId = await persistDraft(false)
     if (!savedId) return
     try {
@@ -374,11 +397,12 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       showBottom()
       updateRoute({ run: started.run_id, bottom: 'logs' })
     } catch (err) {
-      showNotice('error', errorMessage(err, 'Could not start the run'), 'start-run')
+      reportRunStartFailure(err)
     }
   }
 
   async function runDraft() {
+    setRunRejection(null)
     try {
       const started = await startRun.mutateAsync({
         definition: draft,
@@ -388,7 +412,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       showBottom()
       updateRoute({ run: started.run_id, bottom: 'logs' })
     } catch (err) {
-      showNotice('error', errorMessage(err, 'Could not start the run'), 'start-run')
+      reportRunStartFailure(err)
     }
   }
 
@@ -681,10 +705,10 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     running,
     live: live.live && running,
     connecting: live.connecting,
-    validation,
+    validation: visibleReport,
     visibleIssues,
-    validating,
-    validationError,
+    validating: !runStartReport && validating,
+    validationError: runStartReport ? null : validationError,
     displayNodes,
     selectedNode,
     selectedEdge,
