@@ -37,6 +37,7 @@ export function useCanvasHistory() {
   }, [history])
 
   const changeNodes: OnNodesChange<CanvasNode> = useCallback((changes) => {
+    if (changes.isEmpty()) return
     const previous = current.current
     const nodes = changes.applyTo(previous.nodes)
     const positions = changes.getByType('position')
