@@ -10,14 +10,17 @@ pipeline.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from operad_studio.artifacts.errors import ArtifactNotFoundError
 from operad_studio.artifacts.models import ArtifactMetadata, ArtifactRef
 
 if TYPE_CHECKING:
     from operad_studio.api.data_file_store import DataFileStore
     from operad_studio.artifacts.store import ArtifactStore
+    from operad_studio.runs.snapshots import InputKind
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +39,7 @@ class BlockContext:
     project_id: str | None = None
     data_files: DataFileStore | None = None
     artifacts: ArtifactStore | None = None
+    record_input: Callable[[InputKind, str, str | None], None] | None = None
 
     def for_block(self, block_id: str) -> BlockContext:
         """Return the same services bound to another block instance."""
@@ -45,10 +49,14 @@ class BlockContext:
         """Read a file stored in the run's project, verifying its checksum."""
         if self.data_files is None:
             raise RuntimeError("no data file store is available to this run")
-        if self.project_id is not None:
+        if self.project_id is not None or self.record_input is not None:
             info = self.data_files.get(file_id)
-            if info is None or info.project_id != self.project_id:
+            if self.project_id is not None and (info is None or info.project_id != self.project_id):
+                if self.record_input is not None:
+                    self.record_input("data_file", file_id, None)
                 raise FileNotFoundError(f"unknown data file {file_id!r} in this project")
+            if self.record_input is not None:
+                self.record_input("data_file", file_id, info.checksum if info is not None else None)
         return self.data_files.read(file_id)
 
     def emit_artifact(self, data: bytes, *, kind: str) -> ArtifactRef:
@@ -62,10 +70,22 @@ class BlockContext:
         """Read the bytes of a stored artifact, verifying its checksum."""
         if self.artifacts is None:
             raise RuntimeError("no artifact store is available to this run")
+        if self.record_input is not None:
+            self.get_artifact_metadata(artifact)
         return self.artifacts.read(artifact)
 
     def get_artifact_metadata(self, artifact: ArtifactRef | str) -> ArtifactMetadata:
         """Return the metadata for a stored artifact."""
         if self.artifacts is None:
             raise RuntimeError("no artifact store is available to this run")
-        return self.artifacts.get_metadata(artifact)
+        try:
+            metadata = self.artifacts.get_metadata(artifact)
+        except ArtifactNotFoundError:
+            if self.record_input is not None:
+                self.record_input(
+                    "artifact", artifact.id if isinstance(artifact, ArtifactRef) else artifact, None
+                )
+            raise
+        if self.record_input is not None and metadata.run != self.run_id:
+            self.record_input("artifact", metadata.id, metadata.checksum)
+        return metadata

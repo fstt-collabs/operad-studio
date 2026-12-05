@@ -126,6 +126,31 @@ class PipelineRun(Base):
     )
 
 
+class RunSnapshotRow(Base):
+    """The immutable definition and block versions captured before dispatch."""
+
+    __tablename__ = "run_snapshots"
+
+    run_id: Mapped[str] = mapped_column(
+        ForeignKey("pipeline_runs.id", ondelete="CASCADE"), primary_key=True
+    )
+    definition: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    block_versions: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False)
+
+
+class RunInputRow(Base):
+    """An external resource accessed by a worker, grouped by identity."""
+
+    __tablename__ = "run_inputs"
+
+    run_id: Mapped[str] = mapped_column(
+        ForeignKey("run_snapshots.run_id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(String, primary_key=True)
+    resource_id: Mapped[str] = mapped_column(String, primary_key=True)
+    checksum: Mapped[str | None] = mapped_column(String(64))
+
+
 class BlockRun(Base):
     """Observed outcome of one block instance within a pipeline run."""
 
