@@ -111,6 +111,19 @@ export function graphToDefinition(name: string, nodes: CanvasNode[], edges: Edge
   }
 }
 
+export function samePipelineGraph(left: PipelineDefinition, right: PipelineDefinition): boolean {
+  const serialize = (definition: PipelineDefinition) => JSON.stringify({
+    blocks: definition.blocks.map(({ id, block, config }) => ({ id, block, config })),
+    links: definition.links,
+  }, (_key, value: unknown) => {
+    if (value === null || Array.isArray(value) || typeof value !== 'object') return value
+    return Object.fromEntries(
+      Object.entries(value).sort(([first], [second]) => first < second ? -1 : Number(first > second)),
+    )
+  })
+  return serialize(left) === serialize(right)
+}
+
 export function uniquePipelineName(used: string[], base = 'New pipeline'): string {
   const names = new Set(used.map((name) => name.trim().toLowerCase()))
   if (!names.has(base.toLowerCase())) return base
