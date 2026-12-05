@@ -255,6 +255,32 @@ def test_invalid_stored_pipeline_is_rejected(client: TestClient) -> None:
     assert issue["block"] == "load"
 
 
+def test_invalid_block_config_can_be_saved_but_cannot_run(client: TestClient) -> None:
+    definition = {
+        "name": "invalid settings",
+        "blocks": [{"id": "load", "block": "source", "config": {"path": ""}}],
+        "links": [],
+    }
+    pipeline_id = _store_pipeline(client, definition)
+    stored = client.get(f"/api/pipelines/{pipeline_id}")
+    assert stored.json()["definition"]["blocks"][0]["config"] == {"path": ""}
+
+    validation = client.post("/api/pipelines/validate", json=definition)
+    assert validation.status_code == 200
+    assert not validation.json()["valid"]
+    issue = validation.json()["issues"][0]
+    assert issue["code"] == "invalid_block_config"
+    assert issue["block"] == "load"
+    assert issue["field_path"] == ["path"]
+
+    for payload in ({"pipeline_id": pipeline_id}, {"definition": definition}):
+        response = client.post("/api/runs", json=payload)
+        assert response.status_code == 422
+        assert response.json()["detail"]["issues"] == [
+            {key: value for key, value in issue.items() if value is not None}
+        ]
+
+
 def test_unknown_pipeline_is_rejected(client: TestClient) -> None:
     response = client.post("/api/runs", json={"pipeline_id": "missing"})
 
