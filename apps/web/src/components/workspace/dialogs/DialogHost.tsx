@@ -126,14 +126,10 @@ export function DialogHost(props: Props) {
         </DialogContent>
       )}
       {dialog?.kind === 'validation' && (
-        <DialogContent key="validation">
-          <ValidationDialog issues={dialog.issues} onFocusIssue={props.onFocusIssue} onClose={onClose} />
-        </DialogContent>
+        <ValidationDialog key="validation" issues={dialog.issues} onFocusIssue={props.onFocusIssue} onClose={onClose} />
       )}
       {dialog?.kind === 'snapshot-blocked' && (
-        <DialogContent key="snapshot-blocked">
-          <ValidationDialog issues={dialog.issues} onClose={onClose} />
-        </DialogContent>
+        <ValidationDialog key="snapshot-blocked" issues={dialog.issues} onClose={onClose} />
       )}
       {dialog?.kind === 'shortcuts' && (
         <DialogContent key="shortcuts">

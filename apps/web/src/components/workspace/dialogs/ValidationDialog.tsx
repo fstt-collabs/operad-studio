@@ -1,6 +1,7 @@
+import { useRef } from 'react'
 import type { ValidationIssue } from '@/api/types'
 import { Button } from '@/components/ui/button'
-import { DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { IssueList } from '@/components/workspace/IssueList'
 
@@ -9,8 +10,9 @@ export function ValidationDialog({ issues, onFocusIssue, onClose }: {
   onFocusIssue?: (issue: ValidationIssue) => void
   onClose: () => void
 }) {
+  const movingFocusToInspector = useRef(false)
   return (
-    <>
+    <DialogContent finalFocus={() => !movingFocusToInspector.current}>
       <DialogHeader>
         <DialogTitle>{onFocusIssue ? 'Fix validation errors' : 'Could not rerun snapshot'}</DialogTitle>
         <DialogDescription>
@@ -19,12 +21,16 @@ export function ValidationDialog({ issues, onFocusIssue, onClose }: {
       </DialogHeader>
       <ScrollArea className="max-h-[55vh]">
         <div className="flex flex-col gap-1">
-          <IssueList issues={issues} onSelect={onFocusIssue && ((issue) => { onFocusIssue(issue); onClose() })} />
+          <IssueList issues={issues} onSelect={onFocusIssue && ((issue) => {
+            movingFocusToInspector.current = true
+            onClose()
+            onFocusIssue(issue)
+          })} />
         </div>
       </ScrollArea>
       <DialogFooter>
         <DialogClose render={<Button variant="outline" />}>Close</DialogClose>
       </DialogFooter>
-    </>
+    </DialogContent>
   )
 }
