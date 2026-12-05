@@ -25,7 +25,7 @@ from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.registry import BlockRunnerRegistry, builtin_runner_registry
 from operad_studio.paths import get_paths
 from operad_studio.pipelines.executor import PipelineExecutor
-from operad_studio.pipelines.models import WiredPipeline
+from operad_studio.pipelines.models import PipelineDefinition, WiredPipeline
 from operad_studio.runs.models import RunRecord
 from operad_studio.runs.pids import remove as remove_pid
 from operad_studio.runs.pids import write as write_pid
@@ -37,7 +37,7 @@ from operad_studio.runs.pipeline_process import (
     start_pipeline,
 )
 from operad_studio.runs.recorder import RunRecorder, new_run_id
-from operad_studio.runs.snapshots import RunSnapshot, SnapshotInput
+from operad_studio.runs.snapshots import RunInput, RunSnapshot
 from operad_studio.status import RunStatus
 
 
@@ -89,8 +89,8 @@ class RunSupervisor:
         *,
         project_id: str | None = None,
         pipeline_id: str | None = None,
-        snapshot: RunSnapshot | None = None,
-        expected_inputs: tuple[SnapshotInput, ...] | None = None,
+        definition: PipelineDefinition | None = None,
+        expected_inputs: tuple[RunInput, ...] | None = None,
     ) -> str:
         """Persist and start a run, returning its id immediately.
 
@@ -98,6 +98,14 @@ class RunSupervisor:
         the run came from a stored definition.
         """
         run_id = new_run_id()
+        snapshot = (
+            None
+            if definition is None
+            else RunSnapshot(
+                definition=definition,
+                block_versions={step.id: step.definition.version for step in pipeline.steps},
+            )
+        )
         self._store.create_run(
             run_id,
             pipeline.name,
@@ -124,7 +132,7 @@ class RunSupervisor:
                     else None
                 ),
                 registry_factory=self._registry_factory,
-                capture_inputs=snapshot is not None,
+                record_inputs=snapshot is not None,
                 expected_inputs=expected_inputs,
             )
             try:
@@ -144,10 +152,10 @@ class RunSupervisor:
                     self._context,
                     run_id=run_id,
                     project_id=project or self._context.project_id,
-                    observe_input=(
-                        self._store.input_observer(run_id, expected_inputs)
-                        if snapshot
-                        else self._context.observe_input
+                    record_input=(
+                        self._store.input_recorder(run_id, expected_inputs)
+                        if snapshot is not None
+                        else self._context.record_input
                     ),
                 )
                 if self._context is not None

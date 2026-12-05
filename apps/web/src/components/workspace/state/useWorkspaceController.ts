@@ -13,7 +13,7 @@ import {
   useProjectContext,
   useRenameProject,
   useRerunSnapshot,
-  useRunSnapshot,
+  useRunDefinition,
   useSavePipeline,
   useStartRun,
 } from '@/api/hooks'
@@ -79,8 +79,6 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const renameProject = useRenameProject(projectId)
   const startRun = useStartRun(projectId)
   const rerun = useRerunSnapshot(projectId)
-  const activeRunId = useRef(runId)
-  useLayoutEffect(() => { activeRunId.current = runId }, [runId])
   const [checkingDraftRun, setCheckingDraftRun] = useState(false)
   const [checkingSave, setCheckingSave] = useState(false)
   const draftActionPending = useRef(false)
@@ -153,15 +151,17 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     activeDraftContext.current = draftContext
   }, [draftContext])
   const dirty = savedSnapshot === null || draftSnapshot !== savedSnapshot
+  const latestDirty = useRef(dirty)
+  useLayoutEffect(() => { latestDirty.current = dirty }, [dirty])
   const run = live.run
   const running = live.running
-  const runSnapshot = useRunSnapshot(run?.snapshot_available ? run.id : null)
+  const runDefinition = useRunDefinition(run?.id ?? null)
   const savedPipelineAtRun = run?.pipeline_id && run.pipeline_id === pipelineId && !dirty &&
     pipelineQuery.data?.id === pipelineId && run.started_at &&
     Date.parse(pipelineQuery.data.updated_at) <= Date.parse(run.started_at)
-  const runMatchesCanvas = useMemo(() => run?.snapshot_available
-    ? Boolean(runSnapshot.data && samePipelineGraph(draft, runSnapshot.data.definition))
-    : Boolean(savedPipelineAtRun), [run?.snapshot_available, runSnapshot.data, draft, savedPipelineAtRun])
+  const runMatchesCanvas = useMemo(() => runDefinition.data
+    ? samePipelineGraph(draft, runDefinition.data)
+    : runDefinition.data === null && Boolean(savedPipelineAtRun), [runDefinition.data, draft, savedPipelineAtRun])
   const canFocusRunBlock = useCallback(
     (block: string) => Boolean(runMatchesCanvas) && nodes.some((node) => node.id === block),
     [runMatchesCanvas, nodes],
@@ -659,44 +659,48 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     loadDraft(definition, uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? [], definition.name), null)
   }
 
-  function openRunSnapshot() {
-    if (!run || !runSnapshot.data) return
-    const definition = runSnapshot.data.definition
-    const missing = definition.blocks.filter((block) => !definitions.has(block.block))
-    if (missing.length > 0) {
-      const blockIds = [...new Set(missing.map((block) => block.block))]
-      showNotice('error', `Snapshot blocks unavailable: ${blockIds.join(', ')}`)
-      return
-    }
-    const open = () => loadDraft(definition, definition.name, run.id)
-    if (dirty) {
-      setDialog({
-        kind: 'confirm',
-        title: 'Unsaved changes',
-        message: 'Discard the current edits and reopen the recorded pipeline?',
-        confirmLabel: 'Reopen snapshot',
-        onConfirm: open,
-      })
-    } else {
-      open()
+  async function openRunSnapshot(snapshotRunId: string) {
+    const route = window.location.hash
+    try {
+      const definition = snapshotRunId === run?.id && runDefinition.data
+        ? runDefinition.data
+        : (await api.runs.snapshot(snapshotRunId)).definition
+      if (window.location.hash !== route) return
+      const missing = definition.blocks.filter((block) => !definitions.has(block.block))
+      if (missing.length > 0) {
+        const blockIds = [...new Set(missing.map((block) => block.block))]
+        showNotice('error', `Unavailable blocks in the snapshot (${blockIds.join(', ')})`)
+        return
+      }
+      const open = () => {
+        if (window.location.hash === route) loadDraft(definition, definition.name, snapshotRunId)
+      }
+      if (latestDirty.current) {
+        setDialog({
+          kind: 'confirm',
+          title: 'Unsaved changes',
+          message: 'Discard the current edits and reopen the recorded pipeline?',
+          confirmLabel: 'Reopen snapshot',
+          onConfirm: open,
+        })
+      } else {
+        open()
+      }
+    } catch (error) {
+      if (window.location.hash === route) showNotice('error', errorMessage(error, 'Could not open the snapshot'))
     }
   }
 
-  async function rerunSnapshot() {
-    if (!run || running || rerun.isPending) return
-    const sourceRun = run.id
+  async function rerunSnapshot(snapshotRunId: string) {
+    if (rerun.isPending) return
+    const route = window.location.hash
     try {
-      const started = await rerun.mutateAsync(sourceRun)
-      if (activeRunId.current !== sourceRun) return
+      const started = await rerun.mutateAsync(snapshotRunId)
+      if (window.location.hash !== route) return
       showBottom()
       updateRoute({ run: started.run_id, bottom: 'logs' })
     } catch (error) {
-      if (activeRunId.current !== sourceRun) return
-      if (error instanceof ApiError && error.issues.length > 0) {
-        setDialog({ kind: 'snapshot-blocked', issues: error.issues })
-      } else {
-        showNotice('error', errorMessage(error, 'Could not rerun the snapshot'))
-      }
+      if (window.location.hash === route) showNotice('error', errorMessage(error, 'Could not rerun the snapshot'))
     }
   }
 
@@ -962,11 +966,11 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     useArtifactId,
     focusIssue,
     canFocusRunBlock,
-    snapshotReady: runSnapshot.data !== undefined,
-    snapshotLoadError: runSnapshot.isError,
+    snapshotReady: Boolean(runDefinition.data),
+    snapshotLoadError: runDefinition.isError,
     openRunSnapshot,
     rerunSnapshot,
-    rerunning: rerun.isPending,
+    rerunningSnapshot: rerun.isPending,
     newPipeline,
     openNewPipelineDialog,
     openRenamePipelineDialog,

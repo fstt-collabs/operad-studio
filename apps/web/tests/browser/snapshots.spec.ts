@@ -21,7 +21,7 @@ test('a linked draft uses its upstream columns and can reopen and replay the exa
   await waitForRun(request, runId)
   const snapshot = await api<RunSnapshot>(request, `/runs/${runId}/snapshot`)
   expect(snapshot.definition.blocks.find((block) => block.id === 'output')?.config.column).toBe('temperature')
-  expect(snapshot.inputs[0]).toMatchObject({ kind: 'data_file', id: fileId, block: 'source' })
+  expect(snapshot.inputs[0]).toMatchObject({ kind: 'data_file', id: fileId })
   const saved = await api<PipelineDetail>(request, `/pipelines/${pipelineId}`)
   expect(saved.definition.blocks.find((block) => block.id === 'output')?.config.column).toBe('energy')
 
@@ -43,8 +43,7 @@ test('a linked draft uses its upstream columns and can reopen and replay the exa
   const deletion = await request.delete(`/api/data-files/${fileId}`)
   expect(deletion.status()).toBe(204)
   await page.getByRole('button', { name: 'Rerun snapshot', exact: true }).click()
-  const diagnostics = page.getByRole('dialog', { name: 'Could not rerun snapshot' })
-  await expect(diagnostics.getByText(/data file .* is missing/i)).toBeVisible()
+  await expect(page.getByText(/data file .* is missing/i)).toBeVisible()
 })
 
 test('a block without a known upstream schema still accepts manual columns', async ({ page, request }) => {

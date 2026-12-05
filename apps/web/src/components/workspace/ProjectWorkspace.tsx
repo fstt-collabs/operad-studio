@@ -105,6 +105,9 @@ function WorkspaceLayout() {
                   onUseArtifactId={ws.useArtifactId}
                   onDeleteFile={ws.requestDeleteFile}
                   onOpenRun={ws.openRun}
+                  onOpenRunSnapshot={ws.openRunSnapshot}
+                  onRerunSnapshot={ws.rerunSnapshot}
+                  rerunningSnapshot={ws.rerunningSnapshot}
                   onOpenArtifact={ws.previewArtifact}
                   onClose={closeResources}
                 />
@@ -162,9 +165,9 @@ function WorkspaceLayout() {
                   canFocusRunBlock={ws.canFocusRunBlock}
                   snapshotReady={ws.snapshotReady}
                   snapshotLoadError={ws.snapshotLoadError}
-                  rerunning={ws.rerunning}
-                  onOpenSnapshot={ws.openRunSnapshot}
-                  onRerunSnapshot={() => void ws.rerunSnapshot()}
+                  rerunning={ws.rerunningSnapshot}
+                  onOpenSnapshot={() => { if (ws.run) void ws.openRunSnapshot(ws.run.id) }}
+                  onRerunSnapshot={() => { if (ws.run) void ws.rerunSnapshot(ws.run.id) }}
                 />
               )}
               {!ws.bottomOpen && (

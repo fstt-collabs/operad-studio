@@ -9,25 +9,23 @@ POST /api/runs
 {"pipeline_id": "<id of a stored pipeline>"}
 ```
 
-The route loads the [stored definition](pipelines.md#persistence) from `app.db`, validates it with `PipelineManager` against the block registry kept on `app.state`, starts the run, and returns `202` with `{"run_id": "...", "status": "pending"}`. The run is linked to the project that owns the pipeline, so it appears in that project's [context](api.md#project-context). An unknown pipeline id returns `404`; a stored definition that fails validation returns `422`. The response does not wait for execution. Store a definition with `POST /api/projects/{project_id}/pipelines` first.
+The route loads the [stored definition](pipelines.md#persistence) from `app.db` or accepts an unsaved `definition` in place of `pipeline_id`. A draft can include `project_id` to use that project's files and `draft_pipeline_id` to link it to its saved source. The route validates the chosen definition and returns `202` with `{"run_id": "...", "status": "pending"}` without waiting for execution. An unknown pipeline id returns `404` and a definition that fails validation returns `422`.
 
-Inline drafts also use `POST /api/runs`. Send `definition` and optionally `project_id`. Set `draft_pipeline_id` to associate the run with a saved pipeline while executing the submitted draft.
+## Run snapshots
 
-## Snapshots
+Before starting the worker, the API saves the exact definition it validated and the registered block version for each block instance. The worker records the IDs and checksums of external data files and artifacts it uses, including files whose IDs are read from another dataset. The snapshot stays with the run if the saved source pipeline is edited or deleted. Runs created before snapshots were introduced have no saved definition.
 
-The run stores the submitted graph and its block versions before execution. As workers read project files or external artifacts, the snapshot records their IDs and checksums. Deleting the saved pipeline leaves the run and its snapshot in the project history.
-
-Open a run's Logs to reopen its graph as an unsaved draft or rerun the recorded definition. Reruns check the recorded block versions and input identities and report missing or changed dependencies. Runs created before snapshot storage still expose their logs and status.
+In the Runs tab, open a run's context menu and choose **Open snapshot as draft** to load its definition into a new unsaved draft. **Rerun snapshot** starts a separate run using the recorded definition. Both actions are also available above the selected run's logs. Use **Unlinked runs** to find standalone drafts and runs whose source pipeline was deleted. Replay checks that the block versions and input bytes still match and reports missing and changed dependencies. Snapshots retain input identities while file and artifact bytes stay in their existing stores. Restoring a definition does not restore deleted data or freeze random seeds that were unset in that definition.
 
 ## Endpoints
 
 | Route | Result |
 | --- | --- |
-| `POST /api/runs` | Start a run from a stored pipeline id; `202` with its id and initial status. |
+| `POST /api/runs` | Start a run from a stored pipeline id or an inline draft. Returns `202` with its id and initial status. |
 | `GET /api/runs` | Most recently started runs, newest first; `limit` defaults to 100 and is capped at 500. |
-| `GET /api/runs/{id}` | Run status, times, per-block records, logs, typed events, and snapshot availability. `404` when unknown. |
-| `GET /api/runs/{id}/snapshot` | Recorded graph, block versions, and input identities. `409` for older runs without a snapshot. |
-| `POST /api/runs/{id}/rerun` | Start a new run from the snapshot. `409` if the source run is active or a recorded dependency is missing or changed. |
+| `GET /api/runs/{id}` | Full `RunRecord`: status, times, per-block records, logs, and typed events. `404` when unknown. |
+| `GET /api/runs/{id}/snapshot` | Recorded definition, block versions by instance id, and external input identities. `404` when unavailable. |
+| `POST /api/runs/{id}/rerun` | Start a new run from the snapshot. Returns `409` while the original run is active or if dependencies are missing or changed. |
 | `POST /api/runs/{id}/cancel` | Request cancellation; `202` with the current summary. `404` when unknown, `409` when the run is not active. |
 
 Routes read from the supervisor stored on `app.state`, so there is no global run registry.
