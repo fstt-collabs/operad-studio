@@ -28,6 +28,7 @@ export type CreateProjectRequest = {
 export type PortRef = {
   block: string
   port: string
+  slot?: string | null
 }
 
 export type Link = {
@@ -124,6 +125,7 @@ export type PortDefinition = {
   data_type: DataType
   required: boolean
   alternative_types?: DataType[]
+  repeatable?: boolean
 }
 
 export type BlockDefinition = {

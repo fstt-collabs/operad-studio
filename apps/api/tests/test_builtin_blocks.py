@@ -1,4 +1,13 @@
-from operad_studio.blocks.builtins import BUILTIN_BLOCKS, SINK, SOURCE, TRANSFORM
+from operad_studio.blocks.builtins import (
+    BUILTIN_BLOCKS,
+    SINK,
+    SOURCE,
+    TEST_COLLECT_NUMBERS,
+    TEST_NUMBER,
+    TRANSFORM,
+    run_test_collect_numbers,
+    run_test_number,
+)
 from operad_studio.blocks.types import DATASET
 
 
@@ -31,9 +40,20 @@ def test_config_schemas() -> None:
 
 
 def test_builtin_definitions_have_metadata() -> None:
-    assert len(BUILTIN_BLOCKS) == 3
+    assert BUILTIN_BLOCKS == (SOURCE, TRANSFORM, SINK, TEST_NUMBER, TEST_COLLECT_NUMBERS)
     for block in BUILTIN_BLOCKS:
         assert block.id
         assert block.name
         assert block.version
         assert block.description
+
+
+def test_number_blocks_expose_slot_order_and_optional_prefix() -> None:
+    first = run_test_number(config={"value": 3}, inputs={})["value"]
+    second = run_test_number(config={"value": 7}, inputs={})["value"]
+    assert run_test_collect_numbers(config={}, inputs={"values": [second, first]}) == {
+        "numbers": [7, 3],
+    }
+    assert run_test_collect_numbers(config={}, inputs={"values": [first, second], "prefix": 0}) == {
+        "numbers": [0, 3, 7]
+    }

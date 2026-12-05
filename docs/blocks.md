@@ -11,7 +11,7 @@ A `BlockDefinition` is immutable metadata:
 - `inputs`, `outputs` — ordered `Port` tuples; names are unique within each side.
 - `config_schema` — JSON Schema for the block's configuration. Build it from a Pydantic model with `BlockDefinition.from_config_model(...)` so validation and documentation come from one place.
 
-A `Port` has a `name` (lowercase identifier), a `data_type`, and a `required` flag (default `true`). Input ports can declare `alternative_types` when a runner accepts multiple types on the same port. Pipeline validation rejects definitions that leave a required input unconnected.
+A `Port` has a `name` (lowercase identifier), a `data_type`, and a `required` flag (default `true`). Input ports can declare `alternative_types` when a runner accepts multiple types on the same port. An input port can also declare `repeatable=True` to accept any number of links; its runner receives the values as a list in link order, and `required` then controls whether the list may be empty. Output ports cannot be repeatable. The `repeatable` field is omitted from the API response when it is `false`, so existing definitions serialize unchanged. Pipeline validation rejects definitions that leave a required input unconnected.
 
 ## Data types
 
@@ -33,7 +33,7 @@ A `tensor_dataset` port carries a `TensorDataset` with a batch of PyTorch featur
 
 `BlockRegistry` maps ids to definitions with `register`, `get`, `list` (sorted for stable discovery), and membership/length. Duplicate ids are rejected. It holds no global state: callers create one and pass it along, which keeps tests isolated and leaves room for plugin loading later.
 
-`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`) and the built-in blocks listed below.
+`builtin_registry()` returns a fresh registry with three mock blocks (`source`, `transform`, `sink`) and the built-in blocks listed below. The `test.number` and `test.collect_numbers` blocks exercise wiring and repeatable inputs end to end.
 
 | Block id | What it does |
 | --- | --- |
@@ -78,6 +78,8 @@ A `tensor_dataset` port carries a `TensorDataset` with a batch of PyTorch featur
 | `eval.cross_validate` | Evaluates an estimator via k-fold cross-validation and reports mean and std. |
 | `export.file` | Writes an artifact's bytes to app outputs or to the project. |
 | `export.dataset` | Writes a dataset as CSV, JSON, or XLSX to app outputs or to the project. |
+| `test.number` | Emits a configured number for wiring and repeatable-input checks. |
+| `test.collect_numbers` | Collects a repeatable number input in slot order, preceded by an optional `prefix`. |
 | `deep_learning.mlp_train` | Fits a feed-forward MLP on tabular data and emits a `Model` plus a PyTorch checkpoint artifact. |
 | `deep_learning.mlp_predict` | Runs inference with a trained neural network and appends predictions as a new column on the `Dataset`. |
 | `deep_learning.cnn_train` | Fits a 1D CNN on tabular data or a 2D CNN on labeled images and emits a `Model` plus a PyTorch checkpoint artifact. |

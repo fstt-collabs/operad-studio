@@ -149,7 +149,7 @@ class PipelineManager:
                     block=instance.id,
                 )
 
-        bindings: dict[str, dict[str, InputBinding]] = {
+        bindings: dict[str, dict[tuple[str, str | None], InputBinding]] = {
             instance.id: {} for instance in definition.blocks
         }
         successors: dict[str, set[str]] = {instance.id: set() for instance in definition.blocks}
@@ -191,6 +191,18 @@ class PipelineManager:
             )
             if source_port is None:
                 continue
+            if link.source.slot is not None:
+                message = f"output {source_id}.{source_port.name} cannot reference a slot"
+                _problem(
+                    issues=issues,
+                    error=PipelineDefinitionError(message),
+                    code="unexpected_slot",
+                    message=message,
+                    block=source_id,
+                    port=source_port.name,
+                    side="output",
+                )
+                continue
             target_port = _find_port(
                 definitions[target_id].inputs,
                 link.target.port,
@@ -201,8 +213,28 @@ class PipelineManager:
             if target_port is None:
                 continue
 
-            if target_port.name in bindings[target_id]:
-                message = f"input {target_id}.{target_port.name} has more than one incoming link"
+            slot = link.target.slot
+            input_name = f"{target_id}.{target_port.name}"
+            if target_port.repeatable != (slot is not None):
+                detail = (
+                    "requires a slot id" if target_port.repeatable else "cannot reference a slot"
+                )
+                message = f"input {input_name} {detail}"
+                _problem(
+                    issues=issues,
+                    error=PipelineDefinitionError(message),
+                    code="missing_slot" if target_port.repeatable else "unexpected_slot",
+                    message=message,
+                    block=target_id,
+                    port=target_port.name,
+                    side="input",
+                )
+                continue
+
+            key = (target_port.name, slot)
+            if key in bindings[target_id]:
+                label = input_name if slot is None else f"{input_name} slot {slot!r}"
+                message = f"input {label} has more than one incoming link"
                 _problem(
                     issues=issues,
                     error=MultipleInputLinksError(message),
@@ -236,15 +268,24 @@ class PipelineManager:
                 # In draft mode, keep the binding so we don't also report the
                 # input as missing; in strict mode _problem already raised.
 
-            bindings[target_id][target_port.name] = InputBinding(
-                block=source_id, port=source_port.name
-            )
+            bindings[target_id][key] = InputBinding(block=source_id, port=source_port.name)
             predecessors[target_id].add(source_id)
             successors[source_id].add(target_id)
 
+        fixed_inputs: dict[str, dict[str, InputBinding]] = {}
+        repeatable_inputs: dict[str, dict[str, list[InputBinding]]] = {}
         for instance_id, block in definitions.items():
+            fixed = fixed_inputs[instance_id] = {}
+            groups = repeatable_inputs[instance_id] = {
+                port.name: [] for port in block.inputs if port.repeatable
+            }
+            for (name, slot), binding in bindings[instance_id].items():
+                if slot is None:
+                    fixed[name] = binding
+                else:
+                    groups[name].append(binding)
             for port in block.inputs:
-                if port.required and port.name not in bindings[instance_id]:
+                if port.required and port.name not in fixed and not groups.get(port.name):
                     message = f"required input {instance_id}.{port.name} has no incoming link"
                     _problem(
                         issues=issues,
@@ -263,7 +304,10 @@ class PipelineManager:
                 id=instance_id,
                 definition=definitions[instance_id],
                 config=instances[instance_id].config,
-                inputs=bindings[instance_id],
+                inputs=fixed_inputs[instance_id],
+                repeatable_inputs={
+                    name: tuple(group) for name, group in repeatable_inputs[instance_id].items()
+                },
             )
             for instance_id in order
             if instance_id in definitions
