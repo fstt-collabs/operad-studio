@@ -90,12 +90,10 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     nodes, edges, current: currentGraph, update: updateGraph, commit: commitGraph, reset: resetGraph,
     changeNodes: onNodesChange, undo, redo, canUndo, canRedo,
   } = useCanvasHistory()
-  const setEdges = useCallback((edit: (current: Edge[]) => Edge[]) => {
-    updateGraph((graph) => ({ ...graph, edges: edit(graph.edges) }))
+  const onEdgesChange: OnEdgesChange<Edge> = useCallback((changes) => {
+    if (changes.isEmpty()) return
+    updateGraph((graph) => ({ ...graph, edges: changes.applyTo(graph.edges) }))
   }, [updateGraph])
-  const onEdgesChange: OnEdgesChange<Edge> = (changes) => {
-    setEdges((current) => changes.applyTo(current))
-  }
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
   const [selection, setSelection] = useState<CanvasSelection>(null)
   const [portFocus, setPortFocus] = useState<PortFocus>(null)
