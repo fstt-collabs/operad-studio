@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from operad_studio.api.db import SessionLocal
 from operad_studio.api.main import app
@@ -28,6 +28,7 @@ from operad_studio.blocks import (
     Port,
     builtin_registry,
 )
+from operad_studio.issues import ValidationIssue
 from operad_studio.migrations.runner import migrate
 from operad_studio.pipelines import PipelineExecutor, RunStatus
 from operad_studio.runs.recorder import RunRecorder
@@ -249,7 +250,35 @@ def test_invalid_stored_pipeline_is_rejected(client: TestClient) -> None:
     response = client.post("/api/runs", json={"pipeline_id": _store_pipeline(client, definition)})
 
     assert response.status_code == 422
-    assert "load" in response.json()["detail"]
+    (issue,) = response.json()["detail"]["issues"]
+    assert issue["code"] == "duplicate_instance"
+    assert issue["block"] == "load"
+
+
+def test_invalid_block_config_can_be_saved_but_cannot_run(client: TestClient) -> None:
+    definition = {
+        "name": "invalid settings",
+        "blocks": [{"id": "load", "block": "source", "config": {"path": ""}}],
+        "links": [],
+    }
+    pipeline_id = _store_pipeline(client, definition)
+    stored = client.get(f"/api/pipelines/{pipeline_id}")
+    assert stored.json()["definition"]["blocks"][0]["config"] == {"path": ""}
+
+    validation = client.post("/api/pipelines/validate", json=definition)
+    assert validation.status_code == 200
+    assert not validation.json()["valid"]
+    issue = validation.json()["issues"][0]
+    assert issue["code"] == "invalid_block_config"
+    assert issue["block"] == "load"
+    assert issue["field_path"] == ["path"]
+
+    for payload in ({"pipeline_id": pipeline_id}, {"definition": definition}):
+        response = client.post("/api/runs", json=payload)
+        assert response.status_code == 422
+        assert response.json()["detail"]["issues"] == [
+            {key: value for key, value in issue.items() if value is not None}
+        ]
 
 
 def test_unknown_pipeline_is_rejected(client: TestClient) -> None:
@@ -296,7 +325,9 @@ def test_invalid_inline_definition_is_rejected(client: TestClient) -> None:
     response = client.post("/api/runs", json={"definition": definition})
 
     assert response.status_code == 422
-    assert "load" in response.json()["detail"]
+    (issue,) = response.json()["detail"]["issues"]
+    assert issue["code"] == "duplicate_instance"
+    assert issue["block"] == "load"
 
 
 def test_stream_sends_events_then_a_final_snapshot(client: TestClient) -> None:
@@ -338,6 +369,75 @@ def test_stream_replays_only_events_after_the_cursor(client: TestClient) -> None
         ]
 
     assert replayed == []
+
+
+@pytest.mark.parametrize("failure", ["block", "worker", "legacy"])
+def test_resumed_snapshot_matches_run_detail_for_failures(client: TestClient, failure: str) -> None:
+    store = app.state.supervisor.store
+    recorder = RunRecorder()
+    run_id = recorder.run_id
+    store.create_run(run_id, "failed run", ["load"])
+    recorder.subscribe(store.observer(recorder))
+    message = "could not read data"
+    if failure == "worker":
+        assert store.finalize_failed(run_id, message, log_message="worker traceback")
+    else:
+        recorder.start_run("failed run", ["load"])
+        recorder.start_block("load")
+        recorder.log("block traceback", block="load")
+        issue = (
+            ValidationIssue(
+                code="block_execution_failed",
+                message=message,
+                block="load",
+                port="data",
+                side="output",
+            )
+            if failure == "block"
+            else None
+        )
+        recorder.finish_block("load", status=RunStatus.FAILED, error=message, issue=issue)
+        recorder.finish_run(RunStatus.FAILED)
+        if failure == "legacy":
+            with SessionLocal() as session:
+                for event in session.scalars(select(RunEventRecord).filter_by(run_id=run_id)):
+                    event.payload = {
+                        key: value for key, value in event.payload.items() if key != "issue"
+                    }
+                session.commit()
+
+    detail = client.get(f"/api/runs/{run_id}")
+    assert detail.status_code == 200
+    body = detail.json()
+    events = body.pop("events")
+    (block,) = body["blocks"]
+    if failure == "worker":
+        assert body["issue"]["code"] == "run_worker_failed"
+        assert body["issue"]["block"] is None
+        assert body["issue"] == events[-1]["issue"]
+        assert body["logs"][-1]["message"] == "worker traceback"
+        assert block["issue"] is None
+    else:
+        assert body["issue"] is None
+        assert block["error"] == message
+        assert block["logs"][-1]["message"] == "block traceback"
+        stored_failure = next(event for event in events if event["kind"] == "block_failed")
+        assert block["issue"] == stored_failure["issue"]
+        if failure == "block":
+            assert block["issue"]["code"] == "block_execution_failed"
+            assert block["issue"]["block"] == "load"
+            assert block["issue"]["port"] == "data"
+        else:
+            assert block["issue"] is None
+
+    with client.stream(
+        "GET", f"/api/runs/{run_id}/stream", params={"after": store.last_event_id(run_id)}
+    ) as response:
+        assert response.status_code == 200
+        messages = [chunk.splitlines() for chunk in response.read().decode().strip().split("\n\n")]
+
+    assert [lines[0] for lines in messages] == ["event: run", "event: snapshot"]
+    assert json.loads(messages[1][1].removeprefix("data: ")) == {**body, "events": []}
 
 
 def test_stream_route_rejects_an_unknown_run(client: TestClient) -> None:

@@ -43,6 +43,7 @@ from operad_studio.blocks import (
     Port,
     as_artifact,
     as_dataset,
+    builtin_registry,
     builtin_runner_registry,
 )
 from operad_studio.blocks.context import BlockContext
@@ -208,6 +209,37 @@ def test_load_csv_rejects_another_projects_file(tmp_path: Any) -> None:
 
     with pytest.raises(FileNotFoundError, match="unknown data file"):
         run_load_csv(config={"file_id": foreign.id}, inputs={}, context=context, log=logs.append)
+
+
+def test_missing_csv_passes_config_validation_and_fails_during_execution(tmp_path: Path) -> None:
+    definition = {
+        "name": "Missing CSV",
+        "blocks": [{"id": "load", "block": "data.load_csv", "config": {"file_id": "missing-file"}}],
+        "links": [],
+    }
+    manager = PipelineManager(builtin_registry())
+    report = manager.validate(definition)
+    assert report.valid
+    assert not report.issues
+
+    project_id = ProjectStore().create("Source").id
+    context = BlockContext(
+        run_id="missing-csv",
+        project_id=project_id,
+        data_files=DataFileStore(root=tmp_path / "files"),
+    )
+    executor = PipelineExecutor(builtin_runner_registry())
+    try:
+        run = executor.run(manager.parse(definition), context=context)
+    finally:
+        executor.close()
+
+    assert run.status is RunStatus.FAILED
+    (result,) = run.results
+    assert result.block == "load"
+    assert result.status is RunStatus.FAILED
+    assert result.error is not None
+    assert "unknown data file 'missing-file'" in result.error
 
 
 @pytest.mark.parametrize("lines", [False, True], ids=["records", "jsonl"])
@@ -417,24 +449,24 @@ def test_executor_passes_the_live_dataset_and_records_a_summary() -> None:
     }
 
 
-def _run_stored_pipeline(
-    client: TestClient, pipeline_id: str, *, timeout: float = 30.0
-) -> dict[str, Any]:
+def _run_stored_pipeline(client: TestClient, pipeline_id: str) -> dict[str, Any]:
     started = client.post("/api/runs", json={"pipeline_id": pipeline_id})
     assert started.status_code == 202
     run_id = started.json()["run_id"]
 
-    # A spawned worker imports the full block registry before reporting status.
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    # Windows workers import the full ML stack before reporting any progress.
+    deadline = time.monotonic() + 120
+    while True:
         response = client.get(f"/api/runs/{run_id}")
         assert response.status_code == 200
         detail = response.json()
-        if detail["status"] in {"succeeded", "failed", "cancelled"}:
-            assert detail["status"] == "succeeded", detail["blocks"]
+        assert detail["status"] not in {"failed", "cancelled"}, detail["blocks"]
+        # A successful run can be visible before the watcher removes its PID file.
+        if detail["status"] == "succeeded" and run_id not in app.state.supervisor._active:
             return detail
-        time.sleep(0.01)
-    pytest.fail(f"run {run_id} did not finish before the deadline")
+        if time.monotonic() >= deadline:
+            pytest.fail(f"run {run_id} did not finish before the deadline: {detail['blocks']}")
+        time.sleep(0.05)
 
 
 def test_real_pipeline_runs_through_the_http_api(client: TestClient) -> None:
@@ -540,7 +572,7 @@ def test_parallel_diagnostic_blocks_persist_and_export_plots(client: TestClient)
         f"{project_path}/pipelines", json={"name": definition["name"], "definition": definition}
     )
     assert stored.status_code == 201
-    run = _run_stored_pipeline(client, stored.json()["id"], timeout=30.0)
+    run = _run_stored_pipeline(client, stored.json()["id"])
     outputs = {block["block"]: block["outputs"] for block in run["blocks"]}
 
     with SessionLocal() as session:

@@ -223,12 +223,21 @@ def test_failures_and_skips_are_recorded() -> None:
     assert [event.kind for event in events] == [
         "run_started",
         "block_started",
+        "log",
         "block_failed",
         "block_skipped",
         "run_finished",
     ]
-    assert isinstance(events[2], BlockFailed) and events[2].error == "ValueError: bad config"
-    assert isinstance(events[3], BlockSkipped) and "first" in events[3].reason
+    log = events[2]
+    assert isinstance(log, LogEmitted) and log.block == "first"
+    assert "Traceback (most recent call last)" in log.message
+    assert "ValueError: bad config" in log.message
+    failure = events[3]
+    assert isinstance(failure, BlockFailed) and failure.error == "ValueError: bad config"
+    assert failure.issue is not None
+    assert failure.issue.code == "block_execution_failed"
+    assert failure.issue.block == "first"
+    assert isinstance(events[4], BlockSkipped) and "first" in events[4].reason
     record = recorder.record
     assert record.status is RunStatus.FAILED
     assert record.block("first").error == "ValueError: bad config"

@@ -60,7 +60,9 @@ export function RunLog({ run, running, live }: { run: RunDetail | null; running:
             <span className={cn('truncate text-muted-foreground uppercase max-[599px]:hidden', kindTone[event.kind])}>
               {kindLabel[event.kind]}
             </span>
-            <span className={cn('[overflow-wrap:anywhere]', kindTone[event.kind])}>{describeEvent(event)}</span>
+            <span className={cn('whitespace-pre-wrap [overflow-wrap:anywhere]', kindTone[event.kind])}>
+              {describeEvent(event)}
+            </span>
           </li>
         ))}
         {running && (
