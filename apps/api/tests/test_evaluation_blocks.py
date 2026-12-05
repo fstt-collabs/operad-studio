@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 import pandas as pd
 import pytest
 from sklearn.datasets import make_classification, make_regression
 from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.preprocessing import StandardScaler
 from sklearn.tree import DecisionTreeClassifier
 
 from operad_studio.blocks import builtin_registry
@@ -319,6 +322,50 @@ def test_cross_validate_neg_scoring_strips_prefix_cleanly(regression_data: Datas
     metrics = result["metrics"]
     assert "mean_squared_error_mean" in metrics.values
     assert "mean_squared_error_std" in metrics.values
+
+
+def test_cross_validate_refits_preprocessing_on_training_rows_only() -> None:
+    class TrackingScaler(StandardScaler):
+        fit_rows: ClassVar[list[tuple[int, ...]]] = []
+
+        def fit(self, X, y=None, sample_weight=None):
+            assert list(X.columns) == ["x"]
+            self.fit_rows.append(tuple(X.index))
+            return super().fit(X, y, sample_weight=sample_weight)
+
+    frame = pd.DataFrame({"raw": [1, 0, 2, 1, 2, 1], "x": [0, 1, 2, 3, 4, 100]})
+    frame["target"] = 2 * frame["x"] + frame["raw"]
+    scaler = TrackingScaler().fit(pd.DataFrame({"x": [1000, 2000]}, index=[10, 11]))
+    result = run_cross_validate(
+        config={"target": "target", "cv": 3, "scoring": "r2"},
+        inputs={
+            "model": Model(LinearRegression()),
+            "data": Dataset(frame),
+            "preprocessor": Model(scaler),
+        },
+        log=lambda _: None,
+    )
+
+    assert result["metrics"].values["r2_mean"] == pytest.approx(1.0)
+    assert TrackingScaler.fit_rows == [(10, 11), (2, 3, 4, 5), (0, 1, 4, 5), (0, 1, 2, 3)]
+    assert scaler.mean_ == pytest.approx([1500])
+
+
+def test_cross_validate_rejects_preprocessor_that_needs_the_target() -> None:
+    frame = pd.DataFrame({"x": [0, 1, 2], "target": [1, 2, 3]})
+    scaler = StandardScaler().fit(frame)
+    with pytest.raises(
+        ValueError, match="preprocessor columns missing from evaluation features: target"
+    ):
+        run_cross_validate(
+            config={"target": "target", "cv": 2, "scoring": "r2"},
+            inputs={
+                "model": Model(LinearRegression()),
+                "data": Dataset(frame),
+                "preprocessor": Model(scaler),
+            },
+            log=lambda _: None,
+        )
 
 
 def test_evaluation_pipeline_wiring() -> None:
