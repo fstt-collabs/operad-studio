@@ -1,3 +1,4 @@
+import base64
 import json
 import time
 import uuid
@@ -161,6 +162,40 @@ def test_draft_run_keeps_saved_pipeline_link_without_saving(client: TestClient) 
     replay_id = replay.json()["run_id"]
     assert _wait_detail(client, replay_id)["pipeline_id"] is None
     assert client.get(f"/api/runs/{replay_id}/snapshot").json() == snapshot
+
+
+def test_replay_detects_changed_and_missing_input_files(client: TestClient) -> None:
+    project_id = client.post("/api/projects", json={"name": "snapshot input"}).json()["id"]
+    file_info = client.post(
+        f"/api/projects/{project_id}/data-files",
+        json={"name": "input.csv", "content": base64.b64encode(b"x,y\n1,2\n").decode()},
+    ).json()
+    file_id = file_info["id"]
+    definition = {
+        "name": "File input",
+        "blocks": [{"id": "load", "block": "data.load_csv", "config": {"file_id": file_id}}],
+        "links": [],
+    }
+    started = client.post("/api/runs", json={"definition": definition, "project_id": project_id})
+    assert started.status_code == 202
+    run_id = started.json()["run_id"]
+    assert _wait_detail(client, run_id)["status"] == "succeeded"
+    snapshot = client.get(f"/api/runs/{run_id}/snapshot").json()
+    assert snapshot["inputs"] == [
+        {"id": file_id, "kind": "data_file", "block": "load", "checksum": file_info["checksum"]}
+    ]
+
+    path = app.state.data_file_store.root / project_id / file_id
+    path.write_bytes(b"x,y\n1,3\n")
+    response = client.post(f"/api/runs/{run_id}/rerun")
+    assert response.status_code == 409
+    assert response.json()["detail"]["issues"][0]["code"] == "snapshot_input_changed"
+
+    assert client.delete(f"/api/data-files/{file_id}").status_code == 204
+    response = client.post(f"/api/runs/{run_id}/rerun")
+    assert response.status_code == 409
+    assert response.json()["detail"]["issues"][0]["code"] == "snapshot_input_missing"
+    assert len(client.get("/api/runs").json()) == 1
 
 
 def test_run_detail_keeps_persisted_evaluation_metrics(client: TestClient) -> None:
