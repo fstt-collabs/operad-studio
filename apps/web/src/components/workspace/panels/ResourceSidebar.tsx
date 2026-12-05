@@ -177,7 +177,7 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
                       icon={Play}
                       title={title}
                       hint={formatDateTime(run.started_at, 'Not started')}
-                      subtitle={formatRelative(run.started_at, { fallback: 'Queued' })}
+                      subtitle={formatRelative(run.started_at, { fallback: run.status === 'pending' ? 'Queued' : 'Not started' })}
                       active={activeRunId === run.id}
                       onClick={() => onOpenRun(run)}
                       actions={
@@ -272,15 +272,17 @@ const statusIndicators: Record<RunStatus, { icon: LucideIcon; label: string; cla
 
 function RunIndicators({ status, artifacts }: { status: RunStatus; artifacts: number }) {
   const { icon: StatusIcon, label, className } = statusIndicators[status]
+  const artifactLabel = plural(artifacts, 'artifact')
   return (
-    <span className="flex min-w-7 shrink-0 flex-col items-end gap-1">
-      <span title={label} aria-label={`Run ${label}`} className={className}>
+    <span className="flex min-w-7 flex-col items-end justify-between">
+      <span className="sr-only">{label}, {artifactLabel}</span>
+      <span title={label} aria-hidden className={className}>
         <StatusIcon aria-hidden className="size-3.5" />
       </span>
       <span
         className="flex items-center gap-0.5 text-xs leading-none text-muted-foreground tabular-nums"
-        title={`${artifacts} ${artifacts === 1 ? 'artifact' : 'artifacts'}`}
-        aria-label={`${artifacts} ${artifacts === 1 ? 'artifact' : 'artifacts'}`}
+        title={artifactLabel}
+        aria-hidden
       >
         <Package aria-hidden className="size-3" />
         <span>{artifacts}</span>
@@ -327,7 +329,7 @@ function ResourceItem({ icon: Icon, title, subtitle, hint, active = false, onCli
         <span className="block truncate text-sm leading-tight font-medium">{title}</span>
         {subtitle && <span className="mt-0.5 block truncate text-xs leading-tight text-muted-foreground">{subtitle}</span>}
       </span>
-      {actions && <span className="shrink-0">{actions}</span>}
+      {actions && <span className="flex shrink-0 self-stretch">{actions}</span>}
     </Item>
   )
 
