@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { addEdge, applyEdgeChanges, type Connection, type Edge, type OnEdgesChange } from '@xyflow/react'
+import { addEdge, type Connection, type Edge, type OnEdgesChange } from '@xyflow/react'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/api/client'
 import { checkRun, INVALID_BLOCK_CONFIG } from '@/lib/validation'
@@ -95,7 +95,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     updateGraph((graph) => ({ ...graph, edges: edit(graph.edges) }))
   }, [updateGraph])
   const onEdgesChange: OnEdgesChange<Edge> = (changes) => {
-    setEdges((current) => applyEdgeChanges(changes, current))
+    setEdges((current) => changes.applyTo(current))
   }
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
   const [selection, setSelection] = useState<CanvasSelection>(null)
