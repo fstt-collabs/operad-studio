@@ -198,6 +198,15 @@ def test_replay_detects_changed_and_missing_input_files(client: TestClient) -> N
     assert len(client.get("/api/runs").json()) == 1
 
 
+def test_legacy_runs_have_no_snapshot(client: TestClient) -> None:
+    run_id = uuid.uuid4().hex
+    RunStore().create_run(run_id, "Legacy", [])
+    detail = client.get(f"/api/runs/{run_id}").json()
+    assert detail["snapshot_available"] is False
+    assert client.get(f"/api/runs/{run_id}/snapshot").status_code == 409
+    assert client.get("/api/runs/unknown/snapshot").status_code == 404
+
+
 def test_run_detail_keeps_persisted_evaluation_metrics(client: TestClient) -> None:
     supervisor = app.state.supervisor
     recorder = RunRecorder(run_id=uuid.uuid4().hex)
