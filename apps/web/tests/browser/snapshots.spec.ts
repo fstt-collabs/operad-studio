@@ -46,3 +46,14 @@ test('a linked draft uses its upstream columns and can reopen and replay the exa
   const diagnostics = page.getByRole('dialog', { name: 'Could not rerun snapshot' })
   await expect(diagnostics.getByText(/data file .* is missing/i)).toBeVisible()
 })
+
+test('a block without a known upstream schema still accepts manual columns', async ({ page, request }) => {
+  const { projectId, fileId } = await projectWithEnergyFile(request)
+  const pipelineId = await addPipeline(request, projectId, fileId, { name: 'Unwired chart', block: 'viz.histogram', config: { column: 'energy' }, linked: false })
+  await openPipeline(page, projectId, pipelineId)
+  await node(page, 'output').click()
+  await expect(page.getByRole('button', { name: 'Suggest columns for Column' })).toHaveCount(0)
+  const column = page.getByLabel('Column', { exact: true })
+  await column.fill('custom')
+  await expect(column).toHaveValue('custom')
+})
