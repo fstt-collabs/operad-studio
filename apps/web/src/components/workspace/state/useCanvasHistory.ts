@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import type { OnNodesChange } from '@xyflow/react'
-import { CanvasHistory, type CanvasGraph } from '@/lib/canvas-history'
+import { CanvasHistory, withoutCanvasSelection, type CanvasGraph } from '@/lib/canvas-history'
 import type { CanvasNode } from '@/lib/graph'
 
 type GraphEdit = (current: CanvasGraph) => CanvasGraph
@@ -78,7 +78,7 @@ export function useCanvasHistory() {
     if (current.current.nodes.some((node) => node.dragging)) return false
     const previous = history.undo(current.current)
     if (!previous) return false
-    publish(previous)
+    publish(withoutCanvasSelection(previous))
     return true
   }, [history, publish])
 
@@ -86,7 +86,7 @@ export function useCanvasHistory() {
     if (current.current.nodes.some((node) => node.dragging)) return false
     const next = history.redo(current.current)
     if (!next) return false
-    publish(next)
+    publish(withoutCanvasSelection(next))
     return true
   }, [history, publish])
 
