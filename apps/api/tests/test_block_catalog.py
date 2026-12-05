@@ -2,6 +2,7 @@ from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from operad_studio.api.main import app
 from operad_studio.blocks import ANY, BlockDefinition, BlockRegistry, Port, builtin_registry
@@ -143,6 +144,16 @@ def test_catalog_reads_the_shared_registry(registry: BlockRegistry, client: Test
     custom = client.get("/api/blocks/custom").json()
     assert custom["name"] == "Custom"
     assert custom["category"] is None
+
+
+@pytest.mark.parametrize("category", [" ", " Train", "Train "])
+def test_block_category_rejects_surrounding_whitespace(category: str) -> None:
+    with pytest.raises(ValidationError, match="category must be non-empty"):
+        BlockDefinition(id="custom.block", name="Block", version="1", category=category)
+
+
+def test_builtin_blocks_declare_categories() -> None:
+    assert all(block.category for block in builtin_registry().list())
 
 
 @pytest.mark.parametrize(
