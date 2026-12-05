@@ -475,6 +475,11 @@ def test_real_pipeline_runs_through_the_http_api(client: TestClient) -> None:
     assert stored.status_code == 201
     detail = _run_stored_pipeline(client, stored.json()["id"])
     run_id = detail["id"]
+    snapshot = client.get(f"/api/runs/{run_id}/snapshot")
+    assert snapshot.status_code == 200
+    assert snapshot.json()["inputs"] == [
+        {"id": file_id, "kind": "data_file", "checksum": uploaded.json()["checksum"]}
+    ]
     outputs = {block["block"]: block["outputs"] for block in detail["blocks"]}
     assert outputs["load"]["data"] == {"kind": "dataset", "rows": 6, "columns": ["x", "y"]}
     assert outputs["fit"]["model"]["kind"] == "model"
