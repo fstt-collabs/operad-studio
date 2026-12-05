@@ -22,9 +22,14 @@ function finiteNumber(value: unknown, label: string): number {
 
 function portRef(value: unknown, label: string): PortRef {
   if (!isRecord(value)) throw new Error(`${label} must be an object.`)
+  const slot = value.slot
+  if (slot != null && (typeof slot !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(slot))) {
+    throw new Error(`${label} slot must contain only letters, numbers, underscores, or hyphens.`)
+  }
   return {
     block: requiredString(value.block, `${label} block`),
     port: requiredString(value.port, `${label} port`),
+    ...(typeof slot === 'string' ? { slot } : {}),
   }
 }
 
@@ -66,6 +71,7 @@ export function parsePipelineDefinition(text: string, blocks: BlockDefinition[])
     return { id, block, config, position }
   })
 
+  const slots = new Set<string>()
   const links: Link[] = parsed.links.map((value, index) => {
     const label = `Link ${index + 1}`
     if (!isRecord(value)) throw new Error(`${label} must be an object.`)
@@ -81,8 +87,18 @@ export function parsePipelineDefinition(text: string, blocks: BlockDefinition[])
     if (source && !catalog.get(source.block)?.outputs.some((port) => port.name === link.source.port)) {
       throw new Error(`${label} references unknown output "${link.source.port}" on "${source.block}".`)
     }
-    if (target && !catalog.get(target.block)?.inputs.some((port) => port.name === link.target.port)) {
-      throw new Error(`${label} references unknown input "${link.target.port}" on "${target.block}".`)
+    const input = target && catalog.get(target.block)?.inputs.find((port) => port.name === link.target.port)
+    if (!input) {
+      throw new Error(`${label} references unknown input "${link.target.port}" on "${target?.block}".`)
+    }
+    if (link.source.slot) throw new Error(`${label} output cannot reference a slot.`)
+    if (Boolean(input.repeatable) !== Boolean(link.target.slot)) {
+      throw new Error(`${label} input "${input.name}" ${input.repeatable ? 'requires a slot id' : 'cannot reference a slot'}.`)
+    }
+    if (link.target.slot) {
+      const key = JSON.stringify([link.target.block, input.name, link.target.slot])
+      if (slots.has(key)) throw new Error(`${label} reuses slot "${link.target.slot}" on input "${input.name}".`)
+      slots.add(key)
     }
     return link
   })

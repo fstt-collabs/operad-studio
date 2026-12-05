@@ -1,5 +1,5 @@
 import { memo, useState, type DragEvent } from 'react'
-import { BrainCircuit, ChartNoAxesColumn, Cpu, Database, FileDown, GripVertical, Layers, Package, WandSparkles } from 'lucide-react'
+import { BrainCircuit, ChartNoAxesColumn, Cpu, Database, FileDown, FlaskConical, GripVertical, Layers, Package, WandSparkles } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { BlockDefinition } from '@/api/types'
 import { EmptyState } from '@/components/common/EmptyState'
@@ -21,6 +21,7 @@ const groupIcons: Record<string, LucideIcon> = {
   'Deep learning': Cpu,
   Artifacts: Package,
   Export: FileDown,
+  Test: FlaskConical,
   Other: Layers,
 }
 
