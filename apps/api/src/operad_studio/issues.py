@@ -19,3 +19,6 @@ class ValidationIssue(BaseModel):
     block: str | None = None
     port: str | None = None
     side: IssueSide | None = None
+    field_path: tuple[str | int, ...] | None = Field(
+        default=None, exclude_if=lambda path: path is None
+    )
