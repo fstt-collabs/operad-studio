@@ -123,6 +123,7 @@ class RunSupervisor:
                     else None
                 ),
                 registry_factory=self._registry_factory,
+                capture_inputs=snapshot is not None,
             )
             try:
                 call = start_pipeline(spec)
@@ -141,6 +142,9 @@ class RunSupervisor:
                     self._context,
                     run_id=run_id,
                     project_id=project or self._context.project_id,
+                    observe_input=(
+                        self._store.input_observer(run_id) if snapshot else self._context.observe_input
+                    ),
                 )
                 if self._context is not None
                 else None
