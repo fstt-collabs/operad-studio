@@ -50,6 +50,7 @@ import {
 } from '@/lib/graph'
 import { isActiveStatus } from '@/lib/run'
 import { parsePipelineDefinition } from '@/lib/import'
+import { sameJsonValue } from '@/lib/json'
 
 export type WorkspaceProps = {
   projectId: string
@@ -321,7 +322,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const updateConfig = useCallback((nodeId: string, key: string, value: unknown) => {
     commitGraph((graph) => {
       const target = graph.nodes.find((node) => node.id === nodeId)
-      if (!target || Object.is(target.data.config[key], value)) return graph
+      if (!target || sameJsonValue(target.data.config[key], value)) return graph
       const config = { ...target.data.config }
       if (value === undefined) delete config[key]
       else config[key] = value
