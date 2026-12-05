@@ -26,6 +26,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from operad_studio.api.db import Base
+from operad_studio.blocks.context import InputKind
 from operad_studio.pipelines.models import RunStatus
 
 RUN_STATUS = Enum(
@@ -134,7 +135,7 @@ class RunSnapshotInput(Base):
     run_id: Mapped[str] = mapped_column(
         ForeignKey("pipeline_runs.id", ondelete="CASCADE"), primary_key=True
     )
-    kind: Mapped[str] = mapped_column(String, primary_key=True)
+    kind: Mapped[InputKind] = mapped_column(String, primary_key=True)
     input_id: Mapped[str] = mapped_column(String, primary_key=True)
     block: Mapped[str] = mapped_column(String, nullable=False)
     checksum: Mapped[str | None] = mapped_column(String(64))
