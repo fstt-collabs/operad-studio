@@ -146,7 +146,8 @@ class RunSupervisor:
                     project_id=project or self._context.project_id,
                     observe_input=(
                         self._store.input_observer(run_id, expected_inputs)
-                        if snapshot else self._context.observe_input
+                        if snapshot
+                        else self._context.observe_input
                     ),
                 )
                 if self._context is not None

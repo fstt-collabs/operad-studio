@@ -197,17 +197,23 @@ def rerun_snapshot(
     if record.status not in _TERMINAL:
         raise HTTPException(status_code=409, detail="Wait for the original run to finish.")
     snapshot, project_id, pipeline_id = _get_snapshot(run_id, supervisor)
-    context = BlockContext(run_id="", project_id=project_id, data_files=data_files, artifacts=artifacts)
+    context = BlockContext(
+        run_id="", project_id=project_id, data_files=data_files, artifacts=artifacts
+    )
     issues = check_block_versions(snapshot, registry)
     issues.extend(
-        issue for dependency in snapshot.inputs
+        issue
+        for dependency in snapshot.inputs
         if (issue := check_input(dependency, context)) is not None
     )
     if issues:
-        raise HTTPException(status_code=409, detail={
-            "message": "Snapshot dependencies have changed.",
-            "issues": [issue.model_dump(exclude_none=True) for issue in issues],
-        })
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Snapshot dependencies have changed.",
+                "issues": [issue.model_dump(exclude_none=True) for issue in issues],
+            },
+        )
     pipeline = _parse_pipeline(snapshot.definition, registry)
     return StartedRun(
         run_id=supervisor.start(

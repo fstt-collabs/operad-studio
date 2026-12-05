@@ -164,21 +164,28 @@ class RunStore:
             run = session.get(PipelineRun, run_id)
             if run is None:
                 return None
-            snapshot = RunSnapshot.model_validate(run.snapshot) if run.snapshot is not None else None
+            snapshot = (
+                RunSnapshot.model_validate(run.snapshot) if run.snapshot is not None else None
+            )
             if snapshot is not None:
                 rows = session.scalars(
                     select(RunSnapshotInput)
                     .where(RunSnapshotInput.run_id == run_id)
                     .order_by(RunSnapshotInput.kind, RunSnapshotInput.input_id)
                 )
-                snapshot = snapshot.model_copy(update={
-                    "inputs": tuple(
-                        SnapshotInput(
-                            kind=row.kind, id=row.input_id, block=row.block, checksum=row.checksum
+                snapshot = snapshot.model_copy(
+                    update={
+                        "inputs": tuple(
+                            SnapshotInput(
+                                kind=row.kind,
+                                id=row.input_id,
+                                block=row.block,
+                                checksum=row.checksum,
+                            )
+                            for row in rows
                         )
-                        for row in rows
-                    )
-                })
+                    }
+                )
             return snapshot, run.project_id, run.pipeline_id
 
     def input_observer(
@@ -188,7 +195,8 @@ class RunStore:
 
         identities = (
             {(item.kind, item.id): item.checksum for item in expected}
-            if expected is not None else None
+            if expected is not None
+            else None
         )
 
         def observe(kind: InputKind, input_id: str, block: str, checksum: str | None) -> None:
@@ -203,11 +211,15 @@ class RunStore:
                 existing = session.get(RunSnapshotInput, (run_id, kind, input_id))
                 if existing is not None:
                     if existing.checksum != checksum:
-                        raise ValueError(f"{kind.replace('_', ' ')} {input_id!r} changed during the run")
+                        raise ValueError(
+                            f"{kind.replace('_', ' ')} {input_id!r} changed during the run"
+                        )
                     return
-                session.add(RunSnapshotInput(
-                    run_id=run_id, kind=kind, input_id=input_id, block=block, checksum=checksum
-                ))
+                session.add(
+                    RunSnapshotInput(
+                        run_id=run_id, kind=kind, input_id=input_id, block=block, checksum=checksum
+                    )
+                )
                 session.commit()
 
         return observe

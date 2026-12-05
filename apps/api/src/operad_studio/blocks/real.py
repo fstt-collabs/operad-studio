@@ -198,7 +198,9 @@ def run_load_json(
 ) -> Mapping[str, Any]:
     """Read a project JSON file as a dataset."""
     settings = LoadJsonConfig.model_validate(config)
-    frame = read_json_table(io.BytesIO(context.read_data_file(settings.file_id)), lines=settings.lines)
+    frame = read_json_table(
+        io.BytesIO(context.read_data_file(settings.file_id)), lines=settings.lines
+    )
     log(f"loaded {len(frame)} rows from {settings.file_id}")
     return {"data": Dataset(frame)}
 
