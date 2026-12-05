@@ -4,6 +4,8 @@ import './editors'
 import type { ArtifactInfo, BlockDefinition, DataFileInfo } from '@/api/types'
 import { InspectorSection } from '@/components/workspace/panels/InspectorSection'
 import { getConfigSchema } from '@/lib/blocks'
+import { schemaForField, type ColumnSchema } from '@/lib/columns'
+import { ColumnSuggestions } from './ColumnSuggestions'
 import {
   ArrayControl,
   BooleanControl,
@@ -21,10 +23,11 @@ import { descriptionText, describeField, type FieldSpec } from './schema'
 type FieldEntry = { key: string; spec: FieldSpec }
 type FieldCard = { id: string; label: string; fields: FieldEntry[]; defaultOpen?: boolean }
 
-export function ConfigForm({ definition, config, files, artifacts, onChange, registration, issueFocus }: {
+export function ConfigForm({ definition, config, files, columns, artifacts, onChange, registration, issueFocus }: {
   definition: BlockDefinition
   config: Record<string, unknown>
   files: DataFileInfo[]
+  columns: Map<string, ColumnSchema>
   artifacts: ArtifactInfo[]
   onChange: (key: string, value: unknown) => void
   registration?: BlockEditorRegistration
@@ -80,6 +83,7 @@ export function ConfigForm({ definition, config, files, artifacts, onChange, reg
                 <ConfigField
                   key={entry.key}
                   entry={entry}
+                  columnSchema={schemaForField(definition.id, entry.key, columns)}
                   editor={editor}
                   config={config}
                   files={files}
@@ -112,8 +116,9 @@ function groupFields(fields: FieldEntry[], groups: BlockEditorRegistration['grou
   return cards
 }
 
-function ConfigField({ entry, editor, config, files, artifacts, onChange }: {
+function ConfigField({ entry, columnSchema, editor, config, files, artifacts, onChange }: {
   entry: FieldEntry
+  columnSchema?: ColumnSchema
   editor: BlockEditorRegistration | undefined
   config: Record<string, unknown>
   files: DataFileInfo[]
@@ -142,6 +147,8 @@ function ConfigField({ entry, editor, config, files, artifacts, onChange }: {
         onChange={setValue}
       />
     )
+  const multiple = spec.kind === 'array' && spec.itemsType === 'string'
+  const columnControl = spec.kind === 'text' || multiple
   const hasDefault = 'default' in spec.raw
   const resettable = hasDefault && JSON.stringify(value) !== JSON.stringify(spec.raw.default)
   return (
@@ -151,7 +158,20 @@ function ConfigField({ entry, editor, config, files, artifacts, onChange }: {
       resettable={resettable}
       onReset={() => setValue(spec.raw.default)}
     >
-      {control}
+      {columnControl ? (
+        <div className="flex items-start gap-1.5">
+          <div className="min-w-0 flex-1">{control}</div>
+          {columnSchema && columnSchema.columns.length > 0 && (
+            <ColumnSuggestions
+              label={displaySpec.label}
+              schema={columnSchema}
+              value={value}
+              multiple={multiple}
+              onChange={setValue}
+            />
+          )}
+        </div>
+      ) : control}
     </FieldShell>
   )
 }

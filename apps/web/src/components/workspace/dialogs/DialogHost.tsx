@@ -84,6 +84,10 @@ export function DialogHost(props: Props) {
     )
   }
 
+  if (dialog?.kind === 'validation') {
+    return <ValidationDialog issues={dialog.issues} onFocusIssue={props.onFocusIssue} onClose={onClose} />
+  }
+
   if (dialog?.kind === 'settings') {
     return (
       <NameDialog
@@ -123,11 +127,6 @@ export function DialogHost(props: Props) {
             onConfirm={dialog.onConfirm}
             onClose={onClose}
           />
-        </DialogContent>
-      )}
-      {dialog?.kind === 'validation' && (
-        <DialogContent key="validation">
-          <ValidationDialog issues={dialog.issues} onFocusIssue={props.onFocusIssue} onClose={onClose} />
         </DialogContent>
       )}
       {dialog?.kind === 'shortcuts' && (

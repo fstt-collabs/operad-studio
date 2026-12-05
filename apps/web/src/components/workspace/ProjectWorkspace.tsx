@@ -138,8 +138,10 @@ function WorkspaceLayout() {
                   onBrowse={ws.browseBlocks}
                   onImport={ws.openImportDialog}
                   onLayout={ws.applyLayout}
-                  onUndoLayout={ws.undoLayout}
-                  canUndoLayout={ws.canUndoLayout}
+                  onUndo={ws.undoCanvas}
+                  onRedo={ws.redoCanvas}
+                  canUndo={ws.canUndo}
+                  canRedo={ws.canRedo}
                   edgeStyle={ws.edgeStyle}
                   onToggleEdgeStyle={ws.toggleEdgeStyle}
                   definitions={ws.definitions}
@@ -164,6 +166,11 @@ function WorkspaceLayout() {
                   onClose={ws.hideBottom}
                   onFocusIssue={ws.focusIssue}
                   canFocusRunBlock={ws.canFocusRunBlock}
+                  snapshotReady={ws.snapshotReady}
+                  snapshotLoadError={ws.snapshotLoadError}
+                  rerunning={ws.rerunningSnapshot}
+                  onOpenSnapshot={() => { if (ws.run) void ws.openRunSnapshot(ws.run.id) }}
+                  onRerunSnapshot={() => { if (ws.run) void ws.rerunSnapshot(ws.run.id) }}
                 />
               )}
               {!ws.bottomOpen && (
@@ -186,6 +193,7 @@ function WorkspaceLayout() {
                   artifacts={ws.context.artifacts}
                   selection={ws.selection}
                   selectedNode={ws.selectedNode}
+                  draft={ws.draft}
                   selectedEdge={ws.selectedEdge}
                   selectedSlot={ws.selectedSlot}
                   issues={ws.visibleIssues}
