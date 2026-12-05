@@ -39,6 +39,7 @@ from operad_studio.blocks.registry import BlockRunnerRegistry, builtin_runner_re
 from operad_studio.pipelines.executor import PipelineExecutor
 from operad_studio.pipelines.models import WiredPipeline
 from operad_studio.runs.recorder import RunRecorder
+from operad_studio.runs.snapshots import SnapshotInput
 from operad_studio.status import RunStatus
 
 _NATIVE_THREAD_VARS = (
@@ -80,6 +81,7 @@ class PipelineProcessSpec:
     registry_factory: Callable[[], BlockRunnerRegistry] = builtin_runner_registry
 
     capture_inputs: bool = False
+    expected_inputs: tuple[SnapshotInput, ...] | None = None
 
     def context(self, observe_input: InputObserver | None = None) -> BlockContext:
         """Rebuild the services a real block needs from their roots."""
@@ -109,7 +111,9 @@ def _run_pipeline(queue: Queue[dict[str, Any]], spec: PipelineProcessSpec) -> No
         store = RunStore()
         recorder = RunRecorder(run_id=spec.run_id)
         recorder.subscribe(store.observer(recorder))
-        observe_input = store.input_observer(spec.run_id) if spec.capture_inputs else None
+        observe_input = (
+            store.input_observer(spec.run_id, spec.expected_inputs) if spec.capture_inputs else None
+        )
         result = PipelineExecutor(spec.registry_factory()).run(
             spec.pipeline, recorder=recorder, context=spec.context(observe_input)
         )

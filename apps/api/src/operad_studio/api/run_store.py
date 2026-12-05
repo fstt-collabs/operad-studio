@@ -181,10 +181,24 @@ class RunStore:
                 })
             return snapshot, run.project_id, run.pipeline_id
 
-    def input_observer(self, run_id: str) -> InputObserver:
+    def input_observer(
+        self, run_id: str, expected: tuple[SnapshotInput, ...] | None = None
+    ) -> InputObserver:
         """Save the first identity observed for each external dependency."""
 
+        identities = (
+            {(item.kind, item.id): item.checksum for item in expected}
+            if expected is not None else None
+        )
+
         def observe(kind: InputKind, input_id: str, block: str, checksum: str | None) -> None:
+            identity = (kind, input_id)
+            if identities is not None and (
+                identity not in identities or identities[identity] != checksum
+            ):
+                raise ValueError(
+                    f"{kind.replace('_', ' ')} {input_id!r} differs from the recorded run input"
+                )
             with self._write_lock, self._sessions() as session:
                 existing = session.get(RunSnapshotInput, (run_id, kind, input_id))
                 if existing is not None:
