@@ -10,6 +10,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 
 from operad_studio.api.pipeline_store import PipelineStore
+from operad_studio.api.routers.artifacts import ArtifactStoreDep
+from operad_studio.api.routers.data_files import DataFileStoreDep
+from operad_studio.api.run_snapshot_checks import check_block_versions, check_input
 from operad_studio.api.schemas import (
     ArtifactInfo,
     RunDetail,
@@ -18,7 +21,9 @@ from operad_studio.api.schemas import (
     StartRunRequest,
 )
 from operad_studio.blocks import BlockRegistry
+from operad_studio.blocks.context import BlockContext
 from operad_studio.pipelines import PipelineDefinitionError, PipelineManager, RunStatus
+from operad_studio.pipelines.models import PipelineDefinition, WiredPipeline
 from operad_studio.runs.events import RunEvent
 from operad_studio.runs.models import RunRecord
 from operad_studio.runs.snapshots import RunSnapshot
@@ -112,17 +117,7 @@ def start_run(
                 raise HTTPException(status_code=404, detail="Draft pipeline not found in project")
             pipeline_id = stored.id
             project_id = stored.project_id
-    try:
-        pipeline = PipelineManager(registry).parse(source.model_dump(mode="json"))
-    except PipelineDefinitionError as error:
-        issue = error.issue
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "message": str(error),
-                "issues": [issue.model_dump(exclude_none=True)] if issue else [],
-            },
-        ) from error
+    pipeline = _parse_pipeline(source, registry)
     return StartedRun(
         run_id=supervisor.start(
             pipeline,
@@ -132,6 +127,20 @@ def start_run(
         ),
         status=RunStatus.PENDING,
     )
+
+
+def _parse_pipeline(source: PipelineDefinition, registry: BlockRegistry) -> WiredPipeline:
+    try:
+        return PipelineManager(registry).parse(source.model_dump(mode="json"))
+    except PipelineDefinitionError as error:
+        issue = error.issue
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": str(error),
+                "issues": [issue.model_dump(exclude_none=True)] if issue else [],
+            },
+        ) from error
 
 
 @router.get("/runs")
@@ -171,6 +180,43 @@ def _get_snapshot(
 def get_run_snapshot(run_id: str, supervisor: SupervisorDep) -> RunSnapshot:
     snapshot, _, _ = _get_snapshot(run_id, supervisor)
     return snapshot
+
+
+@router.post("/runs/{run_id}/rerun", status_code=status.HTTP_202_ACCEPTED)
+def rerun_snapshot(
+    run_id: str,
+    supervisor: SupervisorDep,
+    registry: BlockRegistryDep,
+    data_files: DataFileStoreDep,
+    artifacts: ArtifactStoreDep,
+) -> StartedRun:
+    """Start a new run from the recorded graph and dependency identities."""
+    snapshot, project_id, pipeline_id = _get_snapshot(run_id, supervisor)
+    record = supervisor.get(run_id)
+    if record is None or record.status not in _TERMINAL:
+        raise HTTPException(status_code=409, detail="Wait for the original run to finish.")
+    context = BlockContext(run_id="", project_id=project_id, data_files=data_files, artifacts=artifacts)
+    issues = check_block_versions(snapshot, registry)
+    issues.extend(
+        issue for dependency in snapshot.inputs
+        if (issue := check_input(dependency, context)) is not None
+    )
+    if issues:
+        raise HTTPException(status_code=409, detail={
+            "message": "Snapshot dependencies have changed.",
+            "issues": [issue.model_dump(exclude_none=True) for issue in issues],
+        })
+    pipeline = _parse_pipeline(snapshot.definition, registry)
+    return StartedRun(
+        run_id=supervisor.start(
+            pipeline,
+            project_id=project_id,
+            pipeline_id=pipeline_id,
+            snapshot=snapshot,
+            expected_inputs=snapshot.inputs,
+        ),
+        status=RunStatus.PENDING,
+    )
 
 
 @router.get("/runs/{run_id}/artifacts")
