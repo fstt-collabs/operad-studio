@@ -61,9 +61,10 @@ function loaderFor({ block, config }: BlockInstance): DatasetLoader | undefined 
 
 export function planInputSchemas(
   definition: PipelineDefinition,
-  blockId: string,
+  blockId: string | undefined,
   files: DataFileInfo[],
 ): Map<string, SchemaPlan> {
+  if (blockId === undefined) return new Map()
   const blocks = new Map(definition.blocks.map((block) => [block.id, block]))
   const filesById = new Map(files.map((file) => [file.id, file]))
   const inputs = new Map<string, PortRef[]>()

@@ -883,6 +883,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     pipelineId: pipelineId ?? null,
     blocks,
     definitions,
+    draft,
     edges: displayEdges,
     dirty,
     run,

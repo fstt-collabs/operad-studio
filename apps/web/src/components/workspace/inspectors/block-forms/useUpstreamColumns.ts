@@ -5,7 +5,7 @@ import type { DataFileInfo, PipelineDefinition } from '@/api/types'
 import { planInputSchemas, readColumnSchemas, type ColumnSource } from '@/lib/columns'
 
 export function useUpstreamColumns(definition: PipelineDefinition, blockId: string | undefined, files: DataFileInfo[]) {
-  const plans = useMemo(() => blockId ? planInputSchemas(definition, blockId, files) : new Map(), [definition, blockId, files])
+  const plans = useMemo(() => planInputSchemas(definition, blockId, files), [definition, blockId, files])
   const uniqueSources = new Map<string, ColumnSource>()
   for (const plan of plans.values()) {
     for (const source of plan.sources) uniqueSources.set(source.key, source)

@@ -187,6 +187,7 @@ function WorkspaceLayout() {
                   artifacts={ws.context.artifacts}
                   selection={ws.selection}
                   selectedNode={ws.selectedNode}
+                  draft={ws.draft}
                   selectedEdge={ws.selectedEdge}
                   selectedSlot={ws.selectedSlot}
                   issues={ws.visibleIssues}
