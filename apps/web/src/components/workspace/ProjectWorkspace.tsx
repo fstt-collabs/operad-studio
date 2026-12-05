@@ -105,6 +105,9 @@ function WorkspaceLayout() {
                   onUseArtifactId={ws.useArtifactId}
                   onDeleteFile={ws.requestDeleteFile}
                   onOpenRun={ws.openRun}
+                  onOpenRunSnapshot={ws.openRunSnapshot}
+                  onRerunSnapshot={ws.rerunSnapshot}
+                  rerunningSnapshot={ws.rerunningSnapshot}
                   onOpenArtifact={ws.previewArtifact}
                   onClose={closeResources}
                 />
