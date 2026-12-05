@@ -35,6 +35,7 @@ import {
   decorateNodes,
   definitionToGraph,
   graphToDefinition,
+  isConnectionCompatible,
   layoutGraph,
   nextBlockId,
   styleEdges,
@@ -135,6 +136,13 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const displayNodes = useMemo(() => decorateNodes(nodes, run?.blocks ?? []), [nodes, run?.blocks])
   const selectedNode = selection?.kind === 'node' ? displayNodes.find((node) => node.id === selection.id) ?? null : null
   const selectedEdge = selection?.kind === 'edge' ? edges.find((edge) => edge.id === selection.id) ?? null : null
+  const selectedSlotGroup = selectedEdge && typeof selectedEdge.data?.slot === 'string'
+    ? edges.filter((edge) => typeof edge.data?.slot === 'string'
+      && edge.target === selectedEdge.target && edge.targetHandle === selectedEdge.targetHandle)
+    : null
+  const selectedSlot = selectedEdge && selectedSlotGroup
+    ? { position: selectedSlotGroup.indexOf(selectedEdge) + 1, count: selectedSlotGroup.length }
+    : undefined
   const canUseArtifact = selectedNode !== null && 'artifact_id' in getConfigSchema(selectedNode.data.definition).properties
 
   const updateRoute = useCallback((patch: { pipeline?: string | null; run?: string | null; bottom?: BottomTab }) => {
@@ -622,8 +630,33 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }
 
   function connect(connection: Connection) {
-    setEdges((current) => styleEdges(addEdge({ ...connection, animated: true }, current), edgeStyle))
+    const target = nodes.find((node) => node.id === connection.target)
+    const port = target?.data.definition.inputs.find((input) => `in:${input.name}` === connection.targetHandle)
+    const slot = port?.repeatable ? crypto.randomUUID() : null
+    setEdges((current) => {
+      if (!isConnectionCompatible(connection, nodes, definitions, current)) return current
+      const next = port && slot
+        ? [...current, {
+          ...connection,
+          id: `slot:${connection.target}:${port.name}:${slot}`,
+          data: { slot },
+        }]
+        : addEdge(connection, current)
+      return styleEdges(next, edgeStyle)
+    })
   }
+
+  const moveSlot = useCallback((id: string, neighborId: string) => {
+    setEdges((current) => {
+      const index = current.findIndex((edge) => edge.id === id)
+      const neighbor = current.findIndex((edge) => edge.id === neighborId)
+      if (index < 0 || neighbor < 0) return current
+      const next = [...current]
+      next[index] = current[neighbor]
+      next[neighbor] = current[index]
+      return next
+    })
+  }, [setEdges])
 
   function select(next: CanvasSelection) {
     setSelection(next)
@@ -688,6 +721,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     displayNodes,
     selectedNode,
     selectedEdge,
+    selectedSlot,
     selection,
     portFocus,
     preview,
@@ -720,6 +754,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     onNodesChange,
     onEdgesChange,
     connect,
+    moveSlot,
     select,
     clearSelection,
     browseBlocks,

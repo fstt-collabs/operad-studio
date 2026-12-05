@@ -4,7 +4,11 @@ import { DangerButton } from '@/components/common/DangerButton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { InspectorSection } from '@/components/workspace/panels/InspectorSection'
 
-export function ConnectionInspector({ edge, onRemove }: { edge: Edge; onRemove: () => void }) {
+export function ConnectionInspector({ edge, slot, onRemove }: {
+  edge: Edge
+  slot?: { position: number; count: number }
+  onRemove: () => void
+}) {
   const sourcePort = edge.sourceHandle?.replace(/^out:/, '') ?? '—'
   const targetPort = edge.targetHandle?.replace(/^in:/, '') ?? '—'
   return (
@@ -16,8 +20,11 @@ export function ConnectionInspector({ edge, onRemove }: { edge: Edge; onRemove: 
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold tracking-tight break-words">Connection</h2>
           <p className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-            <span>Link ID:</span>
-            <span className="font-mono text-xs break-words">{edge.id}</span>
+            {slot ? (
+              <span>Repeatable input · Slot {slot.position} of {slot.count}</span>
+            ) : (
+              <><span>Link ID:</span><span className="font-mono text-xs break-words">{edge.id}</span></>
+            )}
           </p>
         </div>
       </section>
