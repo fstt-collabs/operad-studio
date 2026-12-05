@@ -1,6 +1,12 @@
 /* React Flow theming. This file only targets React Flow's own classes and
    CSS variables; all app layout lives in Tailwind utilities. */
 
+@property --pipeline-dash-phase {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 .react-flow {
   color-scheme: inherit;
   --xy-background-color: var(--muted);
@@ -18,6 +24,7 @@
   --xy-controls-box-shadow: none;
   --xy-node-boxshadow-hover: none;
   --xy-node-boxshadow-selected: none;
+  animation: pipeline-dash-flow 0.65s linear infinite;
 }
 
 .react-flow__controls-button {
@@ -36,6 +43,31 @@
   height: 10px;
   background: var(--card);
   border: 2px solid var(--primary);
+}
+
+.react-flow__handle.is-repeatable {
+  box-shadow: 0 0 0 2px var(--card), 0 0 0 3px var(--primary);
+}
+
+.react-flow__edge .react-flow__edge-path {
+  stroke-dasharray: 5px 5px;
+  stroke-dashoffset: calc(var(--pipeline-dash-phase) - var(--pipeline-dash-end, 0px));
+}
+
+.react-flow__edge:hover .react-flow__edge-path,
+.react-flow__edge.slot-highlight .react-flow__edge-path {
+  stroke: var(--primary);
+  stroke-width: 3;
+}
+
+@keyframes pipeline-dash-flow {
+  to { --pipeline-dash-phase: -10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .react-flow {
+    animation: none;
+  }
 }
 
 .react-flow__handle.is-focused {
