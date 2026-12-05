@@ -121,7 +121,11 @@ class RunSupervisor:
                 ),
                 registry_factory=self._registry_factory,
             )
-            call = start_pipeline(spec)
+            try:
+                call = start_pipeline(spec)
+            except Exception as error:
+                self._record_worker_failure(run_id, error)
+                return run_id
             write_pid(run_id, call.pid)
             future = self._pool.submit(self._watch, run_id, call)
             active = _ActiveRun(future=future, call=call)

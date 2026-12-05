@@ -29,7 +29,7 @@ from operad_studio.paths import get_paths
 from operad_studio.pipelines import PipelineExecutor, PipelineManager, RunStatus, WiredPipeline
 from operad_studio.runs.events import RunFinished
 from operad_studio.runs.models import RunRecord
-from operad_studio.runs.pipeline_process import PipelineProcessCall
+from operad_studio.runs.pipeline_process import PipelineProcessCall, PipelineProcessSpec
 from operad_studio.runs.supervisor import RunSupervisor, _ActiveRun
 
 
@@ -428,13 +428,22 @@ def test_cancelling_one_run_leaves_another_running(tmp_path: Path) -> None:
         supervisor.shutdown(wait=True)
 
 
-def test_worker_failure_keeps_the_child_traceback() -> None:
+@pytest.mark.parametrize("launch_failure", [False, True])
+def test_worker_failure_keeps_the_traceback(
+    monkeypatch: pytest.MonkeyPatch, launch_failure: bool
+) -> None:
     pipeline = _pipeline(
         _registry(_definition("local", outputs=(Port(name="value", data_type=ANY),))),
         "local",
         [{"id": "only", "block": "local"}],
         [],
     )
+    if launch_failure:
+
+        def fail_to_launch(_spec: PipelineProcessSpec) -> None:
+            raise OSError("could not launch worker")
+
+        monkeypatch.setattr("operad_studio.runs.supervisor.start_pipeline", fail_to_launch)
     supervisor = _supervisor(registry_factory=_broken_registry)
     try:
         run_id = supervisor.start(pipeline)
@@ -443,8 +452,12 @@ def test_worker_failure_keeps_the_child_traceback() -> None:
         assert record.status is RunStatus.FAILED
         assert record.block("only").status is RunStatus.SKIPPED
         traceback = record.logs[-1].message
-        assert "in _broken_registry" in traceback
-        assert "RuntimeError: registry initialization failed" in traceback
+        if launch_failure:
+            assert "in fail_to_launch" in traceback
+            assert "OSError: could not launch worker" in traceback
+        else:
+            assert "in _broken_registry" in traceback
+            assert "RuntimeError: registry initialization failed" in traceback
         finished = supervisor.store.events(run_id)[-1]
         assert isinstance(finished, RunFinished)
         assert finished.issue is not None
