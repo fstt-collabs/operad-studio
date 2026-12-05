@@ -610,15 +610,22 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       return
     }
     if (action === 'duplicate') {
+      const sourceRoute = window.location.hash
       void (async () => {
         try {
           const copy = await savePipeline.mutateAsync({
             id: null,
             data: { name: uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? [], `${name.trim()} copy`), definition: draft },
           })
-          loadedPipelineId.current = copy.id
-          updateRoute({ pipeline: copy.id, run: null })
           showNotice('success', 'Pipeline duplicated.')
+          if (window.location.hash !== sourceRoute || activeDraftContext.current !== draftContext) return
+          const graph = definitionToGraph(copy.definition, blocks)
+          loadedPipelineId.current = copy.id
+          setName(copy.name)
+          resetGraph(graph)
+          clearSelection()
+          setSavedSnapshot(JSON.stringify(graphToDefinition(copy.name, graph.nodes, graph.edges)))
+          updateRoute({ pipeline: copy.id, run: null })
         } catch (err) {
           showNotice('error', errorMessage(err, 'Could not duplicate the pipeline'), 'duplicate-pipeline')
         }
