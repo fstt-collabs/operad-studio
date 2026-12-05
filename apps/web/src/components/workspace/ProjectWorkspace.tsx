@@ -132,8 +132,10 @@ function WorkspaceLayout() {
                   onBrowse={ws.browseBlocks}
                   onImport={ws.openImportDialog}
                   onLayout={ws.applyLayout}
-                  onUndoLayout={ws.undoLayout}
-                  canUndoLayout={ws.canUndoLayout}
+                  onUndo={ws.undoCanvas}
+                  onRedo={ws.redoCanvas}
+                  canUndo={ws.canUndo}
+                  canRedo={ws.canRedo}
                   edgeStyle={ws.edgeStyle}
                   onToggleEdgeStyle={ws.toggleEdgeStyle}
                   definitions={ws.definitions}
