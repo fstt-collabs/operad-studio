@@ -793,12 +793,12 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }
 
   function connect(connection: Connection) {
-    const target = nodes.find((node) => node.id === connection.target)
-    const port = target?.data.definition.inputs.find((input) => `in:${input.name}` === connection.targetHandle)
-    const slot = port?.repeatable ? crypto.randomUUID() : null
     commitGraph((graph) => {
       const current = graph.edges
       if (!isConnectionCompatible(connection, graph.nodes, definitions, current)) return graph
+      const target = graph.nodes.find((node) => node.id === connection.target)
+      const port = target?.data.definition.inputs.find((input) => `in:${input.name}` === connection.targetHandle)
+      const slot = port?.repeatable ? crypto.randomUUID() : null
       const next = port && slot
         ? [...current, {
           ...connection,
