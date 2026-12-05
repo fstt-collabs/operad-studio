@@ -261,11 +261,10 @@ export type DatasetLoader =
 export type RunSnapshot = {
   definition: PipelineDefinition
   block_versions: Record<string, string>
-  inputs: Array<{ kind: 'data_file' | 'artifact'; id: string; block: string; checksum: string | null }>
+  inputs: Array<{ kind: 'data_file' | 'artifact'; id: string; checksum: string | null }>
 }
 
 export type RunDetail = RunSummary & {
-  snapshot_available: boolean
   issue: ValidationIssue | null
   blocks: BlockRunRecord[]
   logs: LogEntry[]

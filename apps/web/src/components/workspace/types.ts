@@ -24,7 +24,7 @@ export type DialogState =
   | { kind: 'upload' }
   | { kind: 'import' }
   | { kind: 'run-warning'; issues: ValidationIssue[]; draft: boolean; onConfirm: () => void }
-  | { kind: 'validation' | 'snapshot-blocked'; issues: ValidationIssue[] }
+  | { kind: 'validation'; issues: ValidationIssue[] }
   | { kind: 'settings' }
   | {
       kind: 'confirm'

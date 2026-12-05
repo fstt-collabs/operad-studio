@@ -105,12 +105,12 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
           </TabsContent>
           <TabsContent value="logs" className="min-h-0 overflow-hidden">
             <div className="flex h-full min-h-0 flex-col">
-              {run?.snapshot_available && (
+              {run && (snapshotReady || snapshotLoadError) && (
                 <div className="flex flex-wrap items-center gap-1.5 pb-1">
                   <Button size="xs" variant="outline" disabled={!snapshotReady} onClick={onOpenSnapshot}>
                     Reopen snapshot
                   </Button>
-                  <Button size="xs" variant="outline" disabled={running || rerunning} onClick={onRerunSnapshot}>
+                  <Button size="xs" variant="outline" disabled={!snapshotReady || running || rerunning} onClick={onRerunSnapshot}>
                     {rerunning ? 'Starting…' : 'Rerun snapshot'}
                   </Button>
                   {snapshotLoadError && <span className="text-xs text-destructive">Could not load snapshot.</span>}
