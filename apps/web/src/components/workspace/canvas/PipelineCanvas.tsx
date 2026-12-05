@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import {
   Background,
   Controls,
@@ -18,10 +18,12 @@ import { EmptyState } from '@/components/common/EmptyState'
 import { Spinner } from '@/components/common/Spinner'
 import { Button } from '@/components/ui/button'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { isConnectionCompatible, type CanvasNode, type EdgeStyle } from '@/lib/graph'
 import type { CanvasSelection, PortFocus } from '@/components/workspace/types'
 import { RunProgress } from '@/components/workspace/run-output/RunProgress'
 import { BlockNode } from './BlockNode'
+import { CurvedPipelineEdge, OrthogonalPipelineEdge } from './PipelineEdge'
 
 type Props = {
   nodes: CanvasNode[]
@@ -34,6 +36,7 @@ type Props = {
   onNodesChange: OnNodesChange<CanvasNode>
   onEdgesChange: OnEdgesChange<Edge>
   onConnect: (connection: Connection) => void
+  onMoveSlot: (id: string, neighborId: string) => void
   onSelect: (selection: CanvasSelection) => void
   onRemove: (target: NonNullable<CanvasSelection>) => void
   onAddBlockAt: (definition: BlockDefinition, position: { x: number; y: number }) => void
@@ -48,22 +51,43 @@ type Props = {
 }
 
 const nodeTypes = { pipelineBlock: BlockNode }
+const edgeTypes = { default: CurvedPipelineEdge, smoothstep: OrthogonalPipelineEdge }
 
 export function PipelineCanvas(props: Props) {
   return (
     <ReactFlowProvider>
-      <Canvas {...props} />
+      <TooltipProvider delay={400}>
+        <Canvas {...props} />
+      </TooltipProvider>
     </ReactFlowProvider>
   )
 }
 
-function Canvas({ nodes, edges, validation, running, progress, resetKey, portFocus, onNodesChange, onEdgesChange, onConnect, onSelect, onRemove, onAddBlockAt, onBrowse, onImport, onLayout, onUndoLayout, canUndoLayout, edgeStyle, onToggleEdgeStyle, definitions }: Props) {
+function Canvas({ nodes, edges, validation, running, progress, resetKey, portFocus, onNodesChange, onEdgesChange, onConnect, onMoveSlot, onSelect, onRemove, onAddBlockAt, onBrowse, onImport, onLayout, onUndoLayout, canUndoLayout, edgeStyle, onToggleEdgeStyle, definitions }: Props) {
   const [ready, setReady] = useState(false)
   const [dropActive, setDropActive] = useState(false)
+  const [highlightedSlot, setHighlightedSlot] = useState<string | null>(null)
   const contextTarget = useRef<CanvasSelection>(null)
   const [menuTarget, setMenuTarget] = useState<CanvasSelection>(null)
   const instance = useReactFlow<CanvasNode, Edge>()
   const empty = nodes.length === 0
+  const displayEdges = useMemo(() => {
+    if (!highlightedSlot) return edges
+    return edges.map((edge) => edge.id === highlightedSlot
+      ? { ...edge, className: 'slot-highlight', zIndex: 100 }
+      : edge)
+  }, [edges, highlightedSlot])
+  const removeSlot = useCallback((id: string) => onRemove({ kind: 'edge', id }), [onRemove])
+  const slotEdges = useMemo(() => {
+    const byTarget = new Map<string, Edge[]>()
+    for (const edge of edges) {
+      if (typeof edge.data?.slot !== 'string') continue
+      const group = byTarget.get(edge.target)
+      if (group) group.push(edge)
+      else byTarget.set(edge.target, [edge])
+    }
+    return byTarget
+  }, [edges])
   const issueBlocks = useMemo(
     () => new Set((validation?.issues ?? []).map((issue) => issue.block).filter((value): value is string => value !== null)),
     [validation],
@@ -73,9 +97,12 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
     const focus = portFocus?.block === node.id
       ? { port: portFocus.port, side: portFocus.side }
       : undefined
-    if (!hasIssue && !focus) return node
-    return { ...node, data: { ...node.data, hasIssue, focusedPort: focus } }
-  }), [nodes, issueBlocks, portFocus])
+    const inputGroups = node.data.definition.inputs.some((port) => port.repeatable)
+      ? { edges: slotEdges.get(node.id) ?? [], moveSlot: onMoveSlot, removeSlot, highlightSlot: setHighlightedSlot }
+      : undefined
+    if (!hasIssue && !focus && !inputGroups) return node
+    return { ...node, data: { ...node.data, hasIssue, focusedPort: focus, inputGroups } }
+  }), [nodes, issueBlocks, portFocus, slotEdges, onMoveSlot, removeSlot])
 
   useEffect(() => {
     if (!ready || empty) return
@@ -114,9 +141,9 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
         >
       <ReactFlow
         nodes={displayNodes}
-        edges={edges}
+        edges={displayEdges}
         nodeTypes={nodeTypes}
-        defaultEdgeOptions={{ animated: true }}
+        edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
