@@ -182,6 +182,7 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
         zoomOnPinch={!empty}
         zoomOnDoubleClick={!empty}
         preventScrolling={!empty}
+        deleteKeyCode={null}
         nodesDraggable={!empty}
         elementsSelectable={!empty}
         aria-label="Pipeline canvas"

@@ -14,6 +14,8 @@ export function ShortcutsDialog() {
     { keys: 'Ctrl/Cmd + J', label: 'Toggle output' },
     { keys: 'Ctrl/Cmd + Shift + M', label: 'Show issues' },
     { keys: <><ArrowUp aria-hidden size={11} className="icon-align" /><ArrowDown aria-hidden size={11} className="icon-align" /> / Enter</>, label: 'Navigate the command palette' },
+    { keys: 'Ctrl/Cmd + Z', label: 'Undo canvas edit' },
+    { keys: 'Ctrl/Cmd + Shift + Z or Ctrl + Y', label: 'Redo canvas edit' },
     { keys: 'Delete', label: 'Remove selection' },
     { keys: 'Escape', label: 'Clear selection or close dialog' },
     { keys: '?', label: 'This reference' },
