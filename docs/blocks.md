@@ -75,8 +75,9 @@ A `tensor_dataset` port carries a `TensorDataset` with a batch of PyTorch featur
 | `model.predict_proba` | Appends a probability column for each class from a fitted classifier. |
 | `model.transform` | Applies a fitted transformer to the selected features while keeping other columns. |
 | `eval.classification_metrics` | Computes classification scores (accuracy, precision, recall, F1, ROC-AUC) for a fitted model. |
+| `eval.compare_models` | Ranks models on one holdout dataset or the same cross-validation folds. |
 | `eval.regression_metrics` | Computes regression scores (MAE, MSE, RMSE, R², MAPE) for a fitted regressor. |
-| `eval.cross_validate` | Reports mean and standard deviation across folds, with optional preprocessing fitted within each fold. |
+| `eval.cross_validate` | Reports successful and failed folds and the mean and standard deviation of valid scores, with optional preprocessing fitted within each fold. |
 | `export.file` | Writes an artifact's bytes to app outputs or to the project. |
 | `export.dataset` | Writes a dataset as CSV, JSON, or XLSX to app outputs or to the project. |
 | `test.number` | Emits a configured number for wiring and repeatable-input checks. |
@@ -128,6 +129,14 @@ Connect a trained or reloaded `Model` and an input `Dataset` to `model.predict`,
 For holdout evaluation, split the raw data before fitting the scaler. Send the training split to `features.fit_scaler` and select the numeric feature columns, leaving out the target. Use the resulting `data` output for model training. Connect the scaler's `model` output and the raw holdout or inference rows to `model.transform`. The transform uses the training means and scales and keeps the target column if present. For a later run, load the scaler's `model_file` artifact through `artifact.load` and `model.load`, with `expected_kind` set to `sklearn.transformer` on `model.load`.
 
 For cross-validation, connect the raw labelled dataset to `eval.cross_validate.data`, the estimator to `model`, and the scaler to `preprocessor`. The scaler supplies its configuration and feature names. Each fold fits fresh copies of preprocessing and the estimator on its training rows and applies that preprocessing to its validation rows. Include the scaler's columns in the evaluation feature selection. Apply any other preprocessing that learns from data within the folds as well.
+
+`eval.cross_validate` reports `successful_folds` and `failed_folds`. The block log shows each failed fold's number and the reason it failed. The mean and population standard deviation use only the successful folds. Both values are `null` if every fold fails. The `neg_mean_squared_error` and `neg_mean_absolute_error` settings use scikit-learn's scorer names. The reported metrics use `mean_squared_error` and `mean_absolute_error` with nonnegative values, where smaller means less error.
+
+Connect two or more model outputs to `eval.compare_models.models` and one labelled dataset to `data`. Choose the target, feature columns, and a ranking metric. Candidate labels default to the source instance and output port (`train.model`, for example). To set a display name, add an entry to `candidate_names` with that source as its key. Moving connections within the group keeps the names attached to the same model outputs.
+
+In holdout mode, the block scores the fitted models on the evaluation rows as supplied. In cross-validation mode, connect raw evaluation rows and choose the fold count. The block refits a fresh estimator on each training split and gives all candidates identical splits. A candidate that fails any fold appears without a rank or score, with successful and failed fold counts. See the block log for failure details.
+
+The `table` output is a ranked `Dataset`. Connect it to Export Dataset to save the results as CSV, JSON, or Excel. Higher accuracy, F1, ROC-AUC, and R² rank first. Lower MAE and MSE rank first, and equal scores share a rank.
 
 The model diagnostic blocks emit a PNG on their `plot` output. Connect a fitted scikit-learn model from a training block or `model.load`. For the ROC, precision-recall, confusion matrix, and residual plots, also connect a labelled evaluation dataset to `data` and set `target` to the column with the true values. To override the model's fitted feature names, supply `features` in training order. Models without fitted names use all columns except the target by default.
 
