@@ -27,7 +27,7 @@ class DuplicateDataFileNameError(Exception):
     """Raised when a project already has a data file with the same name."""
 
 
-class DataFileNotFoundError(Exception):
+class DataFileNotFoundError(FileNotFoundError):
     """Raised when a file row or its bytes do not exist."""
 
 

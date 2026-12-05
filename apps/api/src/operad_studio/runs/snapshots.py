@@ -1,12 +1,11 @@
 """The graph, block versions, and input identities needed to replay a run."""
 
-from typing import Literal, Self
+from typing import Self
 
 from pydantic import BaseModel, ConfigDict
 
+from operad_studio.blocks.context import InputKind
 from operad_studio.pipelines.models import PipelineDefinition, WiredPipeline
-
-InputKind = Literal["data_file", "artifact"]
 
 
 class SnapshotInput(BaseModel):
