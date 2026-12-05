@@ -8,7 +8,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TextIO
+from typing import BinaryIO, TextIO
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -172,6 +172,13 @@ class DataFileStore:
             if row is None:
                 raise DataFileNotFoundError(file_id)
             return row
+
+    def open_binary(self, file_id: str) -> BinaryIO:
+        """Open stored bytes for inspection by a dataset reader."""
+        try:
+            return self._path(self._stored_file(file_id)).open("rb")
+        except FileNotFoundError:
+            raise DataFileNotFoundError(file_id) from None
 
     def open_text_preview(self, file_id: str) -> TextIO:
         try:
