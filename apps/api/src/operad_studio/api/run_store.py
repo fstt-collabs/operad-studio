@@ -84,6 +84,7 @@ def _to_record(
         id=run.id,
         pipeline=run.pipeline,
         pipeline_id=run.pipeline_id,
+        snapshot_available=run.snapshot is not None,
         status=run.status,
         started_at=run.started_at,
         finished_at=run.finished_at,
