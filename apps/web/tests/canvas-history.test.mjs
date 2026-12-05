@@ -29,3 +29,17 @@ test('undo and redo restore adjacent graph states in order', () => {
   assert.equal(history.redo(second), third)
   assert.equal(history.canRedo, false)
 })
+
+test('recording an edit after undo replaces the redo path', () => {
+  const history = new CanvasHistory()
+  const original = { nodes: ['source'], edges: [] }
+  const added = { nodes: ['source', 'output'], edges: [] }
+  const removed = { nodes: [], edges: [] }
+  history.record(original)
+  assert.equal(history.undo(added), original)
+  history.record(original)
+
+  assert.equal(history.redo(removed), null)
+  assert.equal(history.undo(removed), original)
+  assert.equal(history.redo(original), removed)
+})
