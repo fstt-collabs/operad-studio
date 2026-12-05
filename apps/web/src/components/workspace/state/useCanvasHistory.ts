@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import type { Edge } from '@xyflow/react'
+import { applyNodeChanges, type Edge, type OnNodesChange } from '@xyflow/react'
 import type { CanvasNode } from '@/lib/graph'
 
 export type CanvasGraph = { nodes: CanvasNode[]; edges: Edge[] }
@@ -12,6 +12,7 @@ export function useCanvasHistory() {
   const current = useRef(graph)
   const past = useRef<CanvasGraph[]>([])
   const future = useRef<CanvasGraph[]>([])
+  const dragStart = useRef<CanvasGraph | null>(null)
 
   const publish = useCallback((next: CanvasGraph) => {
     current.current = next
@@ -25,6 +26,23 @@ export function useCanvasHistory() {
     future.current = []
   }, [])
 
+  const changeNodes: OnNodesChange<CanvasNode> = useCallback((changes) => {
+    const previous = current.current
+    const nodes = applyNodeChanges(changes, previous.nodes)
+    const positions = changes.filter((change) => change.type === 'position')
+    if (positions.some((change) => change.dragging)) dragStart.current ??= previous
+    if (positions.length > 0 && !nodes.some((node) => node.dragging)) {
+      const before = dragStart.current ?? previous
+      dragStart.current = null
+      const oldPositions = new Map(before.nodes.map((node) => [node.id, node.position]))
+      if (nodes.some(({ id, position }) => {
+        const old = oldPositions.get(id)
+        return old && (old.x !== position.x || old.y !== position.y)
+      })) remember({ ...before, nodes: before.nodes.map((node) => ({ ...node, dragging: false })) })
+    }
+    publish({ ...previous, nodes })
+  }, [publish, remember])
+
   const commit = useCallback((edit: GraphEdit) => {
     const previous = current.current
     const next = edit(previous)
@@ -36,6 +54,7 @@ export function useCanvasHistory() {
   const reset = useCallback((next: CanvasGraph) => {
     past.current = []
     future.current = []
+    dragStart.current = null
     publish(next)
   }, [publish])
 
@@ -54,7 +73,7 @@ export function useCanvasHistory() {
   }, [publish])
 
   return {
-    ...graph, current, update, remember, commit, reset, undo, redo,
+    ...graph, current, update, changeNodes, commit, reset, undo, redo,
     canUndo: past.current.length > 0, canRedo: future.current.length > 0,
   }
 }
