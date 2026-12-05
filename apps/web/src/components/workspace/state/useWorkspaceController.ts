@@ -746,8 +746,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     const target = nodes.find((node) => node.id === connection.target)
     const port = target?.data.definition.inputs.find((input) => `in:${input.name}` === connection.targetHandle)
     const slot = port?.repeatable ? crypto.randomUUID() : null
-    setEdges((current) => {
-      if (!isConnectionCompatible(connection, nodes, definitions, current)) return current
+    commitGraph((graph) => {
+      const current = graph.edges
+      if (!isConnectionCompatible(connection, graph.nodes, definitions, current)) return graph
       const next = port && slot
         ? [...current, {
           ...connection,
@@ -755,21 +756,22 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
           data: { slot },
         }]
         : addEdge(connection, current)
-      return styleEdges(next, edgeStyle)
+      return { ...graph, edges: next }
     })
   }
 
   const moveSlot = useCallback((id: string, neighborId: string) => {
-    setEdges((current) => {
+    commitGraph((graph) => {
+      const current = graph.edges
       const index = current.findIndex((edge) => edge.id === id)
       const neighbor = current.findIndex((edge) => edge.id === neighborId)
-      if (index < 0 || neighbor < 0) return current
+      if (index < 0 || neighbor < 0 || index === neighbor) return graph
       const next = [...current]
       next[index] = current[neighbor]
       next[neighbor] = current[index]
-      return next
+      return { ...graph, edges: next }
     })
-  }, [setEdges])
+  }, [commitGraph])
 
   function select(next: CanvasSelection) {
     setSelection(next)
