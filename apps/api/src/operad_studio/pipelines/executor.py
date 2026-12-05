@@ -22,6 +22,14 @@ from operad_studio.pipelines.models import (
 from operad_studio.runs.recorder import RunRecorder
 
 
+class MissingBlockOutputsError(ValueError):
+    """A runner omitted one or more declared outputs."""
+
+    def __init__(self, message: str, ports: list[str]) -> None:
+        super().__init__(message)
+        self.ports = ports
+
+
 class PipelineExecutor:
     """Run a wired pipeline, executing independent blocks concurrently.
 
@@ -131,9 +139,18 @@ class PipelineExecutor:
             if status is RunStatus.SUCCEEDED:
                 status = RunStatus.FAILED
             message = _describe(error)
-            issue = ValidationIssue(
-                code="block_execution_failed", message=message, block=block_id
-            )
+            if isinstance(error, MissingBlockOutputsError):
+                issue = ValidationIssue(
+                    code="missing_block_output",
+                    message=str(error),
+                    block=block_id,
+                    port=error.ports[0] if len(error.ports) == 1 else None,
+                    side="output",
+                )
+            else:
+                issue = ValidationIssue(
+                    code="block_execution_failed", message=message, block=block_id
+                )
             recorder.log("".join(format_exception(error)).rstrip(), block=block_id)
             results[block_id] = BlockResult(block=block_id, status=RunStatus.FAILED, error=message)
             recorder.finish_block(block_id, status=RunStatus.FAILED, error=message, issue=issue)
@@ -253,8 +270,9 @@ def _collect_outputs(step: WiredBlock, produced: Mapping[str, Any]) -> dict[str,
     outputs = dict(produced)
     missing = [port.name for port in step.definition.outputs if port.name not in outputs]
     if missing:
-        raise ValueError(
-            f"runner for {step.definition.id!r} did not produce output(s): {', '.join(missing)}"
+        raise MissingBlockOutputsError(
+            f"runner for {step.definition.id!r} did not produce output(s): {', '.join(missing)}",
+            missing,
         )
     return outputs
 
