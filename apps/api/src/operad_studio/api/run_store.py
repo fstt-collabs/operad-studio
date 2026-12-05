@@ -21,8 +21,15 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from operad_studio.api.db import SessionLocal
-from operad_studio.api.models import ArtifactMetadataRecord, BlockRun, PipelineRun, RunEventRecord
+from operad_studio.api.models import (
+    ArtifactMetadataRecord,
+    BlockRun,
+    PipelineRun,
+    RunEventRecord,
+    RunSnapshotInput,
+)
 from operad_studio.api.schemas import ArtifactInfo
+from operad_studio.blocks.context import InputKind, InputObserver
 from operad_studio.issues import ValidationIssue
 from operad_studio.runs.events import (
     BlockFailed,
@@ -33,7 +40,7 @@ from operad_studio.runs.events import (
 )
 from operad_studio.runs.models import BlockRunRecord, LogEntry, RunRecord
 from operad_studio.runs.recorder import RunObserver, RunRecorder
-from operad_studio.runs.snapshots import RunSnapshot
+from operad_studio.runs.snapshots import RunSnapshot, SnapshotInput
 from operad_studio.status import RunStatus
 
 _INTERRUPTED = "Run interrupted by application restart"
@@ -158,7 +165,38 @@ class RunStore:
             if run is None:
                 return None
             snapshot = RunSnapshot.model_validate(run.snapshot) if run.snapshot is not None else None
+            if snapshot is not None:
+                rows = session.scalars(
+                    select(RunSnapshotInput)
+                    .where(RunSnapshotInput.run_id == run_id)
+                    .order_by(RunSnapshotInput.kind, RunSnapshotInput.input_id)
+                )
+                snapshot = snapshot.model_copy(update={
+                    "inputs": tuple(
+                        SnapshotInput(
+                            kind=row.kind, id=row.input_id, block=row.block, checksum=row.checksum
+                        )
+                        for row in rows
+                    )
+                })
             return snapshot, run.project_id, run.pipeline_id
+
+    def input_observer(self, run_id: str) -> InputObserver:
+        """Save the first identity observed for each external dependency."""
+
+        def observe(kind: InputKind, input_id: str, block: str, checksum: str | None) -> None:
+            with self._write_lock, self._sessions() as session:
+                existing = session.get(RunSnapshotInput, (run_id, kind, input_id))
+                if existing is not None:
+                    if existing.checksum != checksum:
+                        raise ValueError(f"{kind.replace('_', ' ')} {input_id!r} changed during the run")
+                    return
+                session.add(RunSnapshotInput(
+                    run_id=run_id, kind=kind, input_id=input_id, block=block, checksum=checksum
+                ))
+                session.commit()
+
+        return observe
 
     def observer(self, recorder: RunRecorder) -> RunObserver:
         """Return an observer that persists every event from ``recorder``."""
