@@ -4,6 +4,7 @@ import type {
   CreatePipelineRequest,
   CreateProjectRequest,
   DataFileInfo,
+  DatasetLoader,
   Health,
   PipelineDetail,
   PipelineInfo,
@@ -159,6 +160,14 @@ export const api = {
     list: (projectId: string) =>
       request<DataFileInfo[]>(`/projects/${encodeURIComponent(projectId)}/data-files`),
     get: (fileId: string) => request<DataFileInfo>(`/data-files/${encodeURIComponent(fileId)}`),
+    columns: (fileId: string, loader: DatasetLoader, signal?: AbortSignal) => {
+      const query = new URLSearchParams({ loader: loader.loader })
+      if (loader.loader === 'json') query.set('lines', String(loader.lines))
+      if (loader.loader === 'excel') {
+        query.set(typeof loader.sheet === 'number' ? 'sheet_index' : 'sheet_name', String(loader.sheet))
+      }
+      return request<string[]>(`/data-files/${encodeURIComponent(fileId)}/columns?${query}`, { signal })
+    },
     getContentUrl: (fileId: string) => `/api/data-files/${encodeURIComponent(fileId)}/content`,
   },
 
@@ -181,7 +190,8 @@ export const api = {
     },
     get: (runId: string) => request<RunDetail>(`/runs/${encodeURIComponent(runId)}`),
     snapshot: (runId: string) => request<RunSnapshot>(`/runs/${encodeURIComponent(runId)}/snapshot`),
-    rerun: (runId: string) => request<StartedRun>(`/runs/${encodeURIComponent(runId)}/rerun`, { method: 'POST' }),
+    rerun: (runId: string) =>
+      request<StartedRun>(`/runs/${encodeURIComponent(runId)}/rerun`, { method: 'POST' }),
     /** Live event stream for one run; resumes from `after` (an event id). */
     streamUrl: (runId: string, after = 0) =>
       `/api/runs/${encodeURIComponent(runId)}/stream${after > 0 ? `?after=${after}` : ''}`,

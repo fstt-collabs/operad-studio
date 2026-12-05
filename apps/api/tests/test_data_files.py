@@ -1,8 +1,10 @@
 import base64
 from collections.abc import Iterator
+from io import BytesIO
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import Workbook
 from sqlalchemy import delete, inspect
 
 from operad_studio.api.data_file_store import (
@@ -42,6 +44,38 @@ def _clean_data_files() -> Iterator[None]:
 @pytest.fixture
 def project_id() -> str:
     return ProjectStore().create("Demo").id
+
+
+def test_column_endpoint_uses_csv_header_without_preview_truncation(
+    client: TestClient, project_id: str
+) -> None:
+    names = ["long_" + "x" * 160, "quoted, column", *[f"column_{i}" for i in range(15)]]
+    header = ",".join(f'"{column}"' for column in names)
+    file = DataFileStore().save(project_id, "wide.csv", f"{header}\n".encode())
+    response = client.get(f"/api/data-files/{file.id}/columns")
+    assert response.status_code == 200
+    assert response.json() == names
+    assert client.get("/api/data-files/missing/columns").status_code == 404
+
+
+def test_column_endpoint_uses_json_lines_and_selected_excel_sheet(
+    client: TestClient, project_id: str
+) -> None:
+    file = DataFileStore().save(project_id, "example.ndjson", b'{"a": 1}\n{"b": 2}\n')
+    response = client.get(
+        f"/api/data-files/{file.id}/columns", params={"loader": "json", "lines": 1}
+    )
+    assert response.json() == ["a", "b"]
+
+    workbook = Workbook()
+    workbook.create_sheet("Schema").append(["energy", "temperature"])
+    with BytesIO() as data:
+        workbook.save(data)
+        file = DataFileStore().save(project_id, "example.xlsx", data.getvalue())
+    response = client.get(
+        f"/api/data-files/{file.id}/columns", params={"loader": "excel", "sheet_name": "Schema"}
+    )
+    assert response.json() == ["energy", "temperature"]
 
 
 def test_migration_creates_the_data_files_table() -> None:
@@ -170,7 +204,9 @@ def test_table_preview_includes_the_end_of_large_files(client: TestClient, proje
     )
     assert created.status_code == 201
 
-    response = client.get(f"/api/data-files/{created.json()['id']}/content", params={"table": "csv"})
+    response = client.get(
+        f"/api/data-files/{created.json()['id']}/content", params={"table": "csv"}
+    )
 
     assert response.status_code == 200
     table = response.json()

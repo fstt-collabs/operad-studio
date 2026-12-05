@@ -12,6 +12,7 @@ import contextlib
 import json
 import os
 import signal
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -41,9 +42,13 @@ def write(run_id: str, pid: int | None) -> None:
     (_directory() / f"{run_id}.json").write_text(json.dumps(record), encoding="utf-8")
 
 
+_remove_lock = threading.Lock()
+
+
 def remove(run_id: str) -> None:
     """Forget the worker once a run has finished or been cancelled."""
-    (_directory() / f"{run_id}.json").unlink(missing_ok=True)
+    with _remove_lock:
+        (_directory() / f"{run_id}.json").unlink(missing_ok=True)
 
 
 def _alive(pid: int) -> bool:
@@ -84,7 +89,7 @@ def reap_orphans() -> list[str]:
             path.unlink(missing_ok=True)
             continue
         start = record.get("start")
-        if _alive(pid) and start is not None and _start_time(pid) == start:
+        if start is not None and _start_time(pid) == start and _alive(pid):
             _stop(pid)
             reaped.append(path.stem)
         path.unlink(missing_ok=True)

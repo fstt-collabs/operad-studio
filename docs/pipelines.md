@@ -92,6 +92,22 @@ A definition can be stored under a project in `app.db` instead of a JSON file. `
 
 `PipelineManager.load(path)` remains available for local JSON files. `POST /api/runs` takes a stored pipeline id, loads its definition, and starts a [background run](runs.md#starting-a-run); a request body carrying a whole definition is not accepted.
 
+## Editing in the workspace
+
+Undo and redo cover canvas additions, deletions, connections, moves, layout, and block settings. Removing a block and its attached links counts as one edit. Use the canvas controls or Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z.
+
+Column fields offer suggestions when a connected dataset's columns can be determined. The picker names the upstream file and the field still accepts typed values.
+
+The Chromium regression suite starts the built app with a temporary home and SQLite database. Run the following commands from `apps/web` with Node and uv installed.
+
+```sh
+npm ci
+npx playwright install chromium
+npm run test:browser
+```
+
+Set `OPERAD_BROWSER_TEST_PORT` if the default loopback port, 4178, is in use.
+
 ## Out of scope here
 
-Running blocks is covered by the [execution engine](execution.md). Storing artifacts is covered by the [artifact store](artifacts.md), and starting runs over HTTP by the [run supervisor](runs.md). A pipeline editor and project management are not part of this backend yet.
+Running blocks is covered by the [execution engine](execution.md). Storing artifacts is covered by the [artifact store](artifacts.md), and starting runs over HTTP by the [run supervisor](runs.md).

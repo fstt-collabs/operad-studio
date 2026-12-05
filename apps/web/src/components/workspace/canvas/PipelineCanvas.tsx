@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import {
   Background,
   Controls,
@@ -12,7 +12,7 @@ import {
   type OnEdgesChange,
   type OnNodesChange,
 } from '@xyflow/react'
-import { FileInput, PanelRight, Plus, Route, Spline, Trash2, Undo2, Workflow } from 'lucide-react'
+import { FileInput, PanelRight, Plus, Redo2, Route, Spline, Trash2, Undo2, Workflow } from 'lucide-react'
 import type { BlockDefinition, ValidationReport } from '@/api/types'
 import { EmptyState } from '@/components/common/EmptyState'
 import { Spinner } from '@/components/common/Spinner'
@@ -44,8 +44,10 @@ type Props = {
   onBrowse: () => void
   onImport: () => void
   onLayout: () => void
-  onUndoLayout: () => void
-  canUndoLayout: boolean
+  onUndo: () => void
+  onRedo: () => void
+  canUndo: boolean
+  canRedo: boolean
   edgeStyle: EdgeStyle
   onToggleEdgeStyle: () => void
   definitions: Map<string, BlockDefinition>
@@ -64,7 +66,7 @@ export function PipelineCanvas(props: Props) {
   )
 }
 
-function Canvas({ nodes, edges, validation, running, progress, resetKey, portFocus, issueFocus, onNodesChange, onEdgesChange, onConnect, onMoveSlot, onSelect, onRemove, onAddBlockAt, onBrowse, onImport, onLayout, onUndoLayout, canUndoLayout, edgeStyle, onToggleEdgeStyle, definitions }: Props) {
+function Canvas({ nodes, edges, validation, running, progress, resetKey, portFocus, issueFocus, onNodesChange, onEdgesChange, onConnect, onMoveSlot, onSelect, onRemove, onAddBlockAt, onBrowse, onImport, onLayout, onUndo, onRedo, canUndo, canRedo, edgeStyle, onToggleEdgeStyle, definitions }: Props) {
   const [ready, setReady] = useState(false)
   const [dropActive, setDropActive] = useState(false)
   const [highlightedSlot, setHighlightedSlot] = useState<string | null>(null)
@@ -72,12 +74,18 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
   const [menuTarget, setMenuTarget] = useState<CanvasSelection>(null)
   const instance = useReactFlow<CanvasNode, Edge>()
   const empty = nodes.length === 0
-  const displayEdges = useMemo(() => {
-    if (!highlightedSlot) return edges
-    return edges.map((edge) => edge.id === highlightedSlot
-      ? { ...edge, className: 'slot-highlight', zIndex: 100 }
-      : edge)
-  }, [edges, highlightedSlot])
+  const displayEdges = useMemo(() => edges.map((edge) => ({
+    ...edge,
+    ...(edge.id === highlightedSlot ? { className: 'slot-highlight', zIndex: 100 } : {}),
+    domAttributes: {
+      ...edge.domAttributes,
+      onKeyDownCapture: (event: KeyboardEvent<SVGGElement>) => {
+        if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+          onSelect({ kind: 'edge', id: edge.id })
+        }
+      },
+    },
+  })), [edges, highlightedSlot, onSelect])
   const removeSlot = useCallback((id: string) => onRemove({ kind: 'edge', id }), [onRemove])
   const slotEdges = useMemo(() => {
     const byTarget = new Map<string, Edge[]>()
@@ -101,13 +109,20 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
     const inputGroups = node.data.definition.inputs.some((port) => port.repeatable)
       ? { edges: slotEdges.get(node.id) ?? [], moveSlot: onMoveSlot, removeSlot, highlightSlot: setHighlightedSlot }
       : undefined
-    if (!hasIssue && !focus && !issueFocus && !inputGroups) return node
     return {
       ...node,
       selected: issueFocus ? issueFocus.block === node.id : node.selected,
+      domAttributes: {
+        ...node.domAttributes,
+        onKeyDownCapture: (event: KeyboardEvent<HTMLDivElement>) => {
+          if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+            onSelect({ kind: 'node', id: node.id })
+          }
+        },
+      },
       data: { ...node.data, hasIssue, focusedPort: focus, inputGroups },
     }
-  }), [nodes, issueBlocks, portFocus, issueFocus, slotEdges, onMoveSlot, removeSlot])
+  }), [nodes, issueBlocks, portFocus, issueFocus, slotEdges, onMoveSlot, removeSlot, onSelect])
 
   useEffect(() => {
     if (!ready || empty) return
@@ -180,6 +195,7 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
         zoomOnPinch={!empty}
         zoomOnDoubleClick={!empty}
         preventScrolling={!empty}
+        deleteKeyCode={null}
         nodesDraggable={!empty}
         elementsSelectable={!empty}
         aria-label="Pipeline canvas"
@@ -204,23 +220,25 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
             }}
           />
         )}
-        {!empty && (
-          <Controls showInteractive={false}>
+        <Controls showInteractive={false} showZoom={!empty} showFitView={!empty}>
             <ControlButton
               title={edgeStyle === 'bezier' ? 'Curved connections, switch to right angles' : 'Right-angle connections, switch to curves'}
               aria-label={edgeStyle === 'bezier' ? 'Use right-angle connections' : 'Use curved connections'}
+              disabled={empty}
               onClick={onToggleEdgeStyle}
             >
               {edgeStyle === 'bezier' ? <Spline /> : <Route />}
             </ControlButton>
-            <ControlButton title="Auto-layout" aria-label="Auto-layout" onClick={() => fitAfter(onLayout)}>
+            <ControlButton title="Auto-layout" aria-label="Auto-layout" disabled={empty} onClick={() => fitAfter(onLayout)}>
               <Workflow />
             </ControlButton>
-            <ControlButton title="Undo layout" aria-label="Undo layout" disabled={!canUndoLayout} onClick={() => fitAfter(onUndoLayout)}>
+            <ControlButton title="Undo canvas edit" aria-label="Undo canvas edit" disabled={!canUndo} onClick={onUndo}>
               <Undo2 />
             </ControlButton>
+            <ControlButton title="Redo canvas edit" aria-label="Redo canvas edit" disabled={!canRedo} onClick={onRedo}>
+              <Redo2 />
+            </ControlButton>
           </Controls>
-        )}
       </ReactFlow>
         </ContextMenuTrigger>
         <ContextMenuContent>

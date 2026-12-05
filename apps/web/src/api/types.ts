@@ -253,6 +253,11 @@ export type RunEvent =
       issue: ValidationIssue | null
     }
 
+export type DatasetLoader =
+  | { loader: 'csv' }
+  | { loader: 'json'; lines: boolean }
+  | { loader: 'excel'; sheet: number | string }
+
 export type RunSnapshot = {
   definition: PipelineDefinition
   block_versions: Record<string, string>
