@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test'
-import { addPipeline, canvasHistory, canvasLinks, node, openPipeline, projectWithEnergyFile } from './fixtures'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { addPipeline, canvasHistory, canvasLinks, node, openPipeline, projectWithEnergyFile, storePipeline } from './fixtures'
 
 test('a connection drawn between handles can be undone and redone', async ({ page, request }) => {
   const { projectId, fileId } = await projectWithEnergyFile(request)
@@ -16,4 +16,51 @@ test('a connection drawn between handles can be undone and redone', async ({ pag
   await redo.click()
   await expect(edges).toHaveCount(1)
   await expect(edges).toHaveAttribute('data-id', /source.*output/)
+})
+
+async function openComparison(page: Page, request: APIRequestContext) {
+  const { projectId, fileId } = await projectWithEnergyFile(request)
+  const models = ['alpha', 'beta']
+  const pipelineId = await storePipeline(request, projectId, {
+    name: 'Compare two train blocks',
+    blocks: [
+      { id: 'source', block: 'data.load_csv', config: { file_id: fileId }, position: { x: 0, y: 90 } },
+      ...models.map((id, index) => ({
+        id, block: 'model.train', config: { target: 'energy' }, position: { x: 310, y: index * 220 },
+      })),
+      { id: 'comparison', block: 'eval.compare_models', config: { target: 'energy' }, position: { x: 650, y: 90 } },
+    ],
+    links: [
+      ...[...models, 'comparison'].map((block) => ({
+        source: { block: 'source', port: 'data' },
+        target: { block, port: 'data' },
+      })),
+      ...models.map((block) => ({
+        source: { block, port: 'model' },
+        target: { block: 'comparison', port: 'models', slot: `${block}-slot` },
+      })),
+    ],
+  })
+  await openPipeline(page, projectId, pipelineId)
+  return node(page, 'comparison').getByRole('button', { name: /^models:/ })
+}
+
+test('moving a repeatable input preserves its slot ids and its undo order', async ({ page, request }) => {
+  const group = await openComparison(page, request)
+  const labels = page.getByLabel('Connection order').locator('li [title]')
+  await group.click()
+  await expect(labels).toHaveText(['alpha.model', 'beta.model'])
+  await page.getByRole('button', { name: 'Move slot 2 up' }).click()
+  await expect(labels).toHaveText(['beta.model', 'alpha.model'])
+
+  const { undo, redo } = canvasHistory(page)
+  await page.keyboard.press('Escape')
+  await undo.click()
+  await group.click()
+  await expect(labels).toHaveText(['alpha.model', 'beta.model'])
+  await page.keyboard.press('Escape')
+  await redo.click()
+  await group.click()
+  await expect(labels).toHaveText(['beta.model', 'alpha.model'])
+  await expect(page.locator('.react-flow__edge[data-id="slot:comparison:models:beta-slot"]')).toHaveCount(1)
 })
