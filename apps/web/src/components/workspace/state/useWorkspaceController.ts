@@ -342,13 +342,19 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
         }
       })
       setPortFocus((current) => current?.block === target.id ? null : current)
+      setIssueFocus((current) => current?.block === target.id ? null : current)
     } else {
       commitGraph((graph) => graph.edges.some((edge) => edge.id === target.id)
         ? { ...graph, edges: graph.edges.filter((edge) => edge.id !== target.id) }
         : graph)
     }
-    setSelection((current) => current?.kind === target.kind && current.id === target.id ? null : current)
-  }, [commitGraph])
+    const remaining = currentGraph.current
+    setSelection((current) => {
+      if (!current) return null
+      const elements = current.kind === 'node' ? remaining.nodes : remaining.edges
+      return elements.some((element) => element.id === current.id) ? current : null
+    })
+  }, [commitGraph, currentGraph])
 
   const removeSelection = useCallback(() => {
     if (!selection) return
