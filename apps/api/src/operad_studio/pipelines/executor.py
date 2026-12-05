@@ -8,7 +8,7 @@ from itertools import chain
 from traceback import format_exception
 from typing import Any, cast
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.registry import BlockRunnerRegistry
@@ -140,6 +140,7 @@ class PipelineExecutor:
             if status is RunStatus.SUCCEEDED:
                 status = RunStatus.FAILED
             message = _describe(error)
+            schema = by_id[block_id].definition.config_schema
             if isinstance(error, MissingBlockOutputsError):
                 issue = ValidationIssue(
                     code="missing_block_output",
@@ -147,6 +148,19 @@ class PipelineExecutor:
                     block=block_id,
                     port=error.ports[0] if len(error.ports) == 1 else None,
                     side="output",
+                )
+            elif isinstance(error, ValidationError) and error.title == schema.get("title"):
+                details = error.errors(
+                    include_url=False, include_context=False, include_input=False
+                )
+                # Keep the full validation error in the log, and point to the first
+                # reported field in the inspector.
+                first = details[0] if details else None
+                issue = ValidationIssue(
+                    code="invalid_block_config",
+                    message=first["msg"] if first else message,
+                    block=block_id,
+                    field_path=(first["loc"] or None) if first else None,
                 )
             else:
                 issue = ValidationIssue(

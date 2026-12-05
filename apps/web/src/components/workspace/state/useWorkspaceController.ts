@@ -136,7 +136,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     draft: typeof draftContext
     report: ValidationReport
   } | null>(null)
-  const [startedDraft, setStartedDraft] = useState<{ id: string; draft: typeof draftContext } | null>(null)
+  const [startedDrafts, setStartedDrafts] = useState(() => new Map<string, typeof draftContext>())
   useLayoutEffect(() => {
     activeDraftContext.current = draftContext
   }, [draftContext])
@@ -146,8 +146,10 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const savedPipelineAtRun = run?.pipeline_id && run.pipeline_id === pipelineId && !dirty &&
     pipelineQuery.data?.id === pipelineId && run.started_at &&
     Date.parse(pipelineQuery.data.updated_at) <= Date.parse(run.started_at)
-  const runMatchesCanvas = run && (run.id === startedDraft?.id
-    ? startedDraft.draft === draftContext
+  const startedDraft = run && startedDrafts.get(run.id)
+  const runMatchesCanvas = run && (startedDraft
+    ? startedDraft.projectId === projectId && startedDraft.pipelineId === pipelineId &&
+      startedDraft.draftSnapshot === draftSnapshot
     : Boolean(savedPipelineAtRun))
   const canFocusRunBlock = useCallback(
     (block: string) => Boolean(runMatchesCanvas) && nodes.some((node) => node.id === block),
@@ -388,8 +390,10 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     const payload = { name: name.trim(), definition: draft }
     try {
       const saved = await savePipeline.mutateAsync({ id: currentId, data: payload })
+      const active = activeDraftContext.current
+      if (active.projectId !== projectId || active.pipelineId !== pipelineId) return null
       setSavedSnapshot(JSON.stringify(payload.definition))
-      if (!currentId && redirect) {
+      if (!currentId && redirect && active === draftContext) {
         loadedPipelineId.current = saved.id
         updateRoute({ pipeline: saved.id })
       }
@@ -415,9 +419,10 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   async function proceedWithRun() {
     setRunRejection(null)
     const savedId = await persistDraft(false)
-    if (!savedId) return
+    if (!savedId || activeDraftContext.current !== draftContext) return
     try {
       const started = await startRun.mutateAsync({ pipeline_id: savedId })
+      if (activeDraftContext.current !== draftContext) return
       showBottom()
       updateRoute({ pipeline: savedId, run: started.run_id, bottom: 'logs' })
     } catch (err) {
@@ -433,7 +438,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
         project_id: projectId,
         draft_pipeline_id: pipelineId && pipelineId !== 'new' ? pipelineId : undefined,
       })
-      setStartedDraft({ id: started.run_id, draft: draftContext })
+      setStartedDrafts((current) => new Map(current).set(started.run_id, draftContext))
+      if (activeDraftContext.current !== draftContext) return
       showBottom()
       updateRoute({ run: started.run_id, bottom: 'logs' })
     } catch (err) {
@@ -460,6 +466,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     try {
       // The debounced report can still describe the previous canvas.
       const { issues } = await api.pipelines.validate(draft)
+      if (activeDraftContext.current !== draftContext) return
       const blocking = issues.filter((issue) => issue.severity === 'error')
       if (blocking.length > 0) {
         setDialog({ kind: 'validation', issues: blocking })
@@ -476,7 +483,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       }
       await runDraft()
     } catch (err) {
-      showNotice('error', errorMessage(err, 'Could not validate the pipeline'), 'run-draft')
+      if (activeDraftContext.current === draftContext) {
+        showNotice('error', errorMessage(err, 'Could not validate the pipeline'), 'run-draft')
+      }
     } finally {
       setCheckingDraftRun(false)
     }
