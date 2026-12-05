@@ -249,7 +249,9 @@ def test_invalid_stored_pipeline_is_rejected(client: TestClient) -> None:
     response = client.post("/api/runs", json={"pipeline_id": _store_pipeline(client, definition)})
 
     assert response.status_code == 422
-    assert "load" in response.json()["detail"]
+    (issue,) = response.json()["detail"]["issues"]
+    assert issue["code"] == "duplicate_instance"
+    assert issue["block"] == "load"
 
 
 def test_unknown_pipeline_is_rejected(client: TestClient) -> None:
@@ -296,7 +298,9 @@ def test_invalid_inline_definition_is_rejected(client: TestClient) -> None:
     response = client.post("/api/runs", json={"definition": definition})
 
     assert response.status_code == 422
-    assert "load" in response.json()["detail"]
+    (issue,) = response.json()["detail"]["issues"]
+    assert issue["code"] == "duplicate_instance"
+    assert issue["block"] == "load"
 
 
 def test_stream_sends_events_then_a_final_snapshot(client: TestClient) -> None:
