@@ -43,3 +43,20 @@ test('recording an edit after undo replaces the redo path', () => {
   assert.equal(history.undo(removed), original)
   assert.equal(history.redo(original), removed)
 })
+
+test('old edits are evicted and loading a document clears both directions', () => {
+  const history = new CanvasHistory()
+  for (let index = 0; index < 101; index += 1) history.record({ index })
+
+  let current = { index: 101 }
+  for (let index = 100; index >= 1; index -= 1) {
+    current = history.undo(current)
+    assert.deepEqual(current, { index })
+  }
+  assert.equal(history.undo(current), null)
+  assert.equal(history.redo(current).index, 2)
+
+  history.clear()
+  assert.equal(history.canUndo, false)
+  assert.equal(history.canRedo, false)
+})
