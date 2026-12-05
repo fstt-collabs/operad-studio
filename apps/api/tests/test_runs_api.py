@@ -150,6 +150,18 @@ def test_draft_run_keeps_saved_pipeline_link_without_saving(client: TestClient) 
     assert client.delete(f"/api/pipelines/{pipeline_id}").status_code == 204
     assert client.get(f"/api/runs/{run_id}").json()["pipeline_id"] is None
 
+    snapshot = client.get(f"/api/runs/{run_id}/snapshot").json()
+    assert snapshot["definition"]["name"] == "edited draft"
+    assert snapshot["block_versions"] == {
+        name: builtin_registry().get(name).version for name in ("source", "sink")
+    }
+
+    replay = client.post(f"/api/runs/{run_id}/rerun")
+    assert replay.status_code == 202
+    replay_id = replay.json()["run_id"]
+    assert _wait_detail(client, replay_id)["pipeline_id"] is None
+    assert client.get(f"/api/runs/{replay_id}/snapshot").json() == snapshot
+
 
 def test_run_detail_keeps_persisted_evaluation_metrics(client: TestClient) -> None:
     supervisor = app.state.supervisor
