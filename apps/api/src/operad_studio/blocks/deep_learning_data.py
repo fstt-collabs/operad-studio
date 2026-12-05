@@ -70,6 +70,7 @@ class _Vocabulary(BaseModel):
 
 IMAGE_DATASET = BlockDefinition.from_config_model(
     id="deep_learning.image_dataset",
+    category="Deep learning",
     name="Prepare Image Dataset",
     version="0.1.0",
     description="Read project images from a manifest and resize them into an RGB tensor batch.",
@@ -80,6 +81,7 @@ IMAGE_DATASET = BlockDefinition.from_config_model(
 
 FIT_VOCABULARY = BlockDefinition.from_config_model(
     id="deep_learning.fit_vocabulary",
+    category="Deep learning",
     name="Fit Text Vocabulary",
     version="0.1.0",
     description="Learn a reusable vocabulary and tokenization settings from training text.",
@@ -90,6 +92,7 @@ FIT_VOCABULARY = BlockDefinition.from_config_model(
 
 TEXT_DATASET = BlockDefinition.from_config_model(
     id="deep_learning.text_dataset",
+    category="Deep learning",
     name="Prepare Text Dataset",
     version="0.1.0",
     description="Encode a text column into padded token IDs and attention masks.",
