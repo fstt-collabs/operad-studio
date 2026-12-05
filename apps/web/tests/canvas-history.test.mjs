@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CanvasHistory } from '../src/lib/canvas-history.ts'
+import { CanvasHistory, withoutCanvasSelection } from '../src/lib/canvas-history.ts'
 
 test('undo and redo are unavailable before any edits', () => {
   const history = new CanvasHistory()
@@ -59,4 +59,19 @@ test('old edits are evicted and loading a document clears both directions', () =
   history.clear()
   assert.equal(history.canUndo, false)
   assert.equal(history.canRedo, false)
+})
+
+test('clearing visual selection preserves unaffected elements and saved references', () => {
+  const source = { id: 'source', selected: true }
+  const output = { id: 'output' }
+  const edge = { id: 'link', selected: true }
+  const graph = { nodes: [source, output], edges: [edge] }
+  const cleared = withoutCanvasSelection(graph)
+
+  assert.equal(cleared.nodes[0].selected, false)
+  assert.equal(cleared.nodes[1], output)
+  assert.equal(cleared.edges[0].selected, false)
+  assert.equal(source.selected, true)
+  assert.equal(edge.selected, true)
+  assert.equal(withoutCanvasSelection(cleared), cleared)
 })
