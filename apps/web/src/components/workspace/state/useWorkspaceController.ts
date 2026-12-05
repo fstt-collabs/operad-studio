@@ -784,7 +784,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     const field = issue.field_path?.[0]
     setIssueFocus({ block: issue.block, field: typeof field === 'string' ? field : null })
     setRightOpen(true)
-  }, [])
+  }, [currentGraph])
 
   function newPipeline(nextName: string) {
     switchPipeline('new', () => {
