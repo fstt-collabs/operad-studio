@@ -396,9 +396,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   function changeHistory(action: 'undo' | 'redo') {
     const changed = action === 'undo' ? undo() : redo()
     if (!changed) return
-    setSelection(null)
-    setPortFocus(null)
-    setIssueFocus(null)
+    clearSelection()
   }
 
   function toggleEdgeStyle() {
@@ -658,9 +656,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setName(draftName)
     resetGraph(graph)
     setSavedSnapshot(null)
-    setSelection(null)
-    setPortFocus(null)
-    setIssueFocus(null)
+    clearSelection()
     setRightOpen(true)
     updateRoute({ pipeline: 'new', run: selectedRun, ...(selectedRun ? { bottom: 'logs' } : {}) })
   }
@@ -801,6 +797,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       loadedPipelineId.current = 'new'
       setName(nextName.trim() || uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? []))
       resetGraph({ nodes: [], edges: [] })
+      clearSelection()
       setSavedSnapshot(null)
     })
   }
@@ -843,8 +840,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }, [])
 
   function clearSelection() {
-    setSelection(null)
-    setPortFocus(null)
+    select(null)
   }
 
   function browseBlocks() {
