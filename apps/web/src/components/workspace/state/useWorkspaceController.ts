@@ -75,6 +75,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const renameProject = useRenameProject(projectId)
   const startRun = useStartRun(projectId)
   const [checkingDraftRun, setCheckingDraftRun] = useState(false)
+  const [checkingSave, setCheckingSave] = useState(false)
+  const draftActionPending = useRef(false)
   const cancelRun = useCancelRun(projectId)
 
   const [name, setName] = useState('New pipeline')
@@ -374,7 +376,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setEdges((current) => styleEdges(current, next))
   }
 
-  async function persistDraft(redirect: boolean, issues = validation?.issues ?? []): Promise<string | null> {
+  async function persistDraft(redirect: boolean, issues: ValidationIssue[]): Promise<string | null> {
     const errors = issues.filter(
       (issue) => issue.severity === 'error' && issue.code !== INVALID_BLOCK_CONFIG,
     )
@@ -402,6 +404,24 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     } catch (err) {
       showNotice('error', errorMessage(err, 'Could not save the pipeline'), 'save-pipeline')
       return null
+    }
+  }
+
+  async function saveDraft() {
+    if (draftActionPending.current || dialog?.kind === 'run-warning') return
+    draftActionPending.current = true
+    setCheckingSave(true)
+    try {
+      const { issues } = await api.pipelines.validate(draft)
+      if (activeDraftContext.current !== draftContext) return
+      await persistDraft(true, issues)
+    } catch (err) {
+      if (activeDraftContext.current === draftContext) {
+        showNotice('error', errorMessage(err, 'Could not validate the pipeline'), 'save-pipeline')
+      }
+    } finally {
+      draftActionPending.current = false
+      setCheckingSave(false)
     }
   }
 
@@ -449,7 +469,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }
 
   async function validateAndRun(saveFirst: boolean) {
-    if (checkingDraftRun || savePipeline.isPending || startRun.isPending || running || dialog) return
+    if (draftActionPending.current || savePipeline.isPending || startRun.isPending || running || dialog) return
+    draftActionPending.current = true
     setCheckingDraftRun(true)
     try {
       // The debounced report can still describe the previous canvas.
@@ -477,7 +498,18 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
         return
       }
       if (decision.kind === 'warning') {
-        setDialog({ kind: 'run-warning', issues: decision.issues, draft: !saveFirst })
+        setDialog({
+          kind: 'run-warning',
+          issues: decision.issues,
+          draft: !saveFirst,
+          onConfirm: () => {
+            if (activeDraftContext.current !== draftContext) {
+              showNotice('error', 'The pipeline changed. Start the run again to check the current draft.')
+              return
+            }
+            void runCheckedDraft(saveFirst)
+          },
+        })
         return
       }
       if (saveFirst) await proceedWithRun()
@@ -487,6 +519,20 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
         showNotice('error', errorMessage(err, 'Could not validate the pipeline'), saveFirst ? 'start-run' : 'run-draft')
       }
     } finally {
+      draftActionPending.current = false
+      setCheckingDraftRun(false)
+    }
+  }
+
+  async function runCheckedDraft(saveFirst: boolean) {
+    if (draftActionPending.current) return
+    draftActionPending.current = true
+    setCheckingDraftRun(true)
+    try {
+      if (saveFirst) await proceedWithRun()
+      else await runDraft()
+    } finally {
+      draftActionPending.current = false
       setCheckingDraftRun(false)
     }
   }
@@ -731,7 +777,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       const modifier = event.metaKey || event.ctrlKey
       const key = event.key.toLowerCase()
       if (modifier && key === 'k') { event.preventDefault(); setDialog({ kind: 'command' }); return }
-      if (modifier && key === 's') { event.preventDefault(); void persistDraft(true); return }
+      if (modifier && key === 's') { event.preventDefault(); void saveDraft(); return }
       if (modifier && key === 'enter') { event.preventDefault(); void startDraftRunFlow(); return }
       if (modifier && key === 'b') { event.preventDefault(); setLeftOpen((open) => !open); return }
       if (modifier && key === 'i') { event.preventDefault(); setRightOpen((open) => !open); return }
@@ -790,7 +836,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     canUseArtifact,
     nodeCount: nodes.length,
     edgeCount: edges.length,
-    saving: savePipeline.isPending,
+    saving: checkingSave || savePipeline.isPending,
     starting: checkingDraftRun || startRun.isPending,
     leftPanel,
     rightPanel,
@@ -818,10 +864,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     applyLayout,
     undoLayout,
     toggleEdgeStyle,
-    saveDraft: () => void persistDraft(true),
-    persistDraft,
-    proceedWithRun,
-    runDraft,
+    saveDraft,
     startRunFlow,
     startDraftRunFlow,
     cancelActive,
