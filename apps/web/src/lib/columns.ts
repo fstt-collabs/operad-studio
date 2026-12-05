@@ -115,6 +115,29 @@ export function planInputSchemas(
   return result
 }
 
+const COLUMN_FIELDS = new Set([
+  'target', 'features', 'columns', 'column', 'x_col', 'y_col', 'hue_col', 'group_by',
+  'stratify_column', 'text_column', 'label_column', 'file_id_column',
+])
+
+export function schemaForField(block: string, field: string, schemas: Map<string, ColumnSchema>): ColumnSchema | undefined {
+  if (block === 'data.join') {
+    const left = schemas.get('left')
+    const right = schemas.get('right')
+    if (field === 'left_on') return left
+    if (field === 'right_on') return right
+    if (field === 'on' && left && right) {
+      return {
+        columns: left.columns.filter((column) => right.columns.includes(column)),
+        sources: [...new Set([...left.sources, ...right.sources])],
+      }
+    }
+    return undefined
+  }
+  if (!COLUMN_FIELDS.has(field)) return undefined
+  return schemas.get('data') ?? (schemas.size === 1 ? schemas.values().next().value : undefined)
+}
+
 export function readColumnSchemas(plans: Map<string, SchemaPlan>, get: GetColumns): Map<string, ColumnSchema> {
   const schemas = new Map<string, ColumnSchema>()
   for (const [port, plan] of plans) {
