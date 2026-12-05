@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from operad_studio.api.db import SessionLocal
 from operad_studio.api.models import ArtifactMetadataRecord, BlockRun, PipelineRun, RunEventRecord
 from operad_studio.api.schemas import ArtifactInfo
+from operad_studio.issues import ValidationIssue
 from operad_studio.runs.events import (
     BlockFailed,
     BlockSkipped,
@@ -289,11 +290,20 @@ class RunStore:
         """
         return self.finalize(run_id, RunStatus.CANCELLED, _CANCELLED)
 
-    def finalize_failed(self, run_id: str, error: str) -> bool:
+    def finalize_failed(self, run_id: str, error: str, *, log_message: str | None = None) -> bool:
         """Finish a run whose worker crashed without reporting a result."""
-        return self.finalize(run_id, RunStatus.FAILED, error)
+        issue = ValidationIssue(code="run_worker_failed", message=error)
+        return self.finalize(run_id, RunStatus.FAILED, error, issue=issue, log_message=log_message)
 
-    def finalize(self, run_id: str, status: RunStatus, error: str) -> bool:
+    def finalize(
+        self,
+        run_id: str,
+        status: RunStatus,
+        error: str,
+        *,
+        issue: ValidationIssue | None = None,
+        log_message: str | None = None,
+    ) -> bool:
         """Set a terminal status for an unfinished run and its blocks.
 
         Shares the write lock with :meth:`persist` so a cancellation and a
@@ -304,7 +314,9 @@ class RunStore:
             run = session.get(PipelineRun, run_id)
             if run is None or run.status not in (RunStatus.PENDING, RunStatus.RUNNING):
                 return False
-            self._finalize(run, status, error, datetime.now(UTC), session)
+            self._finalize(
+                run, status, error, datetime.now(UTC), session, issue=issue, log_message=log_message
+            )
             session.commit()
             return True
 
@@ -315,6 +327,9 @@ class RunStore:
         error: str,
         at: datetime,
         session: Session,
+        *,
+        issue: ValidationIssue | None = None,
+        log_message: str | None = None,
     ) -> None:
         """Apply one terminal outcome to a run row and its unfinished blocks."""
         run.status = status
@@ -337,8 +352,8 @@ class RunStore:
             else:
                 continue
             session.add(_event_row(event))
-        session.add(_event_row(LogEmitted(run_id=run.id, at=at, message=error)))
-        session.add(_event_row(RunFinished(run_id=run.id, at=at, status=status)))
+        session.add(_event_row(LogEmitted(run_id=run.id, at=at, message=log_message or error)))
+        session.add(_event_row(RunFinished(run_id=run.id, at=at, status=status, issue=issue)))
 
     @staticmethod
     def _blocks(session: Session, run_ids: list[str]) -> dict[str, list[BlockRun]]:

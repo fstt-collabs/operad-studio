@@ -64,6 +64,7 @@ class BlockSkipped(RunEventBase):
 class RunFinished(RunEventBase):
     kind: Literal["run_finished"] = "run_finished"
     status: RunStatus
+    issue: ValidationIssue | None = None
 
 
 RunEvent = Annotated[

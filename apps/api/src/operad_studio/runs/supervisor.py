@@ -16,6 +16,7 @@ import threading
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from traceback import format_exception
 
 from operad_studio.api.db import SessionLocal
 from operad_studio.api.run_store import RunStore
@@ -32,6 +33,7 @@ from operad_studio.runs.pipeline_process import (
     PipelineCancelled,
     PipelineProcessCall,
     PipelineProcessSpec,
+    PipelineWorkerError,
     start_pipeline,
 )
 from operad_studio.runs.recorder import RunRecorder, new_run_id
@@ -202,9 +204,12 @@ class RunSupervisor:
         cancel: threading.Event,
         context: BlockContext | None,
     ) -> None:
-        self._executor.run(
-            pipeline, recorder=recorder, should_cancel=cancel.is_set, context=context
-        )
+        try:
+            self._executor.run(
+                pipeline, recorder=recorder, should_cancel=cancel.is_set, context=context
+            )
+        except Exception as error:
+            self._record_worker_failure(recorder.run_id, error)
 
     def _watch(self, run_id: str, call: PipelineProcessCall) -> None:
         """Wait for one worker and finalize the rows if it cannot do so itself."""
@@ -214,11 +219,19 @@ class RunSupervisor:
             self._store.finalize_cancelled(run_id)
             self._discard_artifacts(run_id)
         except Exception as error:
-            # The worker died without reporting; nothing it wrote can be used.
-            self._store.finalize_failed(run_id, str(error))
-            self._discard_artifacts(run_id)
+            self._record_worker_failure(run_id, error)
         finally:
             remove_pid(run_id)
+
+    def _record_worker_failure(self, run_id: str, error: Exception) -> None:
+        if isinstance(error, PipelineWorkerError):
+            details = error.traceback_text
+        else:
+            details = "".join(format_exception(error)).rstrip()
+        if self._store.finalize_failed(
+            run_id, str(error) or type(error).__name__, log_message=details
+        ):
+            self._discard_artifacts(run_id)
 
     def _discard_artifacts(self, run_id: str) -> None:
         discard_run_artifacts(get_paths().artifacts, SessionLocal, run_id)
