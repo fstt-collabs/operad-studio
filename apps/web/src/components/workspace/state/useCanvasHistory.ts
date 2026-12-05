@@ -1,6 +1,13 @@
 import { useCallback, useRef, useState } from 'react'
 import type { OnNodesChange } from '@xyflow/react'
-import { CanvasHistory, withoutCanvasSelection, type CanvasGraph } from '@/lib/canvas-history'
+import {
+  beforeCanvasMove,
+  CanvasHistory,
+  captureCanvasPositions,
+  withoutCanvasSelection,
+  type CanvasGraph,
+  type CanvasPositions,
+} from '@/lib/canvas-history'
 import type { CanvasNode } from '@/lib/graph'
 
 type GraphEdit = (current: CanvasGraph) => CanvasGraph
@@ -13,7 +20,7 @@ export function useCanvasHistory() {
   })
   const current = useRef(state.graph)
   const [history] = useState(() => new CanvasHistory<CanvasGraph>())
-  const dragStart = useRef<CanvasGraph | null>(null)
+  const dragStart = useRef<CanvasPositions | null>(null)
 
   const publish = useCallback((next: CanvasGraph) => {
     current.current = next
@@ -25,21 +32,8 @@ export function useCanvasHistory() {
   const finishDrag = useCallback((graph: CanvasGraph) => {
     const positions = dragStart.current
     dragStart.current = null
-    if (!positions) return
-    const before = positions.nodes
-    const oldPositions = new Map(before.map((node) => [node.id, node.position]))
-    if (!graph.nodes.some(({ id, position }) => {
-      const old = oldPositions.get(id)
-      return old && (old.x !== position.x || old.y !== position.y)
-    })) return
-    history.record({
-      ...graph,
-      nodes: graph.nodes.map((node) => ({
-        ...node,
-        position: oldPositions.get(node.id) ?? node.position,
-        dragging: false,
-      })),
-    })
+    const previous = positions && beforeCanvasMove(graph, positions)
+    if (previous) history.record(previous)
   }, [history])
 
   const changeNodes: OnNodesChange<CanvasNode> = useCallback((changes) => {
@@ -47,7 +41,7 @@ export function useCanvasHistory() {
     const nodes = changes.applyTo(previous.nodes)
     const positions = changes.getByType('position')
     const next = { ...previous, nodes }
-    if (positions.length > 0) dragStart.current ??= previous
+    if (positions.length > 0) dragStart.current ??= captureCanvasPositions(previous.nodes)
     if (positions.length > 0 && !nodes.some((node) => node.dragging)) {
       finishDrag(next)
     }
