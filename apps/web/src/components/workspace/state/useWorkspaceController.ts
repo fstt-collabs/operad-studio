@@ -323,14 +323,18 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }, [commitGraph, currentGraph])
 
   const updateConfig = useCallback((nodeId: string, key: string, value: unknown) => {
-    setNodes((current) => current.map((node) => {
-      if (node.id !== nodeId) return node
-      const config = { ...node.data.config }
+    commitGraph((graph) => {
+      const target = graph.nodes.find((node) => node.id === nodeId)
+      if (!target || Object.is(target.data.config[key], value)) return graph
+      const config = { ...target.data.config }
       if (value === undefined) delete config[key]
       else config[key] = value
-      return { ...node, data: { ...node.data, config } }
-    }))
-  }, [setNodes])
+      return {
+        ...graph,
+        nodes: graph.nodes.map((node) => node === target ? { ...node, data: { ...node.data, config } } : node),
+      }
+    })
+  }, [commitGraph])
 
   const removeCanvasElement = useCallback((target: NonNullable<CanvasSelection>) => {
     if (target.kind === 'node') {
