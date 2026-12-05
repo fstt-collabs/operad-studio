@@ -94,7 +94,7 @@ A definition can be stored under a project in `app.db` instead of a JSON file. `
 
 ## Editing in the workspace
 
-Undo and redo cover canvas additions, deletions, connections, moves, layout, and block settings. Removing a block and its attached links counts as one edit. Use the canvas controls or Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z.
+Undo and redo cover canvas additions, deletions, connections, moves, layout, and block settings. Removing a block and its attached links counts as one edit. Use the canvas controls or Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z. Each open canvas keeps up to 100 edits. Opening another pipeline or opening a copy starts a fresh history. A new edit after Undo replaces the pending Redo sequence.
 
 Column fields offer suggestions when a connected dataset's columns can be determined. The picker names the upstream file and the field still accepts typed values.
 
