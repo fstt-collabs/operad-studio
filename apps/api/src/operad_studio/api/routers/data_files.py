@@ -1,10 +1,11 @@
 """HTTP routes for project data files."""
 
-from typing import Annotated
+from typing import Annotated, Literal
+from zipfile import BadZipFile
 
 import pandas as pd
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from operad_studio.api.data_file_store import (
     DataFileHasActiveRunsError,
@@ -16,6 +17,7 @@ from operad_studio.api.data_file_store import (
 from operad_studio.api.errors import UnknownProjectError
 from operad_studio.api.schemas import CreateDataFileRequest, DataFileInfo
 from operad_studio.api.table_preview import TableFormat, table_preview
+from operad_studio.blocks.real import read_json_table
 
 router = APIRouter(tags=["data-files"])
 
@@ -77,14 +79,27 @@ def delete_data_file(file_id: str, store: DataFileStoreDep) -> None:
 
 
 @router.get("/data-files/{file_id}/columns")
-def get_data_file_columns(file_id: str, store: DataFileStoreDep) -> list[str]:
-    """Inspect the columns a CSV load block would expose."""
+def get_data_file_columns(
+    file_id: str,
+    store: DataFileStoreDep,
+    loader: Literal["csv", "excel", "json"] = "csv",
+    sheet_index: Annotated[int, Query(ge=0)] = 0,
+    sheet_name: str | None = None,
+    lines: bool = False,
+) -> list[str]:
+    """Inspect the columns a dataset loader would expose."""
     try:
         with store.open_binary(file_id) as source:
-            columns = pd.read_csv(source, nrows=0).columns
+            if loader == "excel":
+                sheet = sheet_index if sheet_name is None else sheet_name
+                columns = pd.read_excel(source, sheet_name=sheet, nrows=0).columns
+            elif loader == "json":
+                columns = read_json_table(source, lines=lines).columns
+            else:
+                columns = pd.read_csv(source, nrows=0).columns
     except DataFileNotFoundError:
         raise HTTPException(status_code=404, detail=f"unknown data file {file_id!r}") from None
-    except (OSError, ValueError) as error:
+    except (BadZipFile, ImportError, OSError, ValueError) as error:
         raise HTTPException(status_code=422, detail="Could not read dataset columns.") from error
     return [column for column in columns if isinstance(column, str)]
 
