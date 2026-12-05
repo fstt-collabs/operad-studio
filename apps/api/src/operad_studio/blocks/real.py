@@ -14,7 +14,7 @@ import io
 import pickle
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, BinaryIO, Literal
 
 import pandas as pd
 from pydantic import BaseModel, Field
@@ -183,18 +183,22 @@ def run_load_csv(
     return {"data": Dataset(frame)}
 
 
+def read_json_table(data: BinaryIO, *, lines: bool) -> pd.DataFrame:
+    return pd.read_json(
+        data,
+        lines=lines,
+        # pandas documents False to disable conversion, but its annotation omits it.
+        dtype=False,  # pyright: ignore[reportArgumentType]
+        convert_axes=False,
+    )
+
+
 def run_load_json(
     *, config: Mapping[str, Any], inputs: Mapping[str, Any], context: BlockContext, log: LogSink
 ) -> Mapping[str, Any]:
     """Read a project JSON file as a dataset."""
     settings = LoadJsonConfig.model_validate(config)
-    frame = pd.read_json(
-        io.BytesIO(context.read_data_file(settings.file_id)),
-        lines=settings.lines,
-        # pandas documents False to disable conversion, but its annotation omits it.
-        dtype=False,  # pyright: ignore[reportArgumentType]
-        convert_axes=False,
-    )
+    frame = read_json_table(io.BytesIO(context.read_data_file(settings.file_id)), lines=settings.lines)
     log(f"loaded {len(frame)} rows from {settings.file_id}")
     return {"data": Dataset(frame)}
 
