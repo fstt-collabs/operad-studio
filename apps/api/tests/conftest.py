@@ -25,6 +25,9 @@ def _paths() -> Iterator[None]:
 
 
 @pytest.fixture
-def client() -> Iterator[TestClient]:
+def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    # Each fixture still spawns real run workers. Priming a second process for
+    # every lifespan competes with those workers on Windows.
+    monkeypatch.setattr("operad_studio.api.main.prime_worker_process", lambda: None)
     with TestClient(app) as test_client:
         yield test_client
