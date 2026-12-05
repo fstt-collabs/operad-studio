@@ -19,6 +19,18 @@ export async function projectWithEnergyFile(request: APIRequestContext, scenario
   return { projectId: project.id, fileId: file.id }
 }
 
+export async function storePipeline(
+  request: APIRequestContext,
+  projectId: string,
+  definition: PipelineDefinition,
+) {
+  const pipeline = await api<{ id: string }>(request, `/projects/${projectId}/pipelines`, {
+    name: definition.name,
+    definition,
+  })
+  return pipeline.id
+}
+
 export async function addPipeline(
   request: APIRequestContext,
   projectId: string,
@@ -34,8 +46,7 @@ export async function addPipeline(
     ],
     links: linked ? [{ source: { block: 'source', port: 'data' }, target: { block: 'output', port: 'data' } }] : [],
   }
-  const pipeline = await api<{ id: string }>(request, `/projects/${projectId}/pipelines`, { name, definition })
-  return pipeline.id
+  return storePipeline(request, projectId, definition)
 }
 
 export function node(page: Page, id: string) {
