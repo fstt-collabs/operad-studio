@@ -1,6 +1,6 @@
 import { useCallback, type DragEvent } from 'react'
 import type { Edge } from '@xyflow/react'
-import type { ArtifactInfo, BlockDefinition, DataFileInfo } from '@/api/types'
+import type { ArtifactInfo, BlockDefinition, DataFileInfo, ValidationIssue } from '@/api/types'
 import { PanelHeader } from '@/components/common/PanelHeader'
 import type { CanvasNode } from '@/lib/graph'
 import type { CanvasSelection } from '@/components/workspace/types'
@@ -14,7 +14,7 @@ function handleDragStart(event: DragEvent<HTMLElement>, definition: BlockDefinit
 }
 
 /** Right panel: block library, block inspector or connection inspector. */
-export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selectedNode, selectedEdge, selectedSlot, onAddBlock, onUpdateConfig, onRemove, onDuplicate, onBack, onClose }: {
+export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selectedNode, selectedEdge, selectedSlot, issues, issueFocus, onAddBlock, onUpdateConfig, onRemove, onDuplicate, onBack, onClose }: {
   blocks: BlockDefinition[]
   dataFiles: DataFileInfo[]
   artifacts: ArtifactInfo[]
@@ -22,6 +22,8 @@ export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selected
   selectedNode: CanvasNode | null
   selectedEdge: Edge | null
   selectedSlot?: { position: number; count: number }
+  issues: ValidationIssue[]
+  issueFocus: { field: string | null } | null
   onAddBlock: (definition: BlockDefinition) => void
   onUpdateConfig: (nodeId: string, key: string, value: unknown) => void
   onRemove: () => void
@@ -57,6 +59,8 @@ export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selected
           runOutputs={selectedNode.data.runOutputs}
           files={dataFiles}
           artifacts={artifacts}
+          issues={issues}
+          issueFocus={issueFocus}
           onChange={changeConfig}
           onDuplicate={onDuplicate}
           onRemove={onRemove}

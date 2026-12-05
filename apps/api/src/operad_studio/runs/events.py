@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from operad_studio.issues import ValidationIssue
 from operad_studio.status import RunStatus
 
 
@@ -51,6 +52,7 @@ class BlockFailed(RunEventBase):
     kind: Literal["block_failed"] = "block_failed"
     block: str
     error: str
+    issue: ValidationIssue | None = None
 
 
 class BlockSkipped(RunEventBase):
@@ -62,6 +64,7 @@ class BlockSkipped(RunEventBase):
 class RunFinished(RunEventBase):
     kind: Literal["run_finished"] = "run_finished"
     status: RunStatus
+    issue: ValidationIssue | None = None
 
 
 RunEvent = Annotated[
