@@ -72,6 +72,7 @@ def _detail(record: RunRecord, *, events: tuple[RunEvent, ...] = ()) -> RunDetai
         status=record.status,
         started_at=record.started_at,
         finished_at=record.finished_at,
+        snapshot_available=record.snapshot_available,
         issue=record.issue,
         blocks=record.blocks,
         logs=record.logs,

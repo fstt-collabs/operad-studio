@@ -145,6 +145,7 @@ class RunSummary(BaseModel):
 
 
 class RunDetail(RunSummary):
+    snapshot_available: bool = False
     issue: ValidationIssue | None = None
     blocks: tuple[BlockRunRecord, ...] = ()
     logs: tuple[LogEntry, ...] = ()

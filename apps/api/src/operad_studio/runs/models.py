@@ -52,6 +52,7 @@ class RunRecord(BaseModel):
     id: str
     pipeline: str = ""
     pipeline_id: str | None = None
+    snapshot_available: bool = False
     status: RunStatus = RunStatus.PENDING
     started_at: datetime | None = None
     finished_at: datetime | None = None
