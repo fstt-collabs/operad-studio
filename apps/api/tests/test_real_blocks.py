@@ -43,6 +43,7 @@ from operad_studio.blocks import (
     Port,
     as_artifact,
     as_dataset,
+    builtin_registry,
     builtin_runner_registry,
 )
 from operad_studio.blocks.context import BlockContext
@@ -208,6 +209,39 @@ def test_load_csv_rejects_another_projects_file(tmp_path: Any) -> None:
 
     with pytest.raises(FileNotFoundError, match="unknown data file"):
         run_load_csv(config={"file_id": foreign.id}, inputs={}, context=context, log=logs.append)
+
+
+def test_missing_csv_passes_config_validation_and_fails_during_execution(tmp_path: Path) -> None:
+    definition = {
+        "name": "Missing CSV",
+        "blocks": [
+            {"id": "load", "block": "data.load_csv", "config": {"file_id": "missing-file"}}
+        ],
+        "links": [],
+    }
+    manager = PipelineManager(builtin_registry())
+    report = manager.validate(definition)
+    assert report.valid
+    assert not report.issues
+
+    project_id = ProjectStore().create("Source").id
+    context = BlockContext(
+        run_id="missing-csv",
+        project_id=project_id,
+        data_files=DataFileStore(root=tmp_path / "files"),
+    )
+    executor = PipelineExecutor(builtin_runner_registry())
+    try:
+        run = executor.run(manager.parse(definition), context=context)
+    finally:
+        executor.close()
+
+    assert run.status is RunStatus.FAILED
+    (result,) = run.results
+    assert result.block == "load"
+    assert result.status is RunStatus.FAILED
+    assert result.error is not None
+    assert "unknown data file 'missing-file'" in result.error
 
 
 @pytest.mark.parametrize("lines", [False, True], ids=["records", "jsonl"])
