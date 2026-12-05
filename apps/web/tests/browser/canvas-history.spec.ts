@@ -94,3 +94,22 @@ test('redo recreates a duplicated block with its original settings', async ({ pa
   await copy.click()
   await expect(target).toHaveValue('energy')
 })
+
+test('undoing a settings change restores the saved state and redo makes it dirty', async ({ page, request }) => {
+  const { projectId, fileId } = await projectWithEnergyFile(request)
+  const pipelineId = await addPipeline(request, projectId, fileId, { name: 'Training target history' })
+  await openPipeline(page, projectId, pipelineId)
+  const status = page.getByRole('contentinfo')
+  await expect(status.getByText('Saved', { exact: true })).toBeVisible()
+  await node(page, 'output').click()
+  await page.getByRole('textbox', { name: 'Target', exact: true }).fill('hours')
+  await expect(status.getByText('Unsaved changes', { exact: true })).toBeVisible()
+
+  const { undo, redo } = canvasHistory(page)
+  await undo.click()
+  await expect(status.getByText('Saved', { exact: true })).toBeVisible()
+  await redo.click()
+  await expect(status.getByText('Unsaved changes', { exact: true })).toBeVisible()
+  await node(page, 'output').click()
+  await expect(page.getByRole('textbox', { name: 'Target', exact: true })).toHaveValue('hours')
+})
