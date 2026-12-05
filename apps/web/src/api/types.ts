@@ -93,6 +93,7 @@ export type ValidationIssue = {
   block: string | null
   port: string | null
   side: IssueSide | null
+  field_path?: Array<string | number> | null
 }
 
 export type ValidationReport = {
