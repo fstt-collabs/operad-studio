@@ -68,6 +68,34 @@ def test_store_round_trips_a_definition(project_id: str) -> None:
     assert loaded is not None and loaded.definition == definition
 
 
+def test_store_preserves_repeatable_slot_ids_and_link_order(project_id: str) -> None:
+    definition = PipelineDefinition.model_validate(
+        {
+            "name": "demo",
+            "blocks": [
+                {"id": "first", "block": "source"},
+                {"id": "second", "block": "source"},
+                {"id": "sink", "block": "collector"},
+            ],
+            "links": [
+                {
+                    "source": {"block": source, "port": "data"},
+                    "target": {"block": "sink", "port": "datasets", "slot": slot},
+                }
+                for source, slot in (("second", "slot-b"), ("first", "slot-a"))
+            ],
+        }
+    )
+    store = PipelineStore()
+    stored = store.create(project_id, "Demo", definition)
+    reordered = definition.model_copy(update={"links": tuple(reversed(definition.links))})
+
+    assert store.get(stored.id) == stored
+    store.update(stored.id, "Demo", reordered)
+    loaded = store.get(stored.id)
+    assert loaded is not None and loaded.definition == reordered
+
+
 def test_store_lists_a_projects_pipelines_oldest_first(project_id: str) -> None:
     store = PipelineStore()
     first = store.create(project_id, "First", _definition())

@@ -10,7 +10,7 @@ A `BlockDefinition` is metadata only; the logic lives in a `BlockRunner`, a call
 def run(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]: ...
 ```
 
-It receives the instance config and a mapping from input port name to the values produced upstream, and returns a mapping from output port name to value. `BlockRunnerRegistry` maps block ids to runners, rejects duplicates, and raises `UnknownRunnerError` when an id has no runner. Registries hold no global state, just like `BlockRegistry` and `PipelineManager`.
+It receives the instance config and a mapping from input port name to the values produced upstream, and returns a mapping from output port name to value. A repeatable input port's value is a list of upstream values in link order. `BlockRunnerRegistry` maps block ids to runners, rejects duplicates, and raises `UnknownRunnerError` when an id has no runner. Registries hold no global state, just like `BlockRegistry` and `PipelineManager`.
 
 A runner may opt into a `log` callback and/or a `context` argument by declaring those keyword-only parameters. The registry detects them with `accepts_log(id)` and `accepts_context(id)`, and the executor passes only the services a runner asked for; a `context` or `log` parameter passed positionally is rejected at registration.
 
@@ -51,7 +51,7 @@ Wiring `data.load_csv` → `features.scale` → `model.train` → `export.file` 
 
 ## Execution backends
 
-`PipelineExecutor` handles the whole DAG in one process. It rebuilds the dependency graph from each wired block's `inputs`: an input binding names the upstream instance, so a block is ready as soon as all upstream instances have produced their outputs. Ready blocks are dispatched concurrently in a bounded thread pool (`max_block_workers` defaults to 4), so independent branches run in parallel. `PipelineExecutor.close()` shuts the pool down; the app lifespan calls it on shutdown.
+`PipelineExecutor` handles the whole DAG in one process. It rebuilds the dependency graph from each wired block's `inputs` and `repeatable_inputs`: an input binding names the upstream instance, so a block is ready as soon as all upstream instances have produced their outputs. Ready blocks are dispatched concurrently in a bounded thread pool (`max_block_workers` defaults to 4), so independent branches run in parallel. `PipelineExecutor.close()` shuts the pool down; the app lifespan calls it on shutdown.
 
 The [run supervisor](runs.md) isolates each run in its own spawned process; there is no per-block process backend. `operad_studio.runs.pipeline_process` hands a small picklable `PipelineProcessSpec` — the run id, wired pipeline, project id, and store roots — to the child, which rebuilds its runner registry, `BlockContext`, and recorder and writes progress straight to SQLite. Runners loaded in a spawned child must be importable module-level callables; `RunSupervisor(isolate=False)` keeps an in-process path for custom runners such as locally defined lambdas in tests.
 
@@ -87,7 +87,7 @@ finally:
 
 For each block the executor then:
 
-1. resolves each input from the upstream block's recorded outputs;
+1. resolves each input, including every entry of a repeatable group, from the upstream block's recorded outputs;
 2. calls the runner registered for the step's block id;
 3. checks that the returned mapping contains every declared output port; and
 4. records the outputs for downstream blocks.

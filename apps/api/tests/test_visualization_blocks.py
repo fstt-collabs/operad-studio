@@ -262,7 +262,7 @@ def test_visualization_pipeline_wiring() -> None:
                 {
                     "id": "src",
                     "block": "data.load_csv",
-                    "config": {"path": "data.csv"},
+                    "config": {"file_id": "source-file"},
                 },
                 {
                     "id": "scatter_plot",
@@ -272,7 +272,7 @@ def test_visualization_pipeline_wiring() -> None:
                 {
                     "id": "export_plot",
                     "block": "export.file",
-                    "config": {"path": "scatter.png"},
+                    "config": {"name": "scatter.png"},
                 },
             ],
             "links": [

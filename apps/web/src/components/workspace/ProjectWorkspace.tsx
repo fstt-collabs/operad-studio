@@ -121,9 +121,11 @@ function WorkspaceLayout() {
                   progress={runInfo ? { done: runInfo.done, total: runInfo.total } : null}
                   resetKey={ws.pipelineId ?? 'new'}
                   portFocus={ws.portFocus}
+                  issueFocus={ws.issueFocus}
                   onNodesChange={ws.onNodesChange}
                   onEdgesChange={ws.onEdgesChange}
                   onConnect={ws.connect}
+                  onMoveSlot={ws.moveSlot}
                   onSelect={ws.select}
                   onRemove={ws.removeCanvasElement}
                   onAddBlockAt={ws.addBlock}
@@ -155,6 +157,7 @@ function WorkspaceLayout() {
                   onToggle={ws.toggleBottomCollapsed}
                   onClose={ws.hideBottom}
                   onFocusIssue={ws.focusIssue}
+                  canFocusRunBlock={ws.canFocusRunBlock}
                 />
               )}
               {!ws.bottomOpen && (
@@ -178,6 +181,9 @@ function WorkspaceLayout() {
                   selection={ws.selection}
                   selectedNode={ws.selectedNode}
                   selectedEdge={ws.selectedEdge}
+                  selectedSlot={ws.selectedSlot}
+                  issues={ws.visibleIssues}
+                  issueFocus={ws.issueFocus}
                   onAddBlock={ws.addBlock}
                   onUpdateConfig={ws.updateConfig}
                   onRemove={ws.removeSelection}
@@ -213,7 +219,6 @@ function WorkspaceLayout() {
         selectedNode={ws.selectedNode}
         onNewPipeline={ws.newPipeline}
         onRenamePipeline={ws.renamePipeline}
-        onStartRun={(draft) => void (draft ? ws.runDraft() : ws.proceedWithRun())}
         onRenameProject={ws.renameProjectByName}
         onRequestDeleteProject={ws.requestDeleteProject}
         onCancelRuns={ws.cancelRuns}
