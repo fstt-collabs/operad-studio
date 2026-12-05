@@ -15,6 +15,28 @@ export function withoutCanvasSelection(graph: CanvasGraph): CanvasGraph {
   return nodes === graph.nodes && edges === graph.edges ? graph : { nodes, edges }
 }
 
+export type CanvasPositions = Map<string, CanvasNode['position']>
+
+export function captureCanvasPositions(nodes: CanvasNode[]): CanvasPositions {
+  return new Map(nodes.map(({ id, position }) => [id, { ...position }]))
+}
+
+export function beforeCanvasMove(graph: CanvasGraph, positions: CanvasPositions): CanvasGraph | null {
+  const moved = graph.nodes.some(({ id, position }) => {
+    const previous = positions.get(id)
+    return previous && (previous.x !== position.x || previous.y !== position.y)
+  })
+  if (!moved) return null
+  return {
+    ...graph,
+    nodes: graph.nodes.map((node) => ({
+      ...node,
+      position: positions.get(node.id) ?? node.position,
+      dragging: false,
+    })),
+  }
+}
+
 export class CanvasHistory<T extends object> {
   readonly #past: T[] = []
   readonly #future: T[] = []
