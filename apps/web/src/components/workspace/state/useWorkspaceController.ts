@@ -797,10 +797,15 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   useEffect(() => {
     function handleKey(event: KeyboardEvent) {
       const target = event.target
-      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return
       const modifier = event.metaKey || event.ctrlKey
       const key = event.key.toLowerCase()
       if (modifier && key === 'k') { event.preventDefault(); setDialog({ kind: 'command' }); return }
+      if (!dialog && modifier && !event.altKey && (key === 'z' || key === 'y')) {
+        event.preventDefault()
+        changeHistory(key === 'y' || event.shiftKey ? 'redo' : 'undo')
+        return
+      }
       if (modifier && key === 's') { event.preventDefault(); void saveDraft(); return }
       if (modifier && key === 'enter') { event.preventDefault(); void startDraftRunFlow(); return }
       if (modifier && key === 'b') { event.preventDefault(); setLeftOpen((open) => !open); return }
@@ -813,7 +818,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
         else if (bottomOpen) setBottomOpen(false)
         return
       }
-      if ((key === 'delete' || key === 'backspace') && !modifier && selection) {
+      if ((key === 'delete' || key === 'backspace') && !modifier && selection && !dialog) {
         event.preventDefault()
         removeSelection()
       }
