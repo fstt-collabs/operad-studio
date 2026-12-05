@@ -12,7 +12,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from operad_studio.blocks.contracts import BlockDefinition, BlockRunner, Port
-from operad_studio.blocks.types import DATASET
+from operad_studio.blocks.types import DATASET, NUMBER, list_of
 
 
 class SourceConfig(BaseModel):
@@ -26,6 +26,10 @@ class TransformConfig(BaseModel):
 
 class SinkConfig(BaseModel):
     path: str = Field(min_length=1, description="File to write the dataset to.")
+
+
+class TestNumberConfig(BaseModel):
+    value: float = Field(default=1, allow_inf_nan=False, description="Number to emit.")
 
 
 SOURCE = BlockDefinition.from_config_model(
@@ -56,7 +60,34 @@ SINK = BlockDefinition.from_config_model(
     inputs=(Port(name="data", data_type=DATASET),),
 )
 
-BUILTIN_BLOCKS: tuple[BlockDefinition, ...] = (SOURCE, TRANSFORM, SINK)
+TEST_NUMBER = BlockDefinition.from_config_model(
+    id="test.number",
+    name="Test Number",
+    version="0.1.0",
+    description="Emit a configurable number for testing a pipeline.",
+    config_model=TestNumberConfig,
+    outputs=(Port(name="value", data_type=NUMBER),),
+)
+
+TEST_COLLECT_NUMBERS = BlockDefinition(
+    id="test.collect_numbers",
+    name="Test Collect Numbers",
+    version="0.1.0",
+    description="Collect numbers in slot order, with an optional first number.",
+    inputs=(
+        Port(name="values", data_type=NUMBER, repeatable=True),
+        Port(name="prefix", data_type=NUMBER, required=False),
+    ),
+    outputs=(Port(name="numbers", data_type=list_of(NUMBER)),),
+)
+
+BUILTIN_BLOCKS: tuple[BlockDefinition, ...] = (
+    SOURCE,
+    TRANSFORM,
+    SINK,
+    TEST_NUMBER,
+    TEST_COLLECT_NUMBERS,
+)
 
 
 def run_source(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -83,8 +114,21 @@ def run_sink(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping
     return {}
 
 
+def run_test_number(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+    return {"value": TestNumberConfig.model_validate(config).value}
+
+
+def run_test_collect_numbers(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any]
+) -> Mapping[str, Any]:
+    prefix = [inputs["prefix"]] if "prefix" in inputs else []
+    return {"numbers": [*prefix, *inputs["values"]]}
+
+
 BUILTIN_RUNNERS: dict[str, BlockRunner] = {
     "source": run_source,
     "transform": run_transform,
     "sink": run_sink,
+    TEST_NUMBER.id: run_test_number,
+    TEST_COLLECT_NUMBERS.id: run_test_collect_numbers,
 }

@@ -31,6 +31,7 @@ from multiprocessing.process import BaseProcess
 from multiprocessing.queues import Queue
 from pathlib import Path
 from queue import Empty
+from traceback import format_exception
 from typing import TYPE_CHECKING, Any
 
 from operad_studio.blocks.context import BlockContext
@@ -61,6 +62,14 @@ def limit_native_threads() -> None:
 
 class PipelineCancelled(Exception):
     """The pipeline's process was terminated because its run was cancelled."""
+
+
+class PipelineWorkerError(RuntimeError):
+    """A Python exception reported by the child before it exited."""
+
+    def __init__(self, message: str, traceback_text: str) -> None:
+        super().__init__(message)
+        self.traceback_text = traceback_text
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,7 +122,12 @@ def _run_pipeline(queue: Queue[dict[str, Any]], spec: PipelineProcessSpec) -> No
         )
         queue.put({"status": result.status.value})
     except Exception as error:  # the parent finalizes a crashed run
-        queue.put({"error": f"{type(error).__name__}: {error}"})
+        queue.put(
+            {
+                "error": f"{type(error).__name__}: {error}",
+                "traceback": "".join(format_exception(error)).rstrip(),
+            }
+        )
     finally:
         queue.close()
         queue.join_thread()
@@ -153,7 +167,7 @@ class PipelineProcessCall:
             raise PipelineCancelled(self.run_id)
         self.process.join(timeout=1)
         if "error" in self._result:
-            raise RuntimeError(self._result["error"])
+            raise PipelineWorkerError(self._result["error"], self._result["traceback"])
         return RunStatus(self._result["status"])
 
     def cancel(self) -> bool:

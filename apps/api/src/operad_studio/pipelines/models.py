@@ -57,12 +57,15 @@ class BlockInstance(BaseModel):
 
 
 class PortRef(BaseModel):
-    """A port on a specific block instance, used at each end of a link."""
+    """A port on a block instance; repeatable targets identify a stable slot."""
 
     model_config = ConfigDict(frozen=True)
 
     block: InstanceId
     port: str = Field(min_length=1)
+    slot: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]+$")] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class Link(BaseModel):
@@ -75,7 +78,7 @@ class Link(BaseModel):
 
 
 class PipelineDefinition(BaseModel):
-    """The parsed contents of a pipeline definition file."""
+    """A stored graph. Link order determines the order within repeatable inputs."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -103,6 +106,7 @@ class WiredBlock(BaseModel):
     definition: BlockDefinition
     config: dict[str, Any]
     inputs: dict[str, InputBinding] = Field(default_factory=dict)
+    repeatable_inputs: dict[str, tuple[InputBinding, ...]] = Field(default_factory=dict)
 
 
 class WiredPipeline(BaseModel):
