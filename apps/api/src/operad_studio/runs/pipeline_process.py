@@ -32,7 +32,7 @@ from multiprocessing.queues import Queue
 from pathlib import Path
 from queue import Empty
 from traceback import format_exception
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.registry import BlockRunnerRegistry, builtin_runner_registry
@@ -40,6 +40,10 @@ from operad_studio.pipelines.executor import PipelineExecutor
 from operad_studio.pipelines.models import WiredPipeline
 from operad_studio.runs.recorder import RunRecorder
 from operad_studio.status import RunStatus
+
+if TYPE_CHECKING:
+    from operad_studio.api.run_store import RunStore
+    from operad_studio.runs.snapshots import RunInput
 
 _NATIVE_THREAD_VARS = (
     "OMP_NUM_THREADS",
@@ -78,8 +82,10 @@ class PipelineProcessSpec:
     data_root: Path | None = None
     artifact_root: Path | None = None
     registry_factory: Callable[[], BlockRunnerRegistry] = builtin_runner_registry
+    record_inputs: bool = False
+    expected_inputs: tuple[RunInput, ...] | None = None
 
-    def context(self) -> BlockContext:
+    def context(self, store: RunStore | None = None) -> BlockContext:
         """Rebuild the services a real block needs from their roots."""
         from operad_studio.api.data_file_store import DataFileStore
         from operad_studio.api.db import SessionLocal
@@ -94,6 +100,11 @@ class PipelineProcessSpec:
                 if self.artifact_root is not None
                 else None
             ),
+            record_input=(
+                store.input_recorder(self.run_id, self.expected_inputs)
+                if store is not None and self.record_inputs
+                else None
+            ),
         )
 
 
@@ -103,10 +114,11 @@ def _run_pipeline(queue: Queue[dict[str, Any]], spec: PipelineProcessSpec) -> No
         limit_native_threads()
         from operad_studio.api.run_store import RunStore
 
+        store = RunStore()
         recorder = RunRecorder(run_id=spec.run_id)
-        recorder.subscribe(RunStore().observer(recorder))
+        recorder.subscribe(store.observer(recorder))
         result = PipelineExecutor(spec.registry_factory()).run(
-            spec.pipeline, recorder=recorder, context=spec.context()
+            spec.pipeline, recorder=recorder, context=spec.context(store)
         )
         queue.put({"status": result.status.value})
     except Exception as error:  # the parent finalizes a crashed run
