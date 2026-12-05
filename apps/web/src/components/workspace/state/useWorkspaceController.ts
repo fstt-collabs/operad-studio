@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { addEdge, useEdgesState, useNodesState, type Connection, type Edge } from '@xyflow/react'
+import { addEdge, applyEdgeChanges, applyNodeChanges, type Connection, type Edge, type OnEdgesChange, type OnNodesChange } from '@xyflow/react'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/api/client'
 import { checkRun, INVALID_BLOCK_CONFIG } from '@/lib/validation'
@@ -28,6 +28,7 @@ import type {
 } from '@/api/types'
 import type { CanvasSelection, DialogState, PortFocus, PreviewTarget, ResourceSection, BottomTab } from '@/components/workspace/types'
 import { usePanelSize } from './usePanelSize'
+import { useCanvasHistory } from './useCanvasHistory'
 import { defaultConfig, getConfigSchema } from '@/lib/blocks'
 import { errorMessage } from '@/lib/errors'
 import { formatName, formatProjectName } from '@/lib/format'
@@ -80,12 +81,22 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const cancelRun = useCancelRun(projectId)
 
   const [name, setName] = useState('New pipeline')
-  const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>([])
-  const latestNodes = useRef(nodes)
-  useLayoutEffect(() => {
-    latestNodes.current = nodes
-  }, [nodes])
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
+  const {
+    nodes, edges, current: currentGraph, update: updateGraph, commit: commitGraph, reset: resetGraph,
+    remember: rememberGraph, undo, redo, canUndo, canRedo,
+  } = useCanvasHistory()
+  const setNodes = useCallback((edit: (current: CanvasNode[]) => CanvasNode[]) => {
+    updateGraph((graph) => ({ ...graph, nodes: edit(graph.nodes) }))
+  }, [updateGraph])
+  const setEdges = useCallback((edit: (current: Edge[]) => Edge[]) => {
+    updateGraph((graph) => ({ ...graph, edges: edit(graph.edges) }))
+  }, [updateGraph])
+  const onNodesChange: OnNodesChange<CanvasNode> = (changes) => {
+    setNodes((current) => applyNodeChanges(changes, current))
+  }
+  const onEdgesChange: OnEdgesChange<Edge> = (changes) => {
+    setEdges((current) => applyEdgeChanges(changes, current))
+  }
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
   const [selection, setSelection] = useState<CanvasSelection>(null)
   const [portFocus, setPortFocus] = useState<PortFocus>(null)
@@ -213,15 +224,13 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       if (target === 'new' || !detail) {
         const initialName = uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? [])
         setName(initialName)
-        setNodes([])
-        setEdges([])
+        resetGraph({ nodes: [], edges: [] })
         setSavedSnapshot(JSON.stringify({ name: initialName, blocks: [], links: [] }))
         return
       }
       setName(detail.name)
       const graph = definitionToGraph(detail.definition, blocks)
-      setNodes(graph.nodes)
-      setEdges(styleEdges(graph.edges, edgeStyle))
+      resetGraph({ nodes: graph.nodes, edges: styleEdges(graph.edges, edgeStyle) })
       setSavedSnapshot(JSON.stringify(graphToDefinition(detail.name, graph.nodes, graph.edges)))
     }
     if (dirty && loadedPipelineId.current !== null) {
@@ -240,7 +249,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       return
     }
     apply()
-  }, [context, pipelineId, pipelineQuery.data, pipelineQuery.isLoading, blocks, dirty, edgeStyle, runId, activeBottomTab, updateRoute, setEdges, setNodes])
+  }, [context, pipelineId, pipelineQuery.data, pipelineQuery.isLoading, blocks, dirty, edgeStyle, runId, activeBottomTab, updateRoute, resetGraph])
 
   useEffect(() => {
     let cancelled = false
@@ -302,7 +311,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }, [dirty, updateRoute])
 
   const addBlock = useCallback((definition: BlockDefinition, position?: { x: number; y: number }) => {
-    const id = nextBlockId(latestNodes.current)
+    const id = nextBlockId(currentGraph.current.nodes)
     const instance = { id, block: definition.id, config: defaultConfig(definition) }
     setNodes((current) => [...current, createNode(instance, definition, current.length, position)])
     setSelection({ kind: 'node', id })
@@ -339,7 +348,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }, [selection, removeCanvasElement])
 
   const duplicateSelection = useCallback(() => {
-    const nodes = latestNodes.current
+    const nodes = currentGraph.current.nodes
     const selectedNode = selection?.kind === 'node' ? nodes.find((node) => node.id === selection.id) : undefined
     if (!selectedNode) return
     const id = nextBlockId(nodes)
@@ -619,8 +628,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     const graph = definitionToGraph(definition, blocks)
     loadedPipelineId.current = 'new'
     setName(uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? [], definition.name))
-    setNodes(graph.nodes)
-    setEdges(styleEdges(graph.edges, edgeStyle))
+    resetGraph({ nodes: graph.nodes, edges: styleEdges(graph.edges, edgeStyle) })
     setSavedSnapshot(null)
     setSelection(null)
     setPortFocus(null)
@@ -706,7 +714,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }, [canUseArtifact, selectedNodeId, showNotice, updateConfig])
 
   const focusIssue = useCallback((issue: ValidationIssue) => {
-    if (!issue.block || !latestNodes.current.some((node) => node.id === issue.block)) return
+    if (!issue.block || !currentGraph.current.nodes.some((node) => node.id === issue.block)) return
     setSelection({ kind: 'node', id: issue.block })
     setPortFocus(issue.port ? { block: issue.block, port: issue.port, side: issue.side ?? 'input' } : null)
     const field = issue.field_path?.[0]
@@ -719,8 +727,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       setDialog(null)
       loadedPipelineId.current = 'new'
       setName(nextName.trim() || uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? []))
-      setNodes([])
-      setEdges([])
+      resetGraph({ nodes: [], edges: [] })
       setSavedSnapshot(null)
     })
   }
