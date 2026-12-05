@@ -2,6 +2,8 @@
 
 from typing import Annotated
 
+import pandas as pd
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
 from operad_studio.api.data_file_store import (
@@ -72,6 +74,19 @@ def delete_data_file(file_id: str, store: DataFileStoreDep) -> None:
         ) from error
     if not deleted:
         raise HTTPException(status_code=404, detail=f"unknown data file {file_id!r}")
+
+
+@router.get("/data-files/{file_id}/columns")
+def get_data_file_columns(file_id: str, store: DataFileStoreDep) -> list[str]:
+    """Inspect the columns a CSV load block would expose."""
+    try:
+        with store.open_binary(file_id) as source:
+            columns = pd.read_csv(source, nrows=0).columns
+    except DataFileNotFoundError:
+        raise HTTPException(status_code=404, detail=f"unknown data file {file_id!r}") from None
+    except (OSError, ValueError) as error:
+        raise HTTPException(status_code=422, detail="Could not read dataset columns.") from error
+    return [column for column in columns if isinstance(column, str)]
 
 
 @router.get("/data-files/{file_id}/content")
