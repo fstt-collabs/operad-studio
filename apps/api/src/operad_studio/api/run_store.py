@@ -64,7 +64,7 @@ def _to_record(
     blocks: Iterable[BlockRun],
     events: Iterable[RunEventRecord],
 ) -> RunRecord:
-    """Rebuild a run record from its rows, including logs from log events."""
+    """Rebuild a run record, including logs and diagnostics from stored events."""
     typed = [_parse_event(event) for event in events]
     logs = tuple(
         LogEntry(at=event.at, message=event.message, block=event.block)
@@ -75,6 +75,10 @@ def _to_record(
     for entry in logs:
         if entry.block is not None:
             block_logs[entry.block].append(entry)
+    block_issues = {event.block: event.issue for event in typed if isinstance(event, BlockFailed)}
+    run_issue = next(
+        (event.issue for event in reversed(typed) if isinstance(event, RunFinished)), None
+    )
     return RunRecord(
         id=run.id,
         pipeline=run.pipeline,
@@ -82,6 +86,7 @@ def _to_record(
         status=run.status,
         started_at=run.started_at,
         finished_at=run.finished_at,
+        issue=run_issue,
         blocks=tuple(
             BlockRunRecord(
                 block=row.block,
@@ -90,6 +95,7 @@ def _to_record(
                 finished_at=row.finished_at,
                 outputs=row.outputs,
                 error=row.error,
+                issue=block_issues.get(row.block),
                 logs=tuple(block_logs.get(row.block, ())),
             )
             for row in blocks

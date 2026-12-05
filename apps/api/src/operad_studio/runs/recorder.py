@@ -147,6 +147,7 @@ class RunRecorder:
                     finished_at=at,
                     outputs=produced,
                     error=error,
+                    issue=issue if status is RunStatus.FAILED else None,
                 )
             },
         )
