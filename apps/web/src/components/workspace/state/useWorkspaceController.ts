@@ -45,7 +45,6 @@ import {
   samePipelineGraph,
   styleEdges,
   uniquePipelineName,
-  type CanvasNode,
   type EdgeStyle,
 } from '@/lib/graph'
 import { isActiveStatus } from '@/lib/run'
@@ -363,15 +362,13 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     const selectedNode = selection?.kind === 'node' ? nodes.find((node) => node.id === selection.id) : undefined
     if (!selectedNode) return
     const id = nextBlockId(nodes)
-    const copy: CanvasNode = {
-      ...selectedNode,
-      id,
-      position: { x: selectedNode.position.x + 40, y: selectedNode.position.y + 40 },
-      data: {
-        definition: selectedNode.data.definition,
-        config: { ...selectedNode.data.config },
-      },
-    }
+    const { definition, config } = selectedNode.data
+    const copy = createNode(
+      { id, block: definition.id, config: structuredClone(config) },
+      definition,
+      nodes.length,
+      { x: selectedNode.position.x + 40, y: selectedNode.position.y + 40 },
+    )
     commitGraph((graph) => ({ ...graph, nodes: [...graph.nodes, copy] }))
     setSelection({ kind: 'node', id })
     setPortFocus(null)
