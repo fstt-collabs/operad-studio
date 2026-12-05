@@ -4,7 +4,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { cn } from '@/lib/utils'
 
 /** A compact, collapsible card used for every inspector and library section. */
-export function InspectorSection({ title, icon: Icon, count, defaultOpen = true, open, onOpenChange, actions, roomy = false, contentClassName, children }: {
+export function InspectorSection({ title, icon: Icon, count, defaultOpen = true, open, onOpenChange, reveal = null, actions, roomy = false, contentClassName, children }: {
   title: string
   icon?: LucideIcon
   count?: number
@@ -12,12 +12,18 @@ export function InspectorSection({ title, icon: Icon, count, defaultOpen = true,
   /** Control the open state from the parent when sections must reset together. */
   open?: boolean
   onOpenChange?: (next: boolean) => void
+  reveal?: object | null
   actions?: ReactNode
   roomy?: boolean
   contentClassName?: string
   children: ReactNode
 }) {
-  const [internalOpen, setInternalOpen] = useState(defaultOpen)
+  const [internalOpen, setInternalOpen] = useState(defaultOpen || reveal !== null)
+  const [lastReveal, setLastReveal] = useState(reveal)
+  if (lastReveal !== reveal) {
+    setLastReveal(reveal)
+    if (reveal) setInternalOpen(true)
+  }
   const isOpen = open ?? internalOpen
   function change(next: boolean) {
     if (open === undefined) setInternalOpen(next)
