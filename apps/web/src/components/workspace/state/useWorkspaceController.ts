@@ -639,16 +639,44 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setDialog({ kind: 'settings' })
   }
 
-  function importDefinition(definition: PipelineDefinition) {
+  function loadDraft(definition: PipelineDefinition, draftName: string, selectedRun: string | null) {
     const graph = definitionToGraph(definition, blocks)
     loadedPipelineId.current = 'new'
-    setName(uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? [], definition.name))
+    setName(draftName)
     resetGraph(graph)
     setSavedSnapshot(null)
     setSelection(null)
     setPortFocus(null)
+    setIssueFocus(null)
     setRightOpen(true)
-    updateRoute({ pipeline: 'new', run: null })
+    updateRoute({ pipeline: 'new', run: selectedRun, ...(selectedRun ? { bottom: 'logs' } : {}) })
+  }
+
+  function importDefinition(definition: PipelineDefinition) {
+    loadDraft(definition, uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? [], definition.name), null)
+  }
+
+  function openRunSnapshot() {
+    if (!run || !runSnapshot.data) return
+    const definition = runSnapshot.data.definition
+    const missing = definition.blocks.filter((block) => !definitions.has(block.block))
+    if (missing.length > 0) {
+      const blockIds = [...new Set(missing.map((block) => block.block))]
+      showNotice('error', `Snapshot blocks unavailable: ${blockIds.join(', ')}`)
+      return
+    }
+    const open = () => loadDraft(definition, definition.name, run.id)
+    if (dirty) {
+      setDialog({
+        kind: 'confirm',
+        title: 'Unsaved changes',
+        message: 'Discard the current edits and reopen the recorded pipeline?',
+        confirmLabel: 'Reopen snapshot',
+        onConfirm: open,
+      })
+    } else {
+      open()
+    }
   }
 
   const openPipeline = useCallback((id: string) => {
@@ -912,6 +940,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     useArtifactId,
     focusIssue,
     canFocusRunBlock,
+    snapshotReady: runSnapshot.data !== undefined,
+    snapshotLoadError: runSnapshot.isError,
+    openRunSnapshot,
     newPipeline,
     openNewPipelineDialog,
     openRenamePipelineDialog,
