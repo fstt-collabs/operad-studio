@@ -48,6 +48,7 @@ class BlockDefinition(BaseModel):
     name: str = Field(min_length=1)
     version: str = Field(min_length=1)
     description: str = ""
+    category: str | None = Field(default=None, min_length=1)
     inputs: tuple[Port, ...] = ()
     outputs: tuple[Port, ...] = ()
     config_schema: dict[str, Any] = Field(
@@ -77,6 +78,7 @@ class BlockDefinition(BaseModel):
         name: str,
         version: str,
         config_model: type[BaseModel],
+        category: str | None = None,
         inputs: tuple[Port, ...] = (),
         outputs: tuple[Port, ...] = (),
         description: str = "",
@@ -86,6 +88,7 @@ class BlockDefinition(BaseModel):
             id=id,
             name=name,
             version=version,
+            category=category,
             description=description,
             inputs=inputs,
             outputs=outputs,
