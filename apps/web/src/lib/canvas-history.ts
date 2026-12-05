@@ -1,0 +1,44 @@
+import type { Edge } from '@xyflow/react'
+import type { CanvasNode } from './graph'
+
+export type CanvasGraph = { nodes: CanvasNode[]; edges: Edge[] }
+
+const HISTORY_LIMIT = 100
+
+export class CanvasHistory<T extends object> {
+  readonly #past: T[] = []
+  readonly #future: T[] = []
+
+  get canUndo(): boolean {
+    return this.#past.length > 0
+  }
+
+  get canRedo(): boolean {
+    return this.#future.length > 0
+  }
+
+  record(previous: T): void {
+    if (this.#past.length === HISTORY_LIMIT) this.#past.shift()
+    this.#past.push(previous)
+    this.#future.length = 0
+  }
+
+  undo(current: T): T | null {
+    const previous = this.#past.pop()
+    if (!previous) return null
+    this.#future.push(current)
+    return previous
+  }
+
+  redo(current: T): T | null {
+    const next = this.#future.pop()
+    if (!next) return null
+    this.#past.push(current)
+    return next
+  }
+
+  clear(): void {
+    this.#past.length = 0
+    this.#future.length = 0
+  }
+}
