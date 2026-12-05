@@ -45,6 +45,7 @@ class PredictProbaConfig(InferenceConfig):
 
 PREDICT = BlockDefinition.from_config_model(
     id="model.predict",
+    category="Inference",
     name="Predict",
     version="0.1.0",
     description="Append a fitted estimator's predictions to the dataset.",
@@ -55,6 +56,7 @@ PREDICT = BlockDefinition.from_config_model(
 
 PREDICT_PROBA = BlockDefinition.from_config_model(
     id="model.predict_proba",
+    category="Inference",
     name="Predict probabilities",
     version="0.1.0",
     description="Append a fitted classifier's probability for each class to the dataset.",
@@ -65,6 +67,7 @@ PREDICT_PROBA = BlockDefinition.from_config_model(
 
 TRANSFORM = BlockDefinition.from_config_model(
     id="model.transform",
+    category="Inference",
     name="Apply fitted transform",
     version="0.1.0",
     description="Replace feature columns using a fitted transformer and keep other columns.",

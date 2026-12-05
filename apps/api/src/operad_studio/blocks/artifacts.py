@@ -37,6 +37,7 @@ class ModelLoadConfig(BaseModel):
 
 ARTIFACT_LOAD = BlockDefinition.from_config_model(
     id="artifact.load",
+    category="Artifacts",
     name="Load artifact",
     version="0.1.0",
     description="Reference a persisted artifact from an earlier run as a pipeline input.",
@@ -46,6 +47,7 @@ ARTIFACT_LOAD = BlockDefinition.from_config_model(
 
 MODEL_LOAD = BlockDefinition.from_config_model(
     id="model.load",
+    category="Artifacts",
     name="Load model",
     version="0.1.0",
     description=(

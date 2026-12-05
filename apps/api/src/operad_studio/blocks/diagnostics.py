@@ -51,6 +51,7 @@ class TargetPlotConfig(_PlotConfig):
 
 ROC_CURVE = BlockDefinition.from_config_model(
     id="viz.roc_curve",
+    category="Visualization",
     name="ROC curve",
     version="0.1.0",
     description="Plot true positive rate against false positive rate for a fitted classifier.",
@@ -168,6 +169,7 @@ def run_roc_curve(
 
 PRECISION_RECALL_CURVE = BlockDefinition.from_config_model(
     id="viz.precision_recall_curve",
+    category="Visualization",
     name="Precision-recall curve",
     version="0.1.0",
     description="Plot precision against recall for a fitted classifier.",
@@ -202,6 +204,7 @@ def run_precision_recall_curve(
 
 CONFUSION_MATRIX = BlockDefinition.from_config_model(
     id="viz.confusion_matrix",
+    category="Visualization",
     name="Confusion matrix",
     version="0.1.0",
     description="Show actual and predicted class counts for a fitted classifier as a heatmap.",
@@ -232,6 +235,7 @@ def run_confusion_matrix(
 
 RESIDUAL_PLOT = BlockDefinition.from_config_model(
     id="viz.residual_plot",
+    category="Visualization",
     name="Residual plot",
     version="0.1.0",
     description="Plot observed minus predicted values against predictions from a fitted regressor.",
@@ -277,6 +281,7 @@ class FeatureImportanceConfig(_PlotConfig):
 
 FEATURE_IMPORTANCE = BlockDefinition.from_config_model(
     id="viz.feature_importance",
+    category="Visualization",
     name="Feature importance",
     version="0.1.0",
     description="Rank features by a fitted model's importances or absolute coefficients.",
