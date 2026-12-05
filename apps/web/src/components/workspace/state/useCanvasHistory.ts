@@ -8,15 +8,19 @@ type GraphEdit = (current: CanvasGraph) => CanvasGraph
 const HISTORY_LIMIT = 100
 
 export function useCanvasHistory() {
-  const [graph, setGraph] = useState<CanvasGraph>({ nodes: [], edges: [] })
-  const current = useRef(graph)
+  const [state, setState] = useState({
+    graph: { nodes: [], edges: [] } as CanvasGraph,
+    canUndo: false,
+    canRedo: false,
+  })
+  const current = useRef(state.graph)
   const past = useRef<CanvasGraph[]>([])
   const future = useRef<CanvasGraph[]>([])
   const dragStart = useRef<CanvasGraph | null>(null)
 
   const publish = useCallback((next: CanvasGraph) => {
     current.current = next
-    setGraph(next)
+    setState({ graph: next, canUndo: past.current.length > 0, canRedo: future.current.length > 0 })
   }, [])
 
   const update = useCallback((edit: GraphEdit) => publish(edit(current.current)), [publish])
@@ -73,7 +77,7 @@ export function useCanvasHistory() {
   }, [publish])
 
   return {
-    ...graph, current, update, changeNodes, commit, reset, undo, redo,
-    canUndo: past.current.length > 0, canRedo: future.current.length > 0,
+    ...state.graph, current, update, changeNodes, commit, reset, undo, redo,
+    canUndo: state.canUndo, canRedo: state.canRedo,
   }
 }
