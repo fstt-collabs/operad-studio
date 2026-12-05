@@ -104,6 +104,25 @@ export function useStartRun(projectId: string) {
   })
 }
 
+export function useRunSnapshot(runId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.runSnapshot(runId ?? ''),
+    queryFn: () => api.runs.snapshot(runId ?? ''),
+    enabled: runId !== null,
+    staleTime: Infinity,
+  })
+}
+
+export function useRerunSnapshot(projectId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: api.runs.rerun,
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.projectContext(projectId) })
+    },
+  })
+}
+
 export function useCancelRun(projectId: string) {
   const client = useQueryClient()
   return useMutation({
