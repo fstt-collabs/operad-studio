@@ -253,6 +253,12 @@ export type RunEvent =
       issue: ValidationIssue | null
     }
 
+export type RunSnapshot = {
+  definition: PipelineDefinition
+  block_versions: Record<string, string>
+  inputs: Array<{ kind: 'data_file' | 'artifact'; id: string; checksum: string | null }>
+}
+
 export type RunDetail = RunSummary & {
   issue: ValidationIssue | null
   blocks: BlockRunRecord[]

@@ -9,7 +9,10 @@ import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 
+from operad_studio.api.data_file_store import DataFileIntegrityError, DataFileNotFoundError
 from operad_studio.api.pipeline_store import PipelineStore
+from operad_studio.api.routers.artifacts import ArtifactStoreDep
+from operad_studio.api.routers.data_files import DataFileStoreDep
 from operad_studio.api.schemas import (
     ArtifactInfo,
     RunDetail,
@@ -17,10 +20,18 @@ from operad_studio.api.schemas import (
     StartedRun,
     StartRunRequest,
 )
-from operad_studio.blocks import BlockRegistry
-from operad_studio.pipelines import PipelineDefinitionError, PipelineManager, RunStatus
+from operad_studio.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
+from operad_studio.blocks import BlockRegistry, UnknownBlockError
+from operad_studio.pipelines import (
+    PipelineDefinition,
+    PipelineDefinitionError,
+    PipelineManager,
+    RunStatus,
+    WiredPipeline,
+)
 from operad_studio.runs.events import RunEvent
 from operad_studio.runs.models import RunRecord
+from operad_studio.runs.snapshots import RunSnapshot
 from operad_studio.runs.supervisor import RunSupervisor
 
 router = APIRouter(tags=["runs"])
@@ -98,11 +109,11 @@ def start_run(
         stored = store.get(body.pipeline_id)
         if stored is None:
             raise HTTPException(status_code=404, detail=f"unknown pipeline {body.pipeline_id!r}")
-        source = stored.definition.model_dump(mode="json")
+        definition = stored.definition
         project_id = stored.project_id
     else:
         assert body.definition is not None
-        source = body.definition.model_dump(mode="json")
+        definition = body.definition
         project_id = body.project_id
         if body.draft_pipeline_id is not None:
             stored = store.get(body.draft_pipeline_id)
@@ -110,8 +121,18 @@ def start_run(
                 raise HTTPException(status_code=404, detail="Draft pipeline not found in project")
             pipeline_id = stored.id
             project_id = stored.project_id
+    pipeline = _parse_definition(definition, registry)
+    return StartedRun(
+        run_id=supervisor.start(
+            pipeline, project_id=project_id, pipeline_id=pipeline_id, definition=definition
+        ),
+        status=RunStatus.PENDING,
+    )
+
+
+def _parse_definition(definition: PipelineDefinition, registry: BlockRegistry) -> WiredPipeline:
     try:
-        pipeline = PipelineManager(registry).parse(source)
+        return PipelineManager(registry).parse(definition.model_dump(mode="json"))
     except PipelineDefinitionError as error:
         issue = error.issue
         raise HTTPException(
@@ -121,10 +142,6 @@ def start_run(
                 "issues": [issue.model_dump(exclude_none=True)] if issue else [],
             },
         ) from error
-    return StartedRun(
-        run_id=supervisor.start(pipeline, project_id=project_id, pipeline_id=pipeline_id),
-        status=RunStatus.PENDING,
-    )
 
 
 @router.get("/runs")
@@ -146,6 +163,76 @@ def get_run(run_id: str, supervisor: SupervisorDep) -> RunDetail:
     if record is None:
         raise HTTPException(status_code=404, detail=f"unknown run {run_id!r}")
     return _detail(record, events=tuple(supervisor.store.events(run_id)))
+
+
+@router.get("/runs/{run_id}/snapshot")
+def get_run_snapshot(run_id: str, supervisor: SupervisorDep) -> RunSnapshot:
+    """Return the recorded definition, versions, and external inputs."""
+    snapshot = supervisor.store.get_snapshot(run_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="No snapshot was saved for this run")
+    return snapshot
+
+
+@router.post("/runs/{run_id}/rerun", status_code=status.HTTP_202_ACCEPTED)
+def rerun_snapshot(
+    run_id: str,
+    supervisor: SupervisorDep,
+    registry: BlockRegistryDep,
+    files: DataFileStoreDep,
+    artifacts: ArtifactStoreDep,
+) -> StartedRun:
+    """Start a new run from a recorded definition after checking its dependencies."""
+    record = supervisor.get(run_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"unknown run {run_id!r}")
+    if record.status not in _TERMINAL:
+        raise HTTPException(
+            status_code=409, detail="Wait for this run to finish before rerunning it"
+        )
+    snapshot = get_run_snapshot(run_id, supervisor)
+    problems: list[str] = []
+    for block in snapshot.definition.blocks:
+        try:
+            current = registry.get(block.block).version
+        except UnknownBlockError:
+            problems.append(f"Block {block.id!r} ({block.block}) is missing")
+            continue
+        version = snapshot.block_versions[block.id]
+        if current != version:
+            problems.append(
+                f"Block {block.id!r} ({block.block}) changed from {version} to {current}"
+            )
+    for item in snapshot.inputs:
+        name = "Data file" if item.kind == "data_file" else "Artifact"
+        try:
+            current_checksum = (
+                files.verified_checksum(item.id, project_id=record.project_id)
+                if item.kind == "data_file"
+                else artifacts.verified_checksum(item.id)
+            )
+        except (DataFileNotFoundError, ArtifactNotFoundError):
+            problems.append(f"{name} {item.id!r} is missing")
+        except (DataFileIntegrityError, ArtifactIntegrityError):
+            problems.append(f"{name} {item.id!r} has changed")
+        except OSError as error:
+            problems.append(f"{name} {item.id!r} could not be read: {error.strerror}")
+        else:
+            if current_checksum != item.checksum:
+                problems.append(f"{name} {item.id!r} has changed")
+    if problems:
+        raise HTTPException(status_code=409, detail=". ".join(problems))
+    pipeline = _parse_definition(snapshot.definition, registry)
+    return StartedRun(
+        run_id=supervisor.start(
+            pipeline,
+            definition=snapshot.definition,
+            project_id=record.project_id,
+            pipeline_id=record.pipeline_id,
+            expected_inputs=snapshot.inputs,
+        ),
+        status=RunStatus.PENDING,
+    )
 
 
 @router.get("/runs/{run_id}/artifacts")
