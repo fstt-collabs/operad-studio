@@ -45,7 +45,7 @@ export function FieldShell({ spec, inline = false, resettable, onReset, children
 
   if (inline) {
     return (
-      <Field orientation="horizontal" className="items-start gap-2 text-xs font-normal">
+      <Field data-config-field={spec.key} tabIndex={-1} orientation="horizontal" className="items-start gap-2 text-xs font-normal">
         <FieldContent className="min-w-0 gap-1">{label}{description}</FieldContent>
         <div className="flex shrink-0 items-center gap-1">
           {reset}
@@ -55,7 +55,7 @@ export function FieldShell({ spec, inline = false, resettable, onReset, children
     )
   }
   return (
-    <Field className="min-w-0 gap-1.5 text-xs font-normal">
+    <Field data-config-field={spec.key} tabIndex={-1} className="min-w-0 gap-1.5 text-xs font-normal">
       <div className="flex min-h-6 items-center justify-between gap-2">{label}{reset}</div>
       {children}
       {description}
