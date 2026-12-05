@@ -157,9 +157,14 @@ def test_compare_models_reuses_folds_and_leaves_incomplete_candidates_unranked()
                 raise ValueError("training rows missing")
             return super().fit(X, y, sample_weight=sample_weight)
 
+    class UnclonableRegressor(DummyRegressor):
+        def __sklearn_clone__(self):
+            raise TypeError("estimator cannot be cloned")
+
     data = Dataset(pd.DataFrame({"x": range(6), "target": range(6)}))
     ports = tuple(
-        InputBinding(block=name, port="model") for name in ("closer", "farther", "partial")
+        InputBinding(block=name, port="model")
+        for name in ("unclonable", "closer", "farther", "partial")
     )
     logs: list[str] = []
     output = run_compare_models(
@@ -172,20 +177,30 @@ def test_compare_models_reuses_folds_and_leaves_incomplete_candidates_unranked()
         inputs={
             "data": data,
             "models": [
-                Model(TrackingRegressor(constant=value, partial=partial))
-                for value, partial in ((2, False), (8, False), (3, True))
+                Model(UnclonableRegressor()),
+                Model(TrackingRegressor(constant=2)),
+                Model(TrackingRegressor(constant=8)),
+                Model(TrackingRegressor(constant=3, partial=True)),
             ],
         },
         context=BlockContext(run_id="compare", repeatable_inputs={"models": ports}),
         log=logs.append,
     )
     table = output["table"].frame
-    assert table["candidate"].tolist() == ["closer.model", "farther.model", "partial.model"]
+    assert table["candidate"].tolist() == [
+        "closer.model",
+        "farther.model",
+        "partial.model",
+        "unclonable.model",
+    ]
     assert table["rank"].iloc[:2].tolist() == [1, 2]
     assert table["score"].iloc[:2].tolist() == pytest.approx([1.5, 5.5])
-    assert pd.isna(table.iloc[2]["rank"])
-    assert pd.isna(table.iloc[2]["score"])
-    assert table["successful_folds"].tolist() == [3, 3, 2]
-    assert table["failed_folds"].tolist() == [0, 0, 1]
+    assert table.iloc[2:][["rank", "score"]].isna().all().all()
+    assert table["successful_folds"].tolist() == [3, 3, 2, 0]
+    assert table["failed_folds"].tolist() == [0, 0, 1, 3]
     assert TrackingRegressor.folds[2] == TrackingRegressor.folds[8] == TrackingRegressor.folds[3]
     assert any("partial.model: Fold 1 failed during fit" in line for line in logs)
+    assert (
+        "unclonable.model: Fold 1 failed during cloning: "
+        "TypeError: estimator cannot be cloned" in logs
+    )
