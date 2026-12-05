@@ -125,6 +125,7 @@ function WorkspaceLayout() {
                   onNodesChange={ws.onNodesChange}
                   onEdgesChange={ws.onEdgesChange}
                   onConnect={ws.connect}
+                  onMoveSlot={ws.moveSlot}
                   onSelect={ws.select}
                   onRemove={ws.removeCanvasElement}
                   onAddBlockAt={ws.addBlock}
@@ -180,6 +181,7 @@ function WorkspaceLayout() {
                   selection={ws.selection}
                   selectedNode={ws.selectedNode}
                   selectedEdge={ws.selectedEdge}
+                  selectedSlot={ws.selectedSlot}
                   issueFocus={ws.issueFocus}
                   onAddBlock={ws.addBlock}
                   onUpdateConfig={ws.updateConfig}

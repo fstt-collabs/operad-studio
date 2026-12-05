@@ -59,6 +59,8 @@ _BUILTIN_IDS = [
     "model.truncated_svd",
     "sink",
     "source",
+    "test.collect_numbers",
+    "test.number",
     "transform",
     "viz.bar",
     "viz.box",
