@@ -34,6 +34,7 @@ _BUILTIN_IDS = [
     "deep_learning.text_dataset",
     "deep_learning.transformer_train",
     "eval.classification_metrics",
+    "eval.compare_models",
     "eval.cross_validate",
     "eval.regression_metrics",
     "export.dataset",
