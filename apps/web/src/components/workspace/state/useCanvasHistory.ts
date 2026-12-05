@@ -84,8 +84,9 @@ export function useCanvasHistory() {
     return true
   }, [history, publish])
 
+  const dragging = state.graph.nodes.some((node) => node.dragging)
   return {
     ...state.graph, current, update, changeNodes, commit, reset, undo, redo,
-    canUndo: state.canUndo, canRedo: state.canRedo,
+    canUndo: !dragging && state.canUndo, canRedo: !dragging && state.canRedo,
   }
 }
