@@ -26,11 +26,12 @@ from operad_studio.api.models import (
     BlockRun,
     PipelineRun,
     RunEventRecord,
-    RunSnapshotInput,
+    RunInputRow,
+    RunSnapshotRow,
 )
 from operad_studio.api.schemas import ArtifactInfo
-from operad_studio.blocks.context import InputKind, InputObserver
 from operad_studio.issues import ValidationIssue
+from operad_studio.pipelines.models import PipelineDefinition
 from operad_studio.runs.events import (
     BlockFailed,
     BlockSkipped,
@@ -40,7 +41,7 @@ from operad_studio.runs.events import (
 )
 from operad_studio.runs.models import BlockRunRecord, LogEntry, RunRecord
 from operad_studio.runs.recorder import RunObserver, RunRecorder
-from operad_studio.runs.snapshots import RunSnapshot, SnapshotInput
+from operad_studio.runs.snapshots import InputKind, RunInput, RunSnapshot
 from operad_studio.status import RunStatus
 
 _INTERRUPTED = "Run interrupted by application restart"
@@ -91,7 +92,7 @@ def _to_record(
         id=run.id,
         pipeline=run.pipeline,
         pipeline_id=run.pipeline_id,
-        snapshot_available=run.snapshot is not None,
+        project_id=run.project_id,
         status=run.status,
         started_at=run.started_at,
         finished_at=run.finished_at,
@@ -135,7 +136,6 @@ class RunStore:
         snapshot: RunSnapshot | None = None,
     ) -> None:
         """Insert a pending run with one pending block row per block instance."""
-        payload = snapshot.model_dump(mode="json", exclude={"inputs"}) if snapshot else None
         with self._sessions() as session:
             session.add(
                 PipelineRun(
@@ -143,10 +143,18 @@ class RunStore:
                     project_id=project_id,
                     pipeline=pipeline,
                     pipeline_id=pipeline_id,
-                    snapshot=payload,
                     status=RunStatus.PENDING,
                 )
             )
+            if snapshot is not None:
+                session.flush()
+                session.add(
+                    RunSnapshotRow(
+                        run_id=run_id,
+                        definition=snapshot.definition.model_dump(mode="json"),
+                        block_versions=snapshot.block_versions,
+                    )
+                )
             for position, block in enumerate(blocks):
                 session.add(
                     BlockRun(
@@ -158,71 +166,63 @@ class RunStore:
                 )
             session.commit()
 
-    def snapshot(self, run_id: str) -> tuple[RunSnapshot | None, str | None, str | None] | None:
-        """Load a run's snapshot and its current project and pipeline association."""
+    def get_snapshot(self, run_id: str) -> RunSnapshot | None:
         with self._sessions() as session:
-            run = session.get(PipelineRun, run_id)
-            if run is None:
+            row = session.get(RunSnapshotRow, run_id)
+            if row is None:
                 return None
-            snapshot = (
-                RunSnapshot.model_validate(run.snapshot) if run.snapshot is not None else None
+            inputs = session.scalars(
+                select(RunInputRow)
+                .where(RunInputRow.run_id == run_id)
+                .order_by(RunInputRow.kind, RunInputRow.resource_id)
             )
-            if snapshot is not None:
-                rows = session.scalars(
-                    select(RunSnapshotInput)
-                    .where(RunSnapshotInput.run_id == run_id)
-                    .order_by(RunSnapshotInput.kind, RunSnapshotInput.input_id)
-                )
-                snapshot = snapshot.model_copy(
-                    update={
-                        "inputs": tuple(
-                            SnapshotInput(
-                                kind=row.kind,
-                                id=row.input_id,
-                                block=row.block,
-                                checksum=row.checksum,
-                            )
-                            for row in rows
-                        )
-                    }
-                )
-            return snapshot, run.project_id, run.pipeline_id
-
-    def input_observer(
-        self, run_id: str, expected: tuple[SnapshotInput, ...] | None = None
-    ) -> InputObserver:
-        """Save the first identity observed for each external dependency."""
-
-        identities = (
-            {(item.kind, item.id): item.checksum for item in expected}
-            if expected is not None
-            else None
-        )
-
-        def observe(kind: InputKind, input_id: str, block: str, checksum: str | None) -> None:
-            identity = (kind, input_id)
-            if identities is not None and (
-                identity not in identities or identities[identity] != checksum
-            ):
-                raise ValueError(
-                    f"{kind.replace('_', ' ')} {input_id!r} differs from the recorded run input"
-                )
-            with self._write_lock, self._sessions() as session:
-                existing = session.get(RunSnapshotInput, (run_id, kind, input_id))
-                if existing is not None:
-                    if existing.checksum != checksum:
-                        raise ValueError(
-                            f"{kind.replace('_', ' ')} {input_id!r} changed during the run"
-                        )
-                    return
-                session.add(
-                    RunSnapshotInput(
-                        run_id=run_id, kind=kind, input_id=input_id, block=block, checksum=checksum
+            return RunSnapshot(
+                definition=PipelineDefinition.model_validate(row.definition),
+                block_versions=row.block_versions,
+                inputs=tuple(
+                    RunInput.model_validate(
+                        {
+                            "kind": item.kind,
+                            "id": item.resource_id,
+                            "checksum": item.checksum,
+                        }
                     )
-                )
-                session.commit()
+                    for item in inputs
+                ),
+            )
 
-        return observe
+    def input_recorder(
+        self,
+        run_id: str,
+        expected: tuple[RunInput, ...] | None = None,
+    ) -> Callable[[InputKind, str, str | None], None]:
+        """Remember the first identity read, and enforce prior identities on replay."""
+        prior = None if expected is None else {(item.kind, item.id): item for item in expected}
+        seen: dict[tuple[str, str], RunInput] = {}
+
+        def record(kind: InputKind, resource_id: str, checksum: str | None) -> None:
+            item = RunInput(kind=kind, id=resource_id, checksum=checksum)
+            key = item.kind, item.id
+            if prior is not None and prior.get(key) != item:
+                raise ValueError(f"{item.kind} {item.id!r} differs from the run snapshot")
+            with self._write_lock:
+                if key in seen:
+                    if seen[key] != item:
+                        raise ValueError(f"{item.kind} {item.id!r} changed during the run")
+                    return
+                with self._sessions() as session:
+                    session.add(
+                        RunInputRow(
+                            run_id=run_id,
+                            kind=item.kind,
+                            resource_id=item.id,
+                            checksum=item.checksum,
+                        )
+                    )
+                    session.commit()
+                seen[key] = item
+
+        return record
 
     def observer(self, recorder: RunRecorder) -> RunObserver:
         """Return an observer that persists every event from ``recorder``."""

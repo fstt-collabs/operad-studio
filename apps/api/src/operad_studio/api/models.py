@@ -26,7 +26,6 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from operad_studio.api.db import Base
-from operad_studio.blocks.context import InputKind
 from operad_studio.pipelines.models import RunStatus
 
 RUN_STATUS = Enum(
@@ -113,7 +112,6 @@ class PipelineRun(Base):
     pipeline_id: Mapped[str | None] = mapped_column(
         ForeignKey("pipelines.id", ondelete="SET NULL"), index=True
     )
-    snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     status: Mapped[RunStatus] = mapped_column(RUN_STATUS, nullable=False)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -128,16 +126,28 @@ class PipelineRun(Base):
     )
 
 
-class RunSnapshotInput(Base):
-    """An external file or artifact observed by a snapshot's worker."""
+class RunSnapshotRow(Base):
+    """The immutable definition and block versions captured before dispatch."""
 
-    __tablename__ = "run_snapshot_inputs"
+    __tablename__ = "run_snapshots"
+
     run_id: Mapped[str] = mapped_column(
         ForeignKey("pipeline_runs.id", ondelete="CASCADE"), primary_key=True
     )
-    kind: Mapped[InputKind] = mapped_column(String, primary_key=True)
-    input_id: Mapped[str] = mapped_column(String, primary_key=True)
-    block: Mapped[str] = mapped_column(String, nullable=False)
+    definition: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    block_versions: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False)
+
+
+class RunInputRow(Base):
+    """An external resource accessed by a worker, grouped by identity."""
+
+    __tablename__ = "run_inputs"
+
+    run_id: Mapped[str] = mapped_column(
+        ForeignKey("run_snapshots.run_id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(String, primary_key=True)
+    resource_id: Mapped[str] = mapped_column(String, primary_key=True)
     checksum: Mapped[str | None] = mapped_column(String(64))
 
 

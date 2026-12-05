@@ -7,25 +7,23 @@ import { IssueList } from '@/components/workspace/IssueList'
 
 export function ValidationDialog({ issues, onFocusIssue, onClose }: {
   issues: ValidationIssue[]
-  onFocusIssue?: (issue: ValidationIssue) => void
+  onFocusIssue: (issue: ValidationIssue) => void
   onClose: () => void
 }) {
   const movingFocusToInspector = useRef(false)
   return (
     <DialogContent finalFocus={() => !movingFocusToInspector.current}>
       <DialogHeader>
-        <DialogTitle>{onFocusIssue ? 'Fix validation errors' : 'Could not rerun snapshot'}</DialogTitle>
-        <DialogDescription>
-          {onFocusIssue ? 'Select an issue to locate the affected block, field, or port.' : 'Check the recorded dependencies below.'}
-        </DialogDescription>
+        <DialogTitle>Fix validation errors</DialogTitle>
+        <DialogDescription>Select an issue to locate the affected block, field, or port.</DialogDescription>
       </DialogHeader>
       <ScrollArea className="max-h-[55vh]">
         <div className="flex flex-col gap-1">
-          <IssueList issues={issues} onSelect={onFocusIssue && ((issue) => {
+          <IssueList issues={issues} onSelect={(issue) => {
             movingFocusToInspector.current = true
             onClose()
             onFocusIssue(issue)
-          })} />
+          }} />
         </div>
       </ScrollArea>
       <DialogFooter>

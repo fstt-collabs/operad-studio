@@ -129,9 +129,17 @@ class ArtifactStore:
         except FileNotFoundError:
             raise ArtifactNotFoundError(f"artifact {metadata.id!r} not found") from None
 
-    def read(self, artifact: ArtifactRef | str, *, limit: int | None = None) -> bytes:
+    def read(
+        self,
+        artifact: ArtifactRef | str,
+        *,
+        limit: int | None = None,
+        expected_checksum: str | None = None,
+    ) -> bytes:
         """Read a preview prefix, or read and verify the full artifact."""
         metadata = self.get_metadata(artifact)
+        if expected_checksum is not None and metadata.checksum != expected_checksum:
+            raise ArtifactIntegrityError(f"artifact {metadata.id!r} changed before it was read")
         path = self._root / "objects" / metadata.id
         try:
             if limit is not None:
@@ -143,6 +151,18 @@ class ArtifactStore:
         if hashlib.sha256(data).hexdigest() != metadata.checksum:
             raise ArtifactIntegrityError(f"artifact {metadata.id!r} failed checksum verification")
         return data
+
+    def verified_checksum(self, artifact_id: str) -> str:
+        """Verify the current artifact without loading it all into memory."""
+        metadata = self.get_metadata(artifact_id)
+        try:
+            with (self._root / "objects" / metadata.id).open("rb") as file:
+                checksum = hashlib.file_digest(file, "sha256").hexdigest()
+        except FileNotFoundError:
+            raise ArtifactNotFoundError(f"artifact {artifact_id!r} not found") from None
+        if checksum != metadata.checksum:
+            raise ArtifactIntegrityError(f"artifact {artifact_id!r} failed checksum verification")
+        return checksum
 
     def remove_files(self, artifact_ids: list[str]) -> None:
         """Remove artifact objects after their metadata rows have been deleted."""

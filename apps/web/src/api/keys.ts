@@ -5,5 +5,5 @@ export const queryKeys = {
   block: (blockId: string) => ['block', blockId] as const,
   pipeline: (pipelineId: string) => ['pipeline', pipelineId] as const,
   run: (runId: string) => ['run', runId] as const,
-  runSnapshot: (runId: string) => ['run', runId, 'snapshot'] as const,
+  runDefinition: (runId: string) => ['run', runId, 'definition'] as const,
 }

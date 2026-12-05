@@ -1,19 +1,19 @@
-"""The graph, block versions, and input identities needed to replay a run."""
+"""The definition, block versions, and external inputs used by a run."""
 
-from typing import Self
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from operad_studio.blocks.context import InputKind
-from operad_studio.pipelines.models import PipelineDefinition, WiredPipeline
+from operad_studio.pipelines.models import PipelineDefinition
+
+InputKind = Literal["data_file", "artifact"]
 
 
-class SnapshotInput(BaseModel):
+class RunInput(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     kind: InputKind
     id: str
-    block: str
     checksum: str | None
 
 
@@ -22,11 +22,4 @@ class RunSnapshot(BaseModel):
 
     definition: PipelineDefinition
     block_versions: dict[str, str]
-    inputs: tuple[SnapshotInput, ...] = ()
-
-    @classmethod
-    def capture(cls, definition: PipelineDefinition, pipeline: WiredPipeline) -> Self:
-        return cls(
-            definition=definition,
-            block_versions={step.definition.id: step.definition.version for step in pipeline.steps},
-        )
+    inputs: tuple[RunInput, ...] = ()

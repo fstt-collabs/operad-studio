@@ -128,9 +128,6 @@ export function DialogHost(props: Props) {
       {dialog?.kind === 'validation' && (
         <ValidationDialog key="validation" issues={dialog.issues} onFocusIssue={props.onFocusIssue} onClose={onClose} />
       )}
-      {dialog?.kind === 'snapshot-blocked' && (
-        <ValidationDialog key="snapshot-blocked" issues={dialog.issues} onClose={onClose} />
-      )}
       {dialog?.kind === 'shortcuts' && (
         <DialogContent key="shortcuts">
           <ShortcutsDialog />
