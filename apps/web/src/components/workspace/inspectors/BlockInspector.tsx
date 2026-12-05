@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import { CircleAlert, Copy, GitBranch, Play, Trash2 } from 'lucide-react'
-import type { ArtifactInfo, DataFileInfo } from '@/api/types'
+import type { ArtifactInfo, DataFileInfo, ValidationIssue } from '@/api/types'
 import { CodeBlock } from '@/components/common/CodeBlock'
 import { DangerButton } from '@/components/common/DangerButton'
 import { StatusBadge } from '@/components/common/StatusBadge'
@@ -9,7 +9,9 @@ import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { BlockIdentity } from '@/components/workspace/panels/BlockIdentity'
 import { InspectorSection } from '@/components/workspace/panels/InspectorSection'
+import { IssueList } from '@/components/workspace/IssueList'
 import { formatType } from '@/lib/blocks'
+import { INVALID_BLOCK_CONFIG } from '@/lib/validation'
 import type { PipelineNodeData } from '@/lib/graph'
 import { ConfigForm } from './block-forms/ConfigForm'
 import { editorFor, type BlockEditorContext } from './block-forms/registry'
@@ -18,13 +20,15 @@ type BlockInspectorProps = Pick<PipelineNodeData, 'definition' | 'config' | 'run
   nodeId: string
   files: DataFileInfo[]
   artifacts: ArtifactInfo[]
+  issues: ValidationIssue[]
   issueFocus: { field: string | null } | null
   onChange: (key: string, value: unknown) => void
   onDuplicate: () => void
   onRemove: () => void
 }
 
-export const BlockInspector = memo(function BlockInspector({ nodeId, definition, config, runStatus, runError, runOutputs, files, artifacts, issueFocus, onChange, onDuplicate, onRemove }: BlockInspectorProps) {
+export const BlockInspector = memo(function BlockInspector({ nodeId, definition, config, runStatus, runError, runOutputs, files, artifacts, issues, issueFocus, onChange, onDuplicate, onRemove }: BlockInspectorProps) {
+  const configIssues = issues.filter((issue) => issue.block === nodeId && issue.code === INVALID_BLOCK_CONFIG)
   const registration = editorFor(definition.id)
   const context: BlockEditorContext = { definition, config, files, artifacts, onChange }
   const portGroups = [
@@ -42,6 +46,14 @@ export const BlockInspector = memo(function BlockInspector({ nodeId, definition,
         </section>
 
         {runStatus && <BlockRunDetails status={runStatus} error={runError} outputs={runOutputs} />}
+
+        {configIssues.length > 0 && (
+          <Alert variant="destructive">
+            <CircleAlert aria-hidden />
+            <AlertTitle>Invalid block settings</AlertTitle>
+            <AlertDescription><IssueList issues={configIssues} /></AlertDescription>
+          </Alert>
+        )}
 
         <ConfigForm
           definition={definition}
