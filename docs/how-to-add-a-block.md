@@ -28,7 +28,7 @@ THRESHOLD = BlockDefinition.from_config_model(
 )
 ```
 
-Ids are lowercase dotted identifiers, unique in the registry. Port names are lowercase identifiers, unique per side. Set `required=False` on an input only when the runner can do its job without a link to that port.
+Ids are lowercase dotted identifiers, unique in the registry. Port names are lowercase identifiers, unique per side. Set `required=False` on an input only when the runner can do its job without a link to that port. Set `repeatable=True` on an input when it should accept any number of links; the runner then receives a list in link order, and no output can be repeatable.
 
 ## 2. Write a runner
 
