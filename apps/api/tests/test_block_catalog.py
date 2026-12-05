@@ -38,6 +38,7 @@ _BUILTIN_IDS = [
     "eval.regression_metrics",
     "export.dataset",
     "export.file",
+    "features.fit_scaler",
     "features.scale",
     "model.agglomerative_clustering",
     "model.dbscan",
