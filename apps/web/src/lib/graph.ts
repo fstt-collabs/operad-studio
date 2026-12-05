@@ -17,6 +17,12 @@ export type PipelineNodeData = {
   runOutputs?: Record<string, unknown>
   hasIssue?: boolean
   focusedPort?: { port: string; side: IssueSide }
+  inputGroups?: {
+    edges: Edge[]
+    moveSlot: (id: string, neighborId: string) => void
+    removeSlot: (id: string) => void
+    highlightSlot: (id: string | null) => void
+  }
 }
 
 export type CanvasNode = Node<PipelineNodeData, 'pipelineBlock'>
@@ -60,13 +66,15 @@ export function definitionToGraph(
     const found = byId.get(block.block)
     return found ? [createNode(block, found, index)] : []
   })
-  const edges = definition.links.map((link) => ({
-    id: `${link.source.block}:${link.source.port}->${link.target.block}:${link.target.port}`,
+  const edges: Edge[] = definition.links.map((link) => ({
+    id: link.target.slot
+      ? `slot:${link.target.block}:${link.target.port}:${link.target.slot}`
+      : `${link.source.block}:${link.source.port}->${link.target.block}:${link.target.port}`,
     source: link.source.block,
     sourceHandle: `out:${link.source.port}`,
     target: link.target.block,
     targetHandle: `in:${link.target.port}`,
-    animated: true,
+    data: link.target.slot ? { slot: link.target.slot } : undefined,
   }))
   if (positioned) return { nodes, edges }
   const positions = layoutGraph(nodes, edges)
@@ -80,10 +88,15 @@ export function graphToDefinition(name: string, nodes: CanvasNode[], edges: Edge
   const links: Link[] = edges.flatMap((edge) => {
     const sourcePort = edge.sourceHandle?.replace(/^out:/, '')
     const targetPort = edge.targetHandle?.replace(/^in:/, '')
+    const slot = edge.data?.slot
     if (!sourcePort || !targetPort) return []
     return [{
       source: { block: edge.source, port: sourcePort },
-      target: { block: edge.target, port: targetPort },
+      target: {
+        block: edge.target,
+        port: targetPort,
+        ...(typeof slot === 'string' ? { slot } : {}),
+      },
     }]
   })
   return {
@@ -153,7 +166,6 @@ export function isConnectionCompatible(
   edges: Edge[],
 ): boolean {
   if (!connection.source || !connection.target || !connection.sourceHandle || !connection.targetHandle) return false
-  if (edges.some((edge) => edge.target === connection.target && edge.targetHandle === connection.targetHandle)) return false
   const sourceNode = nodes.find((node) => node.id === connection.source)
   const targetNode = nodes.find((node) => node.id === connection.target)
   if (!sourceNode || !targetNode || sourceNode.id === targetNode.id) return false
@@ -162,6 +174,9 @@ export function isConnectionCompatible(
   const sourcePort = definitions.get(sourceNode.data.definition.id)?.outputs.find((port) => port.name === sourceName)
   const targetPort = definitions.get(targetNode.data.definition.id)?.inputs.find((port) => port.name === targetName)
   if (!sourcePort || !targetPort) return false
+  if (!targetPort.repeatable && edges.some(
+    (edge) => edge.target === connection.target && edge.targetHandle === connection.targetHandle,
+  )) return false
   return [targetPort.data_type, ...(targetPort.alternative_types ?? [])]
     .some((type) => areTypesCompatible(sourcePort.data_type, type))
 }
