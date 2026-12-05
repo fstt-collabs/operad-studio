@@ -396,7 +396,7 @@ def test_evaluation_pipeline_wiring() -> None:
                 {
                     "id": "src",
                     "block": "data.load_csv",
-                    "config": {"path": "data.csv"},
+                    "config": {"file_id": "data-file"},
                 },
                 {
                     "id": "model_train",

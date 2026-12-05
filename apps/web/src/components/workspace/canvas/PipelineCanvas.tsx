@@ -33,6 +33,7 @@ type Props = {
   progress: { done: number; total: number } | null
   resetKey: string
   portFocus: PortFocus
+  issueFocus: { block: string } | null
   onNodesChange: OnNodesChange<CanvasNode>
   onEdgesChange: OnEdgesChange<Edge>
   onConnect: (connection: Connection) => void
@@ -63,7 +64,7 @@ export function PipelineCanvas(props: Props) {
   )
 }
 
-function Canvas({ nodes, edges, validation, running, progress, resetKey, portFocus, onNodesChange, onEdgesChange, onConnect, onMoveSlot, onSelect, onRemove, onAddBlockAt, onBrowse, onImport, onLayout, onUndoLayout, canUndoLayout, edgeStyle, onToggleEdgeStyle, definitions }: Props) {
+function Canvas({ nodes, edges, validation, running, progress, resetKey, portFocus, issueFocus, onNodesChange, onEdgesChange, onConnect, onMoveSlot, onSelect, onRemove, onAddBlockAt, onBrowse, onImport, onLayout, onUndoLayout, canUndoLayout, edgeStyle, onToggleEdgeStyle, definitions }: Props) {
   const [ready, setReady] = useState(false)
   const [dropActive, setDropActive] = useState(false)
   const [highlightedSlot, setHighlightedSlot] = useState<string | null>(null)
@@ -100,14 +101,26 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
     const inputGroups = node.data.definition.inputs.some((port) => port.repeatable)
       ? { edges: slotEdges.get(node.id) ?? [], moveSlot: onMoveSlot, removeSlot, highlightSlot: setHighlightedSlot }
       : undefined
-    if (!hasIssue && !focus && !inputGroups) return node
-    return { ...node, data: { ...node.data, hasIssue, focusedPort: focus, inputGroups } }
-  }), [nodes, issueBlocks, portFocus, slotEdges, onMoveSlot, removeSlot])
+    if (!hasIssue && !focus && !issueFocus && !inputGroups) return node
+    return {
+      ...node,
+      selected: issueFocus ? issueFocus.block === node.id : node.selected,
+      data: { ...node.data, hasIssue, focusedPort: focus, inputGroups },
+    }
+  }), [nodes, issueBlocks, portFocus, issueFocus, slotEdges, onMoveSlot, removeSlot])
 
   useEffect(() => {
     if (!ready || empty) return
     void instance.fitView({ duration: 180, padding: '12%', maxZoom: 1 })
   }, [ready, resetKey, nodes.length, empty, instance])
+
+  useEffect(() => {
+    if (!ready || !issueFocus) return
+    const frame = window.requestAnimationFrame(() => {
+      void instance.fitView({ nodes: [{ id: issueFocus.block }], duration: 180, padding: '15%', maxZoom: 1 })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [ready, issueFocus, instance])
 
   function fitAfter(action: () => void) {
     action()

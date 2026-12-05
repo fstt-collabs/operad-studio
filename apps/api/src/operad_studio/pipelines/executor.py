@@ -5,12 +5,14 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from itertools import chain
+from traceback import format_exception
 from typing import Any, cast
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.registry import BlockRunnerRegistry
+from operad_studio.issues import ValidationIssue
 from operad_studio.pipelines.models import (
     BlockResult,
     PipelineRunResult,
@@ -19,6 +21,14 @@ from operad_studio.pipelines.models import (
     WiredPipeline,
 )
 from operad_studio.runs.recorder import RunRecorder
+
+
+class MissingBlockOutputsError(ValueError):
+    """A runner omitted one or more declared outputs."""
+
+    def __init__(self, message: str, ports: list[str]) -> None:
+        super().__init__(message)
+        self.ports = ports
 
 
 class PipelineExecutor:
@@ -125,9 +135,46 @@ class PipelineExecutor:
             recorder.finish_block(block_id, status=RunStatus.SKIPPED, error=reason)
             release_successors(block_id)
 
+        def fail(block_id: str, error: Exception) -> None:
+            nonlocal status
+            if status is RunStatus.SUCCEEDED:
+                status = RunStatus.FAILED
+            message = _describe(error)
+            schema = by_id[block_id].definition.config_schema
+            if isinstance(error, MissingBlockOutputsError):
+                issue = ValidationIssue(
+                    code="missing_block_output",
+                    message=str(error),
+                    block=block_id,
+                    port=error.ports[0] if len(error.ports) == 1 else None,
+                    side="output",
+                )
+            elif isinstance(error, ValidationError) and error.title == schema.get("title"):
+                details = error.errors(
+                    include_url=False, include_context=False, include_input=False
+                )
+                # Keep the full validation error in the log, and point to the first
+                # reported field in the inspector.
+                first = details[0] if details else None
+                issue = ValidationIssue(
+                    code="invalid_block_config",
+                    message=first["msg"] if first else message,
+                    block=block_id,
+                    field_path=(first["loc"] or None) if first else None,
+                )
+            else:
+                issue = ValidationIssue(
+                    code="block_execution_failed", message=message, block=block_id
+                )
+            recorder.log("".join(format_exception(error)).rstrip(), block=block_id)
+            results[block_id] = BlockResult(block=block_id, status=RunStatus.FAILED, error=message)
+            recorder.finish_block(block_id, status=RunStatus.FAILED, error=message, issue=issue)
+            for successor in successors[block_id]:
+                mark_pending(successor, f"skipped after failure in {block_id!r}")
+            release_successors(block_id)
+
         def submit(block_id: str) -> None:
             """Start one block and track its future."""
-            nonlocal status
             try:
                 step = by_id[block_id]
                 inputs = {
@@ -159,16 +206,7 @@ class PipelineExecutor:
                 recorder.start_block(block_id)
                 task = self._threads.submit(invoke)
             except Exception as error:  # setup or submission is a block failure
-                message = _describe(error)
-                if status is RunStatus.SUCCEEDED:
-                    status = RunStatus.FAILED
-                results[block_id] = BlockResult(
-                    block=block_id, status=RunStatus.FAILED, error=message
-                )
-                recorder.finish_block(block_id, status=RunStatus.FAILED, error=message)
-                for successor in successors[block_id]:
-                    mark_pending(successor, f"skipped after failure in {block_id!r}")
-                release_successors(block_id)
+                fail(block_id, error)
                 return
             in_flight[task] = block_id
             in_flight_ids.add(block_id)
@@ -182,23 +220,13 @@ class PipelineExecutor:
             return cancelled
 
         def complete(block_id: str, task: Future[Any]) -> None:
-            nonlocal status
             step = by_id[block_id]
             try:
                 produced = task.result()
                 outputs = _collect_outputs(step, produced)
                 recorded = _json_safe(outputs)
             except Exception as error:  # a runner failure is data, not control flow
-                if status is RunStatus.SUCCEEDED:
-                    status = RunStatus.FAILED
-                message = _describe(error)
-                results[block_id] = BlockResult(
-                    block=block_id, status=RunStatus.FAILED, error=message
-                )
-                recorder.finish_block(block_id, status=RunStatus.FAILED, error=message)
-                for successor in successors[block_id]:
-                    mark_pending(successor, f"skipped after failure in {block_id!r}")
-                release_successors(block_id)
+                fail(block_id, error)
             else:
                 recorder.finish_block(block_id, status=RunStatus.SUCCEEDED, outputs=recorded)
                 outputs_by_block[block_id] = outputs
@@ -264,8 +292,9 @@ def _collect_outputs(step: WiredBlock, produced: Mapping[str, Any]) -> dict[str,
     outputs = dict(produced)
     missing = [port.name for port in step.definition.outputs if port.name not in outputs]
     if missing:
-        raise ValueError(
-            f"runner for {step.definition.id!r} did not produce output(s): {', '.join(missing)}"
+        raise MissingBlockOutputsError(
+            f"runner for {step.definition.id!r} did not produce output(s): {', '.join(missing)}",
+            missing,
         )
     return outputs
 

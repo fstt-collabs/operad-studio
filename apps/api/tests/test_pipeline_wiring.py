@@ -29,6 +29,8 @@ from operad_studio.pipelines.models import PipelineDefinition
 
 def _instance(block_id: str, block: str, config: dict[str, Any] | None = None) -> dict[str, Any]:
     result: dict[str, Any] = {"id": block_id, "block": block}
+    if config is None and block in {"source", "sink"}:
+        config = {"path": f"{block_id}.csv"}
     if config is not None:
         result["config"] = config
     return result

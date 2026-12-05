@@ -72,7 +72,12 @@ class PipelineManager:
         try:
             definition = PipelineDefinition.model_validate(data)
         except ValidationError as error:
-            raise PipelineDefinitionError(f"invalid pipeline definition: {error}") from error
+            failure = PipelineDefinitionError(f"invalid pipeline definition: {error}")
+            failure.issue = ValidationIssue(
+                code="invalid_definition",
+                message=str(failure),
+            )
+            raise failure from error
         return self._wire(definition)
 
     def validate(self, data: Mapping[str, Any]) -> ValidationReport:
@@ -131,7 +136,7 @@ class PipelineManager:
             instances[instance.id] = instance
 
         definitions: dict[str, BlockDefinition] = {}
-        for instance in definition.blocks:
+        for instance in instances.values():
             try:
                 definitions[instance.id] = self._registry.get(instance.block)
             except RegistryUnknownBlockError:
@@ -143,6 +148,8 @@ class PipelineManager:
                     message=message,
                     block=instance.id,
                 )
+                continue
+            _validate_config(instance, definitions[instance.id], issues)
 
         bindings: dict[str, dict[tuple[str, str | None], InputBinding]] = {
             instance.id: {} for instance in definition.blocks
@@ -310,6 +317,33 @@ class PipelineManager:
         return WiredPipeline(name=definition.name, steps=steps)
 
 
+def _validate_config(
+    instance: BlockInstance,
+    definition: BlockDefinition,
+    issues: list[ValidationIssue] | None,
+) -> None:
+    model = definition.config_model
+    if model is None:
+        return
+    try:
+        model.model_validate(instance.config)
+    except ValidationError as error:
+        for detail in error.errors(include_input=False, include_context=False):
+            issue = ValidationIssue(
+                code="invalid_block_config",
+                message=detail["msg"],
+                block=instance.id,
+                field_path=detail["loc"] or None,
+            )
+            if issues is None:
+                failure = PipelineDefinitionError(
+                    f"invalid configuration for {instance.id!r}: {issue.message}"
+                )
+                failure.issue = issue
+                raise failure from error
+            issues.append(issue)
+
+
 def _problem(
     *,
     issues: list[ValidationIssue] | None,
@@ -323,6 +357,7 @@ def _problem(
 ) -> None:
     """Raise ``error`` in strict mode, or append a structured issue in draft mode."""
     if issues is None:
+        error.issue = ValidationIssue(code=code, message=message, block=block, port=port, side=side)
         raise error
     issues.append(
         ValidationIssue(
