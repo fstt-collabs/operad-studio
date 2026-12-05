@@ -11,7 +11,7 @@ test('a linked draft uses its upstream columns and can reopen and replay the exa
   await expect(column).toHaveValue('energy')
   await page.getByRole('button', { name: 'Suggest columns for Column' }).click()
   await expect(page.getByText('energy.csv', { exact: true })).toBeVisible()
-  await page.getByRole('textbox', { name: 'Filter columns' }).fill('temp')
+  await page.getByRole('searchbox', { name: 'Filter columns' }).fill('temp')
   await page.getByRole('button', { name: 'temperature', exact: true }).click()
   await expect(column).toHaveValue('temperature')
 
