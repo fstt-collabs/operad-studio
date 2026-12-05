@@ -23,9 +23,21 @@ test('a missing connection warns before a draft run and links back to the block'
 test('a config issue focuses the affected field in the inspector', async ({ page, request }) => {
   const { projectId, fileId } = await projectWithEnergyFile(request, 'Pipeline errors')
   const pipelineId = await addPipeline(request, projectId, fileId, { name: 'Invalid training target', config: {} })
+  const headers = Promise.withResolvers<void>()
+  await page.route(/\/api\/data-files\/[^/]+\/columns\?/, async (route) => {
+    await headers.promise
+    await route.continue()
+  })
   await openPipeline(page, projectId, pipelineId)
   await page.keyboard.press('Control+Enter')
   const validation = page.getByRole('dialog', { name: 'Fix validation errors' })
-  await validation.getByRole('button', { name: /target/i }).click()
-  await expect(page.getByRole('textbox', { name: 'Target', exact: true })).toBeFocused()
+  const target = page.getByRole('textbox', { name: 'Target', exact: true })
+  try {
+    await validation.getByRole('button', { name: /target/i }).click()
+    await expect(target).toBeFocused()
+  } finally {
+    headers.resolve()
+  }
+  await expect(page.getByRole('button', { name: 'Suggest columns for Target' })).toBeVisible()
+  await expect(target).toBeFocused()
 })

@@ -148,7 +148,7 @@ function ConfigField({ entry, columnSchema, editor, config, files, artifacts, on
       />
     )
   const multiple = spec.kind === 'array' && spec.itemsType === 'string'
-  const suggest = columnSchema && columnSchema.columns.length > 0 && (spec.kind === 'text' || multiple)
+  const columnControl = spec.kind === 'text' || multiple
   const hasDefault = 'default' in spec.raw
   const resettable = hasDefault && JSON.stringify(value) !== JSON.stringify(spec.raw.default)
   return (
@@ -158,16 +158,18 @@ function ConfigField({ entry, columnSchema, editor, config, files, artifacts, on
       resettable={resettable}
       onReset={() => setValue(spec.raw.default)}
     >
-      {suggest ? (
+      {columnControl ? (
         <div className="flex items-start gap-1.5">
           <div className="min-w-0 flex-1">{control}</div>
-          <ColumnSuggestions
-            label={displaySpec.label}
-            schema={columnSchema}
-            value={value}
-            multiple={multiple}
-            onChange={setValue}
-          />
+          {columnSchema && columnSchema.columns.length > 0 && (
+            <ColumnSuggestions
+              label={displaySpec.label}
+              schema={columnSchema}
+              value={value}
+              multiple={multiple}
+              onChange={setValue}
+            />
+          )}
         </div>
       ) : control}
     </FieldShell>
