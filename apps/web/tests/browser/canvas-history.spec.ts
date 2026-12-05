@@ -113,3 +113,25 @@ test('undoing a settings change restores the saved state and redo makes it dirty
   await node(page, 'output').click()
   await expect(page.getByRole('textbox', { name: 'Target', exact: true })).toHaveValue('hours')
 })
+
+test('undo restores positions before auto-layout and redo reapplies the layout', async ({ page, request }) => {
+  const { projectId, fileId } = await projectWithEnergyFile(request)
+  const pipelineId = await addPipeline(request, projectId, fileId, { name: 'Layout history' })
+  await openPipeline(page, projectId, pipelineId)
+  const positions = () => page.locator('.react-flow__node').evaluateAll(
+    (nodes) => nodes.map((item) => (item as HTMLElement).style.transform),
+  )
+  await expect(canvasLinks(page)).toHaveCount(1)
+  const saved = await positions()
+  await page.getByRole('button', { name: 'Auto-layout' }).click()
+  await expect.poll(positions).not.toEqual(saved)
+  const arranged = await positions()
+
+  const { undo, redo } = canvasHistory(page)
+  await undo.click()
+  await expect.poll(positions).toEqual(saved)
+  await expect(undo).toBeDisabled()
+  await redo.click()
+  await expect.poll(positions).toEqual(arranged)
+  await expect(canvasLinks(page)).toHaveCount(1)
+})
