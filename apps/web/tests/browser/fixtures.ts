@@ -53,6 +53,17 @@ export function node(page: Page, id: string) {
   return page.locator(`.react-flow__node[data-id="${id}"]`)
 }
 
+export function canvasHistory(page: Page) {
+  return {
+    undo: page.getByRole('button', { name: 'Undo canvas edit' }),
+    redo: page.getByRole('button', { name: 'Redo canvas edit' }),
+  }
+}
+
+export function canvasLinks(page: Page) {
+  return page.locator('.react-flow__edge')
+}
+
 export async function openPipeline(page: Page, projectId: string, pipelineId: string, runId?: string) {
   await page.goto(`/#/projects/${projectId}?pipeline=${pipelineId}${runId ? `&run=${runId}` : ''}`)
   await expect(node(page, 'source')).toBeVisible()
