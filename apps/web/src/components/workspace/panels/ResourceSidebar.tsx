@@ -1,10 +1,9 @@
 import { memo, type ReactNode } from 'react'
-import { ArrowUpRight, ChartNoAxesColumn, ChevronRight, Download, FileText, GitBranch, Link2, Package, Pencil, Play, Plus, Table2, Trash2, Upload, type LucideIcon } from 'lucide-react'
+import { ArrowUpRight, ChartNoAxesColumn, CheckCircle2, ChevronRight, CircleDashed, CircleX, Download, FileText, GitBranch, Link2, LoaderCircle, Package, Pencil, Play, Plus, Table2, Trash2, TriangleAlert, Upload, type LucideIcon } from 'lucide-react'
 import { api } from '@/api/client'
-import type { ArtifactInfo, DataFileInfo, PipelineInfo, ProjectContext, RunSummary } from '@/api/types'
+import type { ArtifactInfo, DataFileInfo, PipelineInfo, ProjectContext, RunStatus, RunSummary } from '@/api/types'
 import { EmptyState } from '@/components/common/EmptyState'
 import { PanelHeader } from '@/components/common/PanelHeader'
-import { StatusBadge } from '@/components/common/StatusBadge'
 import type { ResourceSection } from '@/components/workspace/types'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -178,13 +177,15 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
                       icon={Play}
                       title={title}
                       hint={formatDateTime(run.started_at, 'Not started')}
-                      subtitle={<ResourceMetadata items={[
-                        formatRelative(run.started_at, { fallback: 'Queued' }),
-                        plural(artifactsByRun.get(run.id)?.length ?? 0, 'artifact'),
-                      ]} />}
+                      subtitle={formatRelative(run.started_at, { fallback: 'Queued' })}
                       active={activeRunId === run.id}
                       onClick={() => onOpenRun(run)}
-                      actions={<StatusBadge status={run.status} />}
+                      actions={
+                        <RunIndicators
+                          status={run.status}
+                          artifacts={artifactsByRun.get(run.id)?.length ?? 0}
+                        />
+                      }
                     />
                   ))}
                 </ItemGroup>
@@ -259,6 +260,34 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
     </aside>
   )
 })
+
+const statusIndicators: Record<RunStatus, { icon: LucideIcon; label: string; className: string }> = {
+  pending: { icon: CircleDashed, label: 'Pending', className: 'text-muted-foreground' },
+  running: { icon: LoaderCircle, label: 'Running', className: 'animate-spin text-primary' },
+  succeeded: { icon: CheckCircle2, label: 'Succeeded', className: 'text-success' },
+  failed: { icon: TriangleAlert, label: 'Failed', className: 'text-destructive' },
+  cancelled: { icon: CircleX, label: 'Cancelled', className: 'text-muted-foreground' },
+  skipped: { icon: CircleDashed, label: 'Skipped', className: 'text-muted-foreground' },
+}
+
+function RunIndicators({ status, artifacts }: { status: RunStatus; artifacts: number }) {
+  const { icon: StatusIcon, label, className } = statusIndicators[status]
+  return (
+    <span className="flex min-w-7 shrink-0 flex-col items-end gap-1">
+      <span title={label} aria-label={`Run ${label}`} className={className}>
+        <StatusIcon aria-hidden className="size-3.5" />
+      </span>
+      <span
+        className="flex items-center gap-0.5 text-xs leading-none text-muted-foreground tabular-nums"
+        title={`${artifacts} ${artifacts === 1 ? 'artifact' : 'artifacts'}`}
+        aria-label={`${artifacts} ${artifacts === 1 ? 'artifact' : 'artifacts'}`}
+      >
+        <Package aria-hidden className="size-3" />
+        <span>{artifacts}</span>
+      </span>
+    </span>
+  )
+}
 
 function ResourceMetadata({ items }: { items: [string, string] }) {
   return (
