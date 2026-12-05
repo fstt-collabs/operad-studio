@@ -10,6 +10,37 @@ const PRESERVES_COLUMNS = new Set([
   'data.train_test_split', 'data.k_fold_split', 'features.scale',
 ])
 
+function configuredColumns(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || !value.every((column): column is string => typeof column === 'string')) return undefined
+  return value
+}
+
+function transformColumns(instance: BlockInstance, columns: string[]): string[] | undefined {
+  const config = instance.config
+  switch (instance.block) {
+    case 'data.select_columns':
+    case 'data.drop_columns': {
+      const affected = configuredColumns(config.columns)
+      if (!affected?.length || affected.some((column) => !columns.includes(column))) return undefined
+      return instance.block === 'data.select_columns' ? affected : columns.filter((column) => !affected.includes(column))
+    }
+    case 'data.rename_columns': {
+      const mapping = config.mapping
+      if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping)) return undefined
+      const entries = Object.entries(mapping)
+      if (entries.some(([old, name]) => !columns.includes(old) || typeof name !== 'string' || name.length === 0)) return undefined
+      const names = new Map<string, unknown>(entries)
+      const result = columns.map((column) => {
+        const name = names.get(column)
+        return typeof name === 'string' ? name : column
+      })
+      return new Set(result).size === result.length ? result : undefined
+    }
+    default:
+      return undefined
+  }
+}
+
 function loaderFor({ block, config }: BlockInstance): DatasetLoader | undefined {
   switch (block) {
     case 'data.load_csv':
@@ -60,8 +91,19 @@ export function planInputSchemas(
       const source = { file, loader, key: JSON.stringify([file.id, file.checksum, loader]) }
       return { sources: [source], columns: (get) => get(source) }
     }
-    if (!PRESERVES_COLUMNS.has(instance.block)) return undefined
-    return traceInput(instance.id, 'data', new Set([...visiting, instance.id]))
+    const ancestors = new Set([...visiting, instance.id])
+    if (PRESERVES_COLUMNS.has(instance.block)) return traceInput(instance.id, 'data', ancestors)
+    if (port.port !== 'data' || !['data.select_columns', 'data.drop_columns', 'data.rename_columns'].includes(instance.block)) {
+      return undefined
+    }
+    const source = traceInput(instance.id, 'data', ancestors)
+    return source && {
+      sources: source.sources,
+      columns: (get) => {
+        const columns = source.columns(get)
+        return columns && transformColumns(instance, columns)
+      },
+    }
   }
 
   const result = new Map<string, SchemaPlan>()
