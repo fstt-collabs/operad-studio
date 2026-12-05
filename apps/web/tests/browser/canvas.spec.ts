@@ -42,3 +42,43 @@ test('keyboard deletion and inspector removal share the edit history', async ({ 
   await expect(output).toBeVisible()
   await expect(page.locator('.react-flow__edge')).toHaveCount(1)
 })
+
+test('an edge can be removed independently using its context menu', async ({ page, request }) => {
+  const { projectId, fileId } = await projectWithEnergyFile(request)
+  const pipelineId = await addPipeline(request, projectId, fileId, { name: 'Energy overview' })
+  await openPipeline(page, projectId, pipelineId)
+  await node(page, 'source').click()
+  const edge = page.locator('.react-flow__edge')
+  const middle = await edge.locator('path.react-flow__edge-interaction').evaluate((path: SVGPathElement) => {
+    const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM()!)
+    return { x: point.x, y: point.y }
+  })
+  await page.mouse.click(middle.x, middle.y, { button: 'right' })
+  await page.getByRole('menuitem', { name: 'Delete connection' }).click()
+  await expect(edge).toHaveCount(0)
+  await expect(page.locator('.react-flow__node')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Undo canvas edit' }).click()
+  await expect(edge).toHaveCount(1)
+})
+
+test('one undo restores the position before a multi-step drag', async ({ page, request }) => {
+  const { projectId, fileId } = await projectWithEnergyFile(request)
+  const pipelineId = await addPipeline(request, projectId, fileId, { name: 'Energy overview' })
+  await openPipeline(page, projectId, pipelineId)
+  const source = node(page, 'source')
+  await source.click()
+  const position = () => source.evaluate((element) => element.style.transform)
+  const original = await position()
+  const bounds = await source.boundingBox()
+  if (!bounds) throw new Error('Source block has no position')
+  const x = bounds.x + bounds.width / 2
+  const y = bounds.y + 15
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 65, y + 50, { steps: 8 })
+  await page.mouse.up()
+  await expect.poll(position).not.toBe(original)
+  await page.getByRole('button', { name: 'Undo canvas edit' }).click()
+  await expect.poll(position).toBe(original)
+  await expect(page.getByRole('button', { name: 'Undo canvas edit' })).toBeDisabled()
+})
