@@ -27,6 +27,7 @@ from operad_studio.blocks.context import BlockContext
 from operad_studio.migrations.runner import migrate
 from operad_studio.paths import get_paths
 from operad_studio.pipelines import PipelineExecutor, PipelineManager, RunStatus, WiredPipeline
+from operad_studio.runs.events import RunFinished
 from operad_studio.runs.models import RunRecord
 from operad_studio.runs.pipeline_process import PipelineProcessCall
 from operad_studio.runs.supervisor import RunSupervisor, _ActiveRun
@@ -67,6 +68,10 @@ def _runner_factory(
     *runners: tuple[str, Callable[..., Mapping[str, Any]]],
 ) -> _RunnerFactory:
     return _RunnerFactory(runners)
+
+
+def _broken_registry() -> BlockRunnerRegistry:
+    raise RuntimeError("registry initialization failed")
 
 
 class _NoopCall:
@@ -419,6 +424,32 @@ def test_cancelling_one_run_leaves_another_running(tmp_path: Path) -> None:
 
         assert _wait_for(supervisor, stuck_id, _finished).status is RunStatus.CANCELLED
         assert _wait_for(supervisor, fine_id, _finished).status is RunStatus.SUCCEEDED
+    finally:
+        supervisor.shutdown(wait=True)
+
+
+def test_worker_failure_keeps_the_child_traceback() -> None:
+    pipeline = _pipeline(
+        _registry(_definition("local", outputs=(Port(name="value", data_type=ANY),))),
+        "local",
+        [{"id": "only", "block": "local"}],
+        [],
+    )
+    supervisor = _supervisor(registry_factory=_broken_registry)
+    try:
+        run_id = supervisor.start(pipeline)
+        record = _wait_for(supervisor, run_id, _finished, timeout=60)
+
+        assert record.status is RunStatus.FAILED
+        assert record.block("only").status is RunStatus.SKIPPED
+        traceback = record.logs[-1].message
+        assert "in _broken_registry" in traceback
+        assert "RuntimeError: registry initialization failed" in traceback
+        finished = supervisor.store.events(run_id)[-1]
+        assert isinstance(finished, RunFinished)
+        assert finished.issue is not None
+        assert finished.issue.code == "run_worker_failed"
+        assert finished.issue.block is None
     finally:
         supervisor.shutdown(wait=True)
 

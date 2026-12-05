@@ -252,13 +252,19 @@ def test_finalize_failed_reports_a_worker_crash() -> None:
         run.blocks[0].status = RunStatus.RUNNING
         session.commit()
 
-    assert store.finalize_failed("crashed", "worker exited") is True
+    assert store.finalize_failed("crashed", "worker exited", log_message="original traceback")
 
     record = store.get("crashed")
     assert record is not None
     assert record.status is RunStatus.FAILED
     assert record.block("first").status is RunStatus.FAILED
     assert record.block("first").error == "worker exited"
+    assert record.logs[-1].message == "original traceback"
+    finished = store.events("crashed")[-1]
+    assert isinstance(finished, RunFinished)
+    assert finished.issue is not None
+    assert finished.issue.code == "run_worker_failed"
+    assert finished.issue.block is None
     assert store.finalize("unknown", RunStatus.FAILED, "gone") is False
 
 
