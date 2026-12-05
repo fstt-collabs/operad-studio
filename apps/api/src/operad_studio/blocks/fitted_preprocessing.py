@@ -6,7 +6,7 @@ import pickle
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sklearn.preprocessing import StandardScaler
 
 from operad_studio.blocks.context import BlockContext
@@ -21,6 +21,13 @@ class FitScalerConfig(BaseModel):
         min_length=1,
         description="Numeric feature columns to scale. Leave the target column out.",
     )
+
+    @field_validator("columns")
+    @classmethod
+    def _unique_columns(cls, columns: list[str]) -> list[str]:
+        if len(set(columns)) != len(columns):
+            raise ValueError("columns contain duplicate feature names")
+        return columns
 
 
 FIT_SCALER = BlockDefinition.from_config_model(
@@ -51,8 +58,8 @@ def run_fit_scaler(
     frame = data.frame
     if frame.empty:
         raise ValueError("fitting a scaler requires a dataset with rows and feature columns")
-    if not frame.columns.is_unique or len(set(settings.columns)) != len(settings.columns):
-        raise ValueError("features contain duplicate column names")
+    if not frame.columns.is_unique:
+        raise ValueError("training data contains duplicate column names")
     missing = [name for name in settings.columns if name not in frame.columns]
     if missing:
         raise ValueError(f"missing feature columns: {', '.join(missing)}")
