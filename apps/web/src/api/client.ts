@@ -47,6 +47,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
         if (typeof rawDetail === 'string') {
           message = rawDetail
           detail = rawDetail
+        } else if (
+          rawDetail && typeof rawDetail === 'object' &&
+          'message' in rawDetail && typeof rawDetail.message === 'string'
+        ) {
+          message = rawDetail.message
+          detail = message
         } else if (Array.isArray(rawDetail)) {
           message = rawDetail.map((d: { msg?: string }) => d.msg ?? JSON.stringify(d)).join(', ')
           detail = message
