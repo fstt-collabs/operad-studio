@@ -64,3 +64,18 @@ test('moving a repeatable input preserves its slot ids and its undo order', asyn
   await expect(labels).toHaveText(['beta.model', 'alpha.model'])
   await expect(page.locator('.react-flow__edge[data-id="slot:comparison:models:beta-slot"]')).toHaveCount(1)
 })
+
+test('removing one repeatable slot can be undone independently', async ({ page, request }) => {
+  const group = await openComparison(page, request)
+  const labels = page.getByLabel('Connection order').locator('li [title]')
+  await group.click()
+  await page.getByRole('button', { name: 'Remove slot 1' }).click()
+  await expect(labels).toHaveText(['beta.model'])
+  await expect(group).toHaveAccessibleName('models: 1 connection')
+
+  await page.keyboard.press('Escape')
+  await canvasHistory(page).undo.click()
+  await group.click()
+  await expect(labels).toHaveText(['alpha.model', 'beta.model'])
+  await expect(group).toHaveAccessibleName('models: 2 connections')
+})
