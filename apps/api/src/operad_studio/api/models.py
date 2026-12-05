@@ -127,6 +127,19 @@ class PipelineRun(Base):
     )
 
 
+class RunSnapshotInput(Base):
+    """An external file or artifact observed by a snapshot's worker."""
+
+    __tablename__ = "run_snapshot_inputs"
+    run_id: Mapped[str] = mapped_column(
+        ForeignKey("pipeline_runs.id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(String, primary_key=True)
+    input_id: Mapped[str] = mapped_column(String, primary_key=True)
+    block: Mapped[str] = mapped_column(String, nullable=False)
+    checksum: Mapped[str | None] = mapped_column(String(64))
+
+
 class BlockRun(Base):
     """Observed outcome of one block instance within a pipeline run."""
 
