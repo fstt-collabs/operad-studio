@@ -15,6 +15,8 @@ from operad_studio.blocks import (
     builtin_runner_registry,
 )
 from operad_studio.pipelines import PipelineExecutor, PipelineManager, RunStatus, WiredPipeline
+from operad_studio.runs.events import BlockFailed, RunEvent
+from operad_studio.runs.recorder import RunRecorder
 
 
 def _instance(block_id: str, block: str, config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -149,23 +151,32 @@ def test_runner_failure_is_reported_per_block_and_downstream_is_skipped() -> Non
 
 def test_missing_runner_is_reported_per_block() -> None:
     pipeline = _wired(builtin_registry(), [_instance("load", "source")], [])
+    events: list[RunEvent] = []
+    recorder = RunRecorder(observers=[events.append])
 
-    run = PipelineExecutor(BlockRunnerRegistry()).run(pipeline)
+    run = PipelineExecutor(BlockRunnerRegistry()).run(pipeline, recorder=recorder)
 
     assert run.status is RunStatus.FAILED
     assert run.results[0].status is RunStatus.FAILED
     assert "UnknownRunnerError" in str(run.results[0].error)
     assert "source" in str(run.results[0].error)
+    (failure,) = (event for event in events if isinstance(event, BlockFailed))
+    assert failure.issue is not None
+    assert failure.issue.code == "block_execution_failed"
+    assert failure.issue.block == "load"
+    assert "Traceback (most recent call last)" in recorder.record.block("load").logs[0].message
 
 
 @pytest.mark.parametrize(
-    ("produced", "expected"),
+    ("produced", "expected", "code", "port", "side"),
     [
-        (42, "instead of a mapping"),
-        ({}, "did not produce output(s): value"),
+        (42, "instead of a mapping", "block_execution_failed", None, None),
+        ({}, "did not produce output(s): value", "missing_block_output", "value", "output"),
     ],
 )
-def test_invalid_runner_outputs_are_reported(produced: Any, expected: str) -> None:
+def test_invalid_runner_outputs_are_reported(
+    produced: Any, expected: str, code: str, port: str | None, side: str | None
+) -> None:
     def bad_runner(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Any:
         return produced
 
@@ -174,21 +185,32 @@ def test_invalid_runner_outputs_are_reported(produced: Any, expected: str) -> No
     producer, _ = _value_blocks()
     pipeline = _wired(_registry(producer), [_instance("only", "producer")], [])
 
-    run = PipelineExecutor(runners).run(pipeline)
+    events: list[RunEvent] = []
+    recorder = RunRecorder(observers=[events.append])
+    run = PipelineExecutor(runners).run(pipeline, recorder=recorder)
 
     assert run.status is RunStatus.FAILED
     assert run.results[0].status is RunStatus.FAILED
     assert expected in str(run.results[0].error)
+    (failure,) = (event for event in events if isinstance(event, BlockFailed))
+    assert failure.issue is not None
+    assert (failure.issue.code, failure.issue.port, failure.issue.side) == (code, port, side)
 
 
 def test_failed_config_validation_is_reported_per_block() -> None:
     pipeline = _wired(builtin_registry(), [_instance("load", "source", {})], [])
+    recorder = RunRecorder()
 
-    run = PipelineExecutor(builtin_runner_registry()).run(pipeline)
+    run = PipelineExecutor(builtin_runner_registry()).run(pipeline, recorder=recorder)
 
     assert run.status is RunStatus.FAILED
     assert run.results[0].status is RunStatus.FAILED
     assert "ValidationError" in str(run.results[0].error)
+    issue = recorder.record.blocks[0].issue
+    assert issue is not None
+    assert issue.code == "invalid_block_config"
+    assert issue.block == "load"
+    assert issue.field_path == ("path",)
 
 
 def test_cancellation_before_a_block_skips_all_blocks() -> None:
