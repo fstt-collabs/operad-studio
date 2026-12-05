@@ -219,7 +219,6 @@ function WorkspaceLayout() {
         selectedNode={ws.selectedNode}
         onNewPipeline={ws.newPipeline}
         onRenamePipeline={ws.renamePipeline}
-        onStartRun={(draft) => void (draft ? ws.runDraft() : ws.proceedWithRun())}
         onRenameProject={ws.renameProjectByName}
         onRequestDeleteProject={ws.requestDeleteProject}
         onCancelRuns={ws.cancelRuns}
