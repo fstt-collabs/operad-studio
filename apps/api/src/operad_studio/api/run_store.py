@@ -33,6 +33,7 @@ from operad_studio.runs.events import (
 )
 from operad_studio.runs.models import BlockRunRecord, LogEntry, RunRecord
 from operad_studio.runs.recorder import RunObserver, RunRecorder
+from operad_studio.runs.snapshots import RunSnapshot
 from operad_studio.status import RunStatus
 
 _INTERRUPTED = "Run interrupted by application restart"
@@ -123,8 +124,10 @@ class RunStore:
         *,
         project_id: str | None = None,
         pipeline_id: str | None = None,
+        snapshot: RunSnapshot | None = None,
     ) -> None:
         """Insert a pending run with one pending block row per block instance."""
+        payload = snapshot.model_dump(mode="json", exclude={"inputs"}) if snapshot else None
         with self._sessions() as session:
             session.add(
                 PipelineRun(
@@ -132,6 +135,7 @@ class RunStore:
                     project_id=project_id,
                     pipeline=pipeline,
                     pipeline_id=pipeline_id,
+                    snapshot=payload,
                     status=RunStatus.PENDING,
                 )
             )
@@ -145,6 +149,15 @@ class RunStore:
                     )
                 )
             session.commit()
+
+    def snapshot(self, run_id: str) -> tuple[RunSnapshot | None, str | None, str | None] | None:
+        """Load a run's snapshot and its current project and pipeline association."""
+        with self._sessions() as session:
+            run = session.get(PipelineRun, run_id)
+            if run is None:
+                return None
+            snapshot = RunSnapshot.model_validate(run.snapshot) if run.snapshot is not None else None
+            return snapshot, run.project_id, run.pipeline_id
 
     def observer(self, recorder: RunRecorder) -> RunObserver:
         """Return an observer that persists every event from ``recorder``."""
