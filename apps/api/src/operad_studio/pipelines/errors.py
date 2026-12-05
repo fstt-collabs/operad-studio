@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from operad_studio.issues import ValidationIssue
+
 
 class PipelineDefinitionError(ValueError):
     """Base class for invalid pipeline definitions."""
+
+    issue: ValidationIssue | None = None
 
 
 class DuplicateBlockInstanceError(PipelineDefinitionError):

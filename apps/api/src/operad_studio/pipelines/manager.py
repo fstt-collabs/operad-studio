@@ -72,7 +72,12 @@ class PipelineManager:
         try:
             definition = PipelineDefinition.model_validate(data)
         except ValidationError as error:
-            raise PipelineDefinitionError(f"invalid pipeline definition: {error}") from error
+            failure = PipelineDefinitionError(f"invalid pipeline definition: {error}")
+            failure.issue = ValidationIssue(
+                code="invalid_definition",
+                message=str(failure),
+            )
+            raise failure from error
         return self._wire(definition)
 
     def validate(self, data: Mapping[str, Any]) -> ValidationReport:
@@ -323,6 +328,7 @@ def _problem(
 ) -> None:
     """Raise ``error`` in strict mode, or append a structured issue in draft mode."""
     if issues is None:
+        error.issue = ValidationIssue(code=code, message=message, block=block, port=port, side=side)
         raise error
     issues.append(
         ValidationIssue(

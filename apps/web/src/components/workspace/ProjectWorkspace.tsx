@@ -121,6 +121,7 @@ function WorkspaceLayout() {
                   progress={runInfo ? { done: runInfo.done, total: runInfo.total } : null}
                   resetKey={ws.pipelineId ?? 'new'}
                   portFocus={ws.portFocus}
+                  issueFocus={ws.issueFocus}
                   onNodesChange={ws.onNodesChange}
                   onEdgesChange={ws.onEdgesChange}
                   onConnect={ws.connect}
@@ -156,6 +157,7 @@ function WorkspaceLayout() {
                   onToggle={ws.toggleBottomCollapsed}
                   onClose={ws.hideBottom}
                   onFocusIssue={ws.focusIssue}
+                  canFocusRunBlock={ws.canFocusRunBlock}
                 />
               )}
               {!ws.bottomOpen && (
@@ -180,6 +182,7 @@ function WorkspaceLayout() {
                   selectedNode={ws.selectedNode}
                   selectedEdge={ws.selectedEdge}
                   selectedSlot={ws.selectedSlot}
+                  issueFocus={ws.issueFocus}
                   onAddBlock={ws.addBlock}
                   onUpdateConfig={ws.updateConfig}
                   onRemove={ws.removeSelection}
