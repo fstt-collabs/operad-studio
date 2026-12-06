@@ -60,3 +60,27 @@ def _expected_outcome(run: RunRecord, example: Example) -> bool:
 class CompletedExample:
     run_id: str
     artifacts: dict[ArtifactOutput, str]
+
+
+class ExampleRuns:
+    def __init__(self, supervisor: RunSupervisor, artifacts: ArtifactStore):
+        self.supervisor = supervisor
+        self.store = supervisor.store
+        self.artifacts = artifacts
+
+    def _matching_result(self, run: RunRecord, example: Example) -> CompletedExample | None:
+        if not _expected_outcome(run, example):
+            return None
+        if any(not (get_paths().outputs / name).is_file() for name in example.exports):
+            return None
+        artifacts = {
+            (artifact.block, artifact.kind): artifact.id
+            for artifact in self.store.artifacts(run.id) or ()
+        }
+        matched = {}
+        for output in example.artifacts:
+            artifact_id = artifacts.get(output)
+            if artifact_id is None:
+                return None
+            matched[output] = artifact_id
+        return CompletedExample(run.id, matched)
