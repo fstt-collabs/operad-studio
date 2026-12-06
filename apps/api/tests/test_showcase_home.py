@@ -136,3 +136,13 @@ def test_showcase_ignores_inherited_directory_override(
     configure_showcase(target)
     assert getattr(get_paths(), directory) == target / directory
     assert not (tmp_path / "outside").exists()
+
+
+def test_showcase_clears_lowercase_database_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(os, "environ", dict(os.environ))
+    monkeypatch.setenv("database_url", "sqlite:///private.db")
+    configure_showcase(tmp_path)
+    assert "database_url" not in os.environ
+    assert os.environ["DATABASE_URL"] == get_paths().database_url
