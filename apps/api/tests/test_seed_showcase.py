@@ -64,3 +64,23 @@ def test_empty_projects_have_no_related_records(seeded_home: Path, table: str) -
             JOIN projects AS project ON child.project_id = project.id
             WHERE project.name LIKE 'Seed: Empty %'""",
     )
+
+
+@pytest.mark.parametrize(
+    ("project", "count"),
+    [
+        ("Seed: Energy analysis", 3),
+        ("Seed: Delivery analysis", 3),
+        ("Seed: Pipeline errors", 4),
+        ("Seed: Test blocks", 3),
+    ],
+)
+def test_substantive_pipeline_counts(seeded_home: Path, project: str, count: int) -> None:
+    rows = query(
+        seeded_home,
+        """SELECT pipeline.id FROM pipelines AS pipeline
+           JOIN projects AS project ON pipeline.project_id = project.id
+           WHERE project.name = ?""",
+        project,
+    )
+    assert len(rows) == count
