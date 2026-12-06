@@ -23,6 +23,7 @@ def test_node_keeps_layout_parameters_out_of_block_config() -> None:
     ("example", "issue"),
     [
         (defective.missing_connection("fixture"), "missing_required_input"),
+        (defective.incompatible_connection("fixture"), "incompatible_types"),
     ],
 )
 def test_invalid_example_has_the_intended_editor_diagnostic(example, issue: str) -> None:
