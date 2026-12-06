@@ -293,3 +293,24 @@ def test_visualization_pipeline_wiring() -> None:
         "scatter_plot",
         "export_plot",
     ]
+
+
+def test_histogram_box_and_bar_reject_all_missing_values(context: BlockContext) -> None:
+    missing = Dataset(pd.DataFrame({"x": [float("nan"), float("nan")]}))
+    with pytest.raises(ValueError, match="non-missing"):
+        run_histogram(
+            config={"column": "x"}, inputs={"data": missing}, context=context, log=lambda _: None
+        )
+    with pytest.raises(ValueError, match="non-missing"):
+        run_box(
+            config={"column": "x"}, inputs={"data": missing}, context=context, log=lambda _: None
+        )
+
+    grouped_missing = Dataset(pd.DataFrame({"g": ["a", "b"], "x": [float("nan"), float("nan")]}))
+    with pytest.raises(ValueError, match="finite"):
+        run_bar(
+            config={"x_col": "g", "y_col": "x"},
+            inputs={"data": grouped_missing},
+            context=context,
+            log=lambda _: None,
+        )
