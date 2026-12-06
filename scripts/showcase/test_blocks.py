@@ -21,3 +21,16 @@ def ordered_numbers() -> Example:
             wire("prefix.value", "collector.prefix"),
         ),
     )
+
+
+def quick_timer() -> Example:
+    return Example(
+        pipeline(
+            "Quick pass-through timer",
+            (
+                node("number", "test.number", 0, value=42),
+                node("timer", "test.sleep", 1, seconds=0.1),
+            ),
+            wire("number.value", "timer.value"),
+        ),
+    )
