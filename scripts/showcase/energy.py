@@ -19,3 +19,19 @@ CSV = b"""temperature,hours,energy
 19,3,20
 30,8,52
 """
+
+
+def overview(file_id: str) -> Example:
+    return Example(
+        pipeline(
+            "Energy overview",
+            (
+                csv_source(file_id),
+                node("scatter", "viz.scatter", 1, x_col="temperature", y_col="energy"),
+                node("histogram", "viz.histogram", 1, 1, column="energy", bins=5),
+            ),
+            wire("source.data", "scatter.data"),
+            wire("source.data", "histogram.data"),
+        ),
+        artifacts=(("scatter", "plot"), ("histogram", "plot")),
+    )
