@@ -1,0 +1,44 @@
+"""Validate showcase examples and retain matching run history."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from time import monotonic, sleep
+
+from operad_studio.api.run_store import RunStore
+from operad_studio.api.schemas import PipelineDetail
+from operad_studio.artifacts.store import ArtifactStore
+from operad_studio.paths import get_paths
+from operad_studio.pipelines import PipelineManager
+from operad_studio.pipelines.errors import PipelineDefinitionError
+from operad_studio.pipelines.models import WiredPipeline
+from operad_studio.runs.models import RunRecord
+from operad_studio.runs.supervisor import RunSupervisor
+from operad_studio.status import RunStatus
+
+from scripts.showcase.examples import ArtifactOutput, Example
+from scripts.showcase.home import ShowcaseError
+
+
+def validate(example: Example, manager: PipelineManager) -> WiredPipeline | None:
+    try:
+        wired = manager.parse(example.definition.model_dump(mode="json"))
+    except PipelineDefinitionError as error:
+        if example.invalid is not None and isinstance(error, example.invalid):
+            return None
+        raise ShowcaseError(f"{example.definition.name}: {error}") from error
+    if example.invalid is not None:
+        raise ShowcaseError(f"{example.definition.name}: expected an invalid draft")
+    return wired
+
+
+def _wait_for_run(store: RunStore, run_id: str) -> RunRecord:
+    deadline = monotonic() + 60
+    while monotonic() < deadline:
+        run = store.get(run_id)
+        if run is None:
+            raise ShowcaseError(f"Run {run_id} disappeared")
+        if run.status not in {RunStatus.PENDING, RunStatus.RUNNING}:
+            return run
+        sleep(0.05)
+    raise ShowcaseError(f"Run {run_id} timed out")
