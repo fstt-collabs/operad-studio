@@ -71,3 +71,16 @@ def test_home_config_can_point_back_to_an_owned_showcase(
     monkeypatch.setenv("OPERAD_STUDIO_HOME", str(tmp_path))
     with showcase_home(tmp_path) as home:
         assert home == tmp_path
+
+
+def test_reject_link_to_external_home(tmp_path: Path) -> None:
+    external = tmp_path / "external"
+    external.mkdir()
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(external, target_is_directory=True)
+    except (NotImplementedError, OSError):
+        pytest.skip("This host cannot create directory symlinks")
+    with pytest.raises(ShowcaseError, match="symbolic link"), showcase_home(link):
+        pytest.fail("The symlink was accepted as a home")
+    assert not list(external.iterdir())
