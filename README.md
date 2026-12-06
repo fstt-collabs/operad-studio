@@ -176,6 +176,8 @@ The Test category is hidden from the block library and quick commands by default
 
 To try queueing and cancellation, start the 30-second timer on two copies of the pipeline with the default one-worker setting. Cancel the queued run or stop the running one to let the next run start.
 
+The equivalent command without Just is `uv run --project apps/api python -m scripts.seed_showcase --serve`. In Docker, run it from the dev service with `--host 0.0.0.0` instead of starting a second Vite or API process on the same ports. Use `--api-port` and `--web-port` to start a second native session on different ports.
+
 ### Checks
 
 ```bash
