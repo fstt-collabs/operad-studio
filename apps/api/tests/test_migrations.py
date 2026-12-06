@@ -119,3 +119,37 @@ def test_failed_migration_rolls_back_schema(
     assert inspect(database).get_table_names() == []
     runner.migrate()
     assert_schema(database)
+
+
+def test_legacy_pipeline_link_retains_set_null_behavior(database: Engine) -> None:
+    with database.begin() as connection:
+        command.upgrade(runner.migration_config(connection, legacy=True), "0009_run_created_at")
+        connection.exec_driver_sql(
+            "INSERT INTO projects VALUES ('project', 'Project', '2026-11-22')"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO pipelines VALUES "
+            "('pipeline', 'project', 'Pipeline', '{}', '2026-11-22', '2026-11-22')"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO pipeline_runs (id, project_id, pipeline, pipeline_id, status) "
+            "VALUES ('run', 'project', 'Pipeline', 'pipeline', 'succeeded')"
+        )
+        connection.exec_driver_sql("INSERT INTO run_snapshots VALUES ('run', '{}', '{}')")
+        connection.exec_driver_sql("INSERT INTO run_inputs VALUES ('run', 'data', 'file', NULL)")
+
+    runner.migrate()
+
+    with database.begin() as connection:
+        connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+        assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+        assert connection.exec_driver_sql("SELECT pipeline_id FROM pipeline_runs").scalar_one() == (
+            "pipeline"
+        )
+        connection.exec_driver_sql("DELETE FROM pipelines WHERE id = 'pipeline'")
+        assert (
+            connection.exec_driver_sql("SELECT pipeline_id FROM pipeline_runs").scalar_one() is None
+        )
+        assert (
+            connection.exec_driver_sql("SELECT resource_id FROM run_inputs").scalar_one() == "file"
+        )
