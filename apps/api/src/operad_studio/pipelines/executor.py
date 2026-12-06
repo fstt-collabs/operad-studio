@@ -53,6 +53,7 @@ class PipelineExecutor:
 
     def __init__(self, runners: BlockRunnerRegistry, *, max_block_workers: int = 4) -> None:
         self._runners = runners
+        self._max_block_workers = max_block_workers
         self._threads = ThreadPoolExecutor(
             max_workers=max_block_workers, thread_name_prefix="block-worker"
         )
@@ -243,7 +244,7 @@ class PipelineExecutor:
                     pending.clear()
                     ready.clear()
                 else:
-                    while ready:
+                    while ready and len(in_flight) < self._max_block_workers:
                         if cancel_requested():
                             break
                         block_id = ready.pop(0)

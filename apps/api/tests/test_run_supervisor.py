@@ -30,6 +30,7 @@ from operad_studio.pipelines import PipelineExecutor, PipelineManager, RunStatus
 from operad_studio.runs.events import RunFinished
 from operad_studio.runs.models import RunRecord
 from operad_studio.runs.pipeline_process import PipelineProcessCall, PipelineProcessSpec
+from operad_studio.runs.pipeline_process import start_pipeline as spawn_pipeline
 from operad_studio.runs.supervisor import RunSupervisor, _ActiveRun
 
 
@@ -298,6 +299,67 @@ def test_concurrent_runs_can_execute_at_the_same_time(tmp_path: Path) -> None:
         # Both workers had to see the other's marker: the runs really overlapped.
         assert first_record.block("only").outputs["value"] is True
         assert second_record.block("only").outputs["value"] is True
+    finally:
+        supervisor.shutdown(wait=True)
+
+
+@pytest.mark.parametrize("shutdown", [False, True])
+def test_waiting_runs_do_not_spawn_until_capacity_is_available(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shutdown: bool
+) -> None:
+    launched: list[str] = []
+
+    def track_launch(spec: PipelineProcessSpec) -> PipelineProcessCall:
+        launched.append(spec.run_id)
+        return spawn_pipeline(spec)
+
+    monkeypatch.setattr("operad_studio.runs.supervisor.start_pipeline", track_launch)
+    registry = _registry(
+        _definition("hold", outputs=(Port(name="value", data_type=ANY),)),
+        _definition("quick", outputs=(Port(name="value", data_type=ANY),)),
+    )
+    stuck = _pipeline(
+        registry,
+        "stuck",
+        [
+            {"id": "first", "block": "hold", "config": {"marker": str(tmp_path / "started")}},
+            {"id": "second", "block": "quick"},
+        ],
+        [],
+    )
+    quick = _pipeline(registry, "quick", [{"id": "only", "block": "quick"}], [])
+    supervisor = _supervisor(
+        max_workers=1,
+        registry_factory=_runner_factory(("hold", _stuck_runner), ("quick", _pid_runner)),
+    )
+    try:
+        running = supervisor.start(stuck)
+        active = _wait_for(
+            supervisor, running, lambda record: record.block("first").status is RunStatus.RUNNING
+        )
+        assert active.block("second").status is RunStatus.PENDING
+        waiting = supervisor.start(quick)
+        next_run = supervisor.start(quick)
+        assert launched == [running]
+        pending = supervisor.get(waiting)
+        assert pending is not None and pending.status is RunStatus.PENDING
+        assert pending.started_at is None
+
+        if shutdown:
+            supervisor.shutdown(wait=True)
+            assert launched == [running]
+            assert _wait_for(supervisor, next_run, _finished).status is RunStatus.CANCELLED
+        else:
+            assert supervisor.cancel(waiting)
+            assert not supervisor.cancel(waiting)
+            assert supervisor.cancel(running)
+            assert _wait_for(supervisor, next_run, _finished).status is RunStatus.SUCCEEDED
+            assert launched == [running, next_run]
+
+        cancelled = _wait_for(supervisor, waiting, _finished)
+        assert cancelled.status is RunStatus.CANCELLED
+        assert cancelled.started_at is None
+        assert cancelled.block("only").status is RunStatus.SKIPPED
     finally:
         supervisor.shutdown(wait=True)
 
