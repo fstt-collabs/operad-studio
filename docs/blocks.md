@@ -152,7 +152,11 @@ Definitions and runners live side by side but stay separate: a definition is imm
 
 ## HTTP catalog
 
-The API builds one registry at startup and keeps it on `app.state.block_registry`. `GET /api/blocks` lists its definitions sorted by id, and `GET /api/blocks/{id}` returns one definition or `404`. Each entry is the full `BlockDefinition`: ports with their data types and `required` flags, plus the config JSON Schema, so a frontend can render block choices and configuration forms without duplicating that metadata. Starting a run validates against the same registry, so a block added to it is immediately visible in both places.
+The API builds one registry at startup and keeps it on `app.state.block_registry`. `GET /api/blocks` lists definitions available to add, sorted by id. Each entry includes the ports, their data types and `required` flags, the config JSON Schema, and `hidden_from_library`.
+
+By default, the list excludes blocks that declare the Test category. Set `OPERAD_STUDIO_SHOW_TEST_BLOCKS=true` before launching the API to show them. Clients that need every definition for saved or imported pipelines can use `GET /api/blocks?include_hidden=true` and check `hidden_from_library` when offering add actions.
+
+`GET /api/blocks/{id}` returns the definition of any registered block or `404`. Pipeline validation and execution use the full registry, which includes Test blocks regardless of catalog visibility.
 
 ## Out of scope here
 
