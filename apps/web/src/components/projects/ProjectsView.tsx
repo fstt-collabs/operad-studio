@@ -23,7 +23,9 @@ const SORT_OPTIONS: ReadonlyArray<{ value: SortOrder; label: string }> = [
   { value: 'created', label: 'Oldest first' },
 ]
 
-const PAGE_SIZE = 16
+// The grid fits 3 columns at most (max-w-7xl, minmax(20rem, 1fr)), so the
+// page size is a multiple of 3: four full rows.
+const PAGE_SIZE = 12
 
 const GRID = 'grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr))]'
 
