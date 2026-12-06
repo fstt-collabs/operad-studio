@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+import hashlib
 import os
 import sqlite3
 import subprocess
@@ -90,13 +91,24 @@ class Showcase:
 
     def file(self, project: str, name: str, content: str) -> str:
         path = f"/projects/{project}/data-files"
+        data = content.encode("utf-8")
+        checksum = hashlib.sha256(data).hexdigest()
         for record in self.api("GET", path):
-            if record["name"] == name:
-                return record["id"]
+            if record["name"] != name:
+                continue
+            file_id = record["id"]
+            response = self.client.get(f"/api/data-files/{file_id}/content")
+            if response.status_code == 500 or record["checksum"] != checksum:
+                raise RuntimeError(
+                    f"Showcase fixture {name!r} no longer matches its seed data. "
+                    "Restore the fixture or recreate the disposable showcase home."
+                )
+            response.raise_for_status()
+            return file_id
         return self.api(
             "POST",
             path,
-            {"name": name, "content": base64.b64encode(content.encode()).decode()},
+            {"name": name, "content": base64.b64encode(data).decode()},
         )["id"]
 
     def pipeline(self, project: str, definition: PipelineDefinition) -> str:
