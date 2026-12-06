@@ -11,6 +11,7 @@ import subprocess
 import sys
 from contextlib import closing
 from pathlib import Path
+from shutil import copytree
 
 import pytest
 
@@ -307,3 +308,37 @@ def test_verified_database_is_at_the_clean_migration_head(seeded_home: Path) -> 
     assert [row[0] for row in query(seeded_home, "SELECT version_num FROM alembic_version")] == [
         "0010_baseline"
     ]
+
+
+def test_seed_repairs_missing_outputs_without_replacing_pipeline_ids(
+    seeded_home: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    home = tmp_path_factory.mktemp("fix")
+    copytree(seeded_home, home, dirs_exist_ok=True)
+    pipeline_ids = [row[0] for row in query(home, "SELECT id FROM pipelines ORDER BY id")]
+    old_model = query(
+        home,
+        """SELECT artifact.id FROM artifact_metadata AS artifact
+           JOIN pipeline_runs AS run ON artifact.run_id = run.id
+           WHERE artifact.block = 'fit' AND artifact.kind = 'sklearn.model'
+             AND run.pipeline = 'Evaluate an energy predictor'""",
+    )[0][0]
+    (home / "data" / "artifacts" / "objects" / old_model).unlink()
+    export = home / "outputs" / "showcase-deliveries-scaled.csv"
+    export.unlink()
+
+    result = seed_command(home)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert pipeline_ids == [row[0] for row in query(home, "SELECT id FROM pipelines ORDER BY id")]
+    assert export.is_file()
+    saved = query(
+        home, "SELECT definition FROM pipelines WHERE name = 'Reuse the energy predictor'"
+    )
+    definition = json.loads(saved[0]["definition"])
+    new_model = next(
+        block["config"]["artifact_id"]
+        for block in definition["blocks"]
+        if block["id"] == "artifact"
+    )
+    assert new_model != old_model
+    assert (home / "data" / "artifacts" / "objects" / new_model).is_file()
