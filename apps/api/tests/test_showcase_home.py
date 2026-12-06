@@ -166,3 +166,12 @@ def test_database_url_cannot_enable_sqlite_uri_options(
     )
     with pytest.raises(ShowcaseError, match="SQLite URL"):
         configure_showcase(tmp_path)
+
+
+def test_unparseable_database_url_has_a_clear_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(os, "environ", dict(os.environ))
+    monkeypatch.setattr(AppPaths, "database_url", property(lambda _: "unknown"))
+    with pytest.raises(ShowcaseError, match="Cannot represent the showcase database path"):
+        configure_showcase(tmp_path)
