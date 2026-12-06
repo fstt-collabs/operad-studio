@@ -54,3 +54,13 @@ def test_empty_projects_cover_the_second_projects_page(seeded_home: Path) -> Non
         "SELECT name FROM projects WHERE name LIKE 'Seed: Empty %' ORDER BY name",
     )
     assert [row["name"] for row in names] == [f"Seed: Empty {n:02d}" for n in range(1, 17)]
+
+
+@pytest.mark.parametrize("table", ["pipelines", "data_files", "pipeline_runs"])
+def test_empty_projects_have_no_related_records(seeded_home: Path, table: str) -> None:
+    assert not query(
+        seeded_home,
+        f"""SELECT child.id FROM {table} AS child
+            JOIN projects AS project ON child.project_id = project.id
+            WHERE project.name LIKE 'Seed: Empty %'""",
+    )
