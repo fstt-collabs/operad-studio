@@ -332,6 +332,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             0,
             id="snapshot_deletion_removes_inputs",
         ),
+        pytest.param(
+            "DELETE FROM run_snapshots WHERE run_id = 'run'",
+            "SELECT COUNT(*) FROM pipeline_runs WHERE id = 'run'",
+            1,
+            id="snapshot_deletion_keeps_runs",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
