@@ -84,3 +84,13 @@ def test_substantive_pipeline_counts(seeded_home: Path, project: str, count: int
         project,
     )
     assert len(rows) == count
+
+
+def test_rerun_keeps_seeded_records_and_timestamps(seeded_home: Path) -> None:
+    tables = ("projects", "pipelines", "data_files", "pipeline_runs", "artifact_metadata")
+    before = {table: [tuple(row) for row in query(seeded_home, f"SELECT * FROM {table} ORDER BY id")]
+              for table in tables}
+    second = seed_command(seeded_home)
+    assert second.returncode == 0, second.stdout + second.stderr
+    for table, expected in before.items():
+        assert [tuple(row) for row in query(seeded_home, f"SELECT * FROM {table} ORDER BY id")] == expected
