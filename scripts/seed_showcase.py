@@ -127,6 +127,74 @@ def link(
     )
 
 
+def seed_delivery(showcase: Showcase) -> None:
+    project = showcase.project("Delivery time")
+    data = "distance,stops,minutes\n" + "".join(
+        f"{distance},{distance % 4},{12 + 3 * distance + 2 * (distance % 4)}\n"
+        for distance in range(2, 18)
+    )
+    source = block(
+        "source",
+        "data.load_csv",
+        0,
+        file_id=showcase.file(project, "deliveries.csv", data),
+    )
+    training = PipelineDefinition(
+        name="Train and evaluate a delivery model",
+        blocks=(
+            source,
+            block(
+                "split", "data.train_test_split", 320, random_state=17, test_size=0.25
+            ),
+            block("train", "model.train", 640, target="minutes"),
+            block("evaluate", "eval.regression_metrics", 960, 160, target="minutes"),
+        ),
+        links=(
+            link("source", "data", "split", "data"),
+            link("split", "train", "train", "data"),
+            link("train", "model", "evaluate", "model"),
+            link("split", "test", "evaluate", "data"),
+        ),
+    )
+    trained = showcase.run(showcase.pipeline(project, training))
+    artifacts = showcase.api("GET", f"/runs/{trained}/artifacts")
+    model = next(
+        artifact["id"] for artifact in artifacts if artifact["kind"] == "sklearn.model"
+    )
+
+    prediction = PipelineDefinition(
+        name="Predict with the saved delivery model",
+        blocks=(
+            source,
+            block("artifact", "artifact.load", 0, 200, artifact_id=model),
+            block("model", "model.load", 320, 200),
+            block("predict", "model.predict", 640),
+            block("export", "export.dataset", 960, name="delivery-predictions.csv"),
+        ),
+        links=(
+            link("artifact", "artifact", "model", "artifact"),
+            link("source", "data", "predict", "data"),
+            link("model", "model", "predict", "model"),
+            link("predict", "data", "export", "data"),
+        ),
+    )
+    showcase.run(showcase.pipeline(project, prediction))
+
+    scale = PipelineDefinition(
+        name="Scale and chart delivery distances",
+        blocks=(
+            source,
+            block("scale", "features.scale", 320, columns=["distance"]),
+            block("chart", "viz.histogram", 640, column="distance", bins=5),
+        ),
+        links=(
+            link("source", "data", "scale", "data"),
+            link("scale", "data", "chart", "data"),
+        ),
+    )
+    showcase.run(showcase.pipeline(project, scale))
+
+
 def seed(client: TestClient) -> None:
     showcase = Showcase(client)
     energy = showcase.project("Energy analysis")
@@ -157,6 +225,8 @@ def seed(client: TestClient) -> None:
                 ),
             )
         )
+
+    seed_delivery(showcase)
 
     errors = showcase.project("Pipeline errors")
     source = block(
