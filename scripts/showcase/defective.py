@@ -18,3 +18,20 @@ def missing_connection(file_id: str) -> Example:
         status=None,
         invalid=MissingRequiredInputError,
     )
+
+
+def incompatible_connection(file_id: str) -> Example:
+    return Example(
+        pipeline(
+            "Incompatible connection",
+            (
+                csv_source(file_id),
+                node("scatter", "viz.scatter", 1, x_col="temperature", y_col="energy"),
+                node("fit", "model.train", 2, target="energy"),
+            ),
+            wire("source.data", "scatter.data"),
+            wire("scatter.plot", "fit.data"),
+        ),
+        status=None,
+        invalid=IncompatiblePortTypeError,
+    )
