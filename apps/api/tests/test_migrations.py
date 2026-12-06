@@ -459,6 +459,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             "NOT NULL constraint failed",
             id="block_outputs_are_required",
         ),
+        pytest.param(
+            "UPDATE run_events SET payload = NULL WHERE run_id = 'run'",
+            None,
+            "NOT NULL constraint failed",
+            id="event_payload_is_required",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
