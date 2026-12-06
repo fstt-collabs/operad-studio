@@ -1,7 +1,7 @@
 """Populate the showcase using the same stores and execution services as the API."""
 
-from contextlib import contextmanager
 from collections.abc import Iterator
+from contextlib import contextmanager
 
 from operad_studio.api.data_file_store import DataFileStore
 from operad_studio.api.db import SessionLocal
@@ -22,7 +22,9 @@ from scripts.showcase.runs import CompletedExample, ExampleRuns, validate
 
 
 class Showcase:
-    def __init__(self, records: Records, manager: PipelineManager, runs: ExampleRuns) -> None:
+    def __init__(
+        self, records: Records, manager: PipelineManager, runs: ExampleRuns
+    ) -> None:
         self.records = records
         self.manager = manager
         self.runs = runs
@@ -72,14 +74,20 @@ def _energy_project(showcase: Showcase) -> None:
     fit = showcase.save(project, energy.evaluate(data))
     if fit is None:
         raise ShowcaseError("Energy training did not produce a run")
-    showcase.save(project, energy.predict(data, fit.artifacts[("fit", "sklearn.model")]))
+    showcase.save(
+        project, energy.predict(data, fit.artifacts[("fit", "sklearn.model")])
+    )
 
 
 def _delivery_project(showcase: Showcase) -> None:
     project = showcase.records.project(delivery.NAME)
     data = showcase.records.file(project, delivery.FILE_NAME, delivery.CSV)
     print(delivery.NAME)
-    for example in (delivery.prepare(data), delivery.classify(data), delivery.distribution(data)):
+    for example in (
+        delivery.prepare(data),
+        delivery.classify(data),
+        delivery.distribution(data),
+    ):
         showcase.save(project, example)
 
 
@@ -99,7 +107,11 @@ def _errors_project(showcase: Showcase) -> None:
 def _test_project(showcase: Showcase) -> None:
     project = showcase.records.project(test_blocks.NAME)
     print(test_blocks.NAME)
-    for example in (test_blocks.ordered_numbers(), test_blocks.quick_timer(), test_blocks.manual_timer()):
+    for example in (
+        test_blocks.ordered_numbers(),
+        test_blocks.quick_timer(),
+        test_blocks.manual_timer(),
+    ):
         showcase.save(project, example)
 
 
