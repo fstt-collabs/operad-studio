@@ -92,3 +92,22 @@ class ExampleRuns:
                 return None
             matched[output] = artifact_id
         return CompletedExample(run.id, matched)
+
+
+    def _previous(
+        self, saved: PipelineDetail, wired: WiredPipeline, example: Example
+    ) -> CompletedExample | None:
+        versions = {step.id: step.definition.version for step in wired.steps}
+        for run in self.store.list(pipeline_id=saved.id):
+            if run.status != example.status:
+                continue
+            snapshot = self.store.get_snapshot(run.id)
+            if (
+                snapshot is not None
+                and snapshot.definition == saved.definition
+                and snapshot.block_versions == versions
+            ):
+                result = self._matching_result(run, example)
+                if result is not None:
+                    return result
+        return None
