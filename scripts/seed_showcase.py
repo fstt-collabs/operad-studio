@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -28,6 +29,7 @@ def _seed() -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=Path, help="Empty or previously seeded app home")
+    parser.add_argument("--show-test-blocks", action="store_true", help="Expose the Test block catalog")
     parser.add_argument("--serve", action="store_true", help="Launch the seeded Vite and API servers")
     parser.add_argument("--api-port", help="API port when serving (defaults to 8000)")
     parser.add_argument("--web-port", help="Vite port when serving (defaults to 5173)")
@@ -42,6 +44,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with showcase_home(target) as home:
             configure_showcase(home)
+            if args.show_test_blocks:
+                os.environ["OPERAD_STUDIO_SHOW_TEST_BLOCKS"] = "true"
             print(f"Showcase home: {home}", flush=True)
             _seed()
             if args.serve:
