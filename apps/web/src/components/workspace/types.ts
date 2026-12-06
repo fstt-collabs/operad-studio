@@ -7,7 +7,7 @@ import type {
 
 export type ResourceSection = 'pipelines' | 'files' | 'runs' | 'artifacts'
 
-export type CanvasSelection = { kind: 'node' | 'edge'; id: string } | null
+export type CanvasElement = { kind: 'node' | 'edge'; id: string }
 
 export type PortFocus = { block: string; port: string; side: IssueSide } | null
 
