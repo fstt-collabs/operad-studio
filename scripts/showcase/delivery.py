@@ -38,3 +38,28 @@ def prepare(file_id: str) -> Example:
         ),
         exports=(EXPORT_NAME,),
     )
+
+
+def classify(file_id: str) -> Example:
+    return Example(
+        pipeline(
+            "Classify late deliveries",
+            (
+                csv_source(file_id),
+                node(
+                    "split", "data.train_test_split", 1,
+                    random_state=17, test_size=0.33, stratify_column="late",
+                ),
+                node("fit", "model.logistic_regression", 2, target="late"),
+                node("metrics", "eval.classification_metrics", 3, target="late"),
+                node("matrix", "viz.confusion_matrix", 3, 1, target="late"),
+            ),
+            wire("source.data", "split.data"),
+            wire("split.train", "fit.data"),
+            wire("split.test", "metrics.data"),
+            wire("fit.model", "metrics.model"),
+            wire("split.test", "matrix.data"),
+            wire("fit.model", "matrix.model"),
+        ),
+        artifacts=(("fit", "sklearn.model"), ("matrix", "plot")),
+    )
