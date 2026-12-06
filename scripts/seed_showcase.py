@@ -3,9 +3,11 @@
 import argparse
 import base64
 import os
+import sqlite3
 import subprocess
 import sys
 import time
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -51,6 +53,22 @@ def configure_showcase() -> Path:
             raise SystemExit(f"The showcase path must not redirect: {path}")
     os.environ["DATABASE_URL"] = sqlite_url(paths.db_file)
     return home
+
+
+@contextmanager
+def showcase_session(home: Path):
+    """Prevent this command and its optional dev server from sharing the home."""
+    home.mkdir(parents=True, exist_ok=True)
+    # SQLite releases the lock even if the command is killed. Use a separate
+    # database so the seed runs and the dev server can write to app.db.
+    with closing(sqlite3.connect(home / ".showcase-lock.sqlite", timeout=0)) as guard:
+        try:
+            guard.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as error:
+            if error.sqlite_errorcode != sqlite3.SQLITE_BUSY:
+                raise
+            raise SystemExit(f"The showcase home is already in use: {home}") from None
+        yield
 
 
 class Showcase:
@@ -323,17 +341,18 @@ def main() -> None:
     args = parser.parse_args()
     home = configure_showcase()
 
-    # These modules capture database settings on import.
-    from operad_studio.api.main import create_app
-    from operad_studio.migrations.runner import migrate
+    with showcase_session(home):
+        # These modules capture database settings on import.
+        from operad_studio.api.main import create_app
+        from operad_studio.migrations.runner import migrate
 
-    migrate()
-    with TestClient(create_app()) as client:
-        seed(client)
-    print(f"Showcase home: {home}", flush=True)
-    if args.serve:
-        launcher = Path(__file__).with_name("dev.py")
-        raise SystemExit(subprocess.call([sys.executable, str(launcher), "dev"]))
+        migrate()
+        with TestClient(create_app()) as client:
+            seed(client)
+        print(f"Showcase home: {home}", flush=True)
+        if args.serve:
+            launcher = Path(__file__).with_name("dev.py")
+            raise SystemExit(subprocess.call([sys.executable, str(launcher), "dev"]))
 
 
 if __name__ == "__main__":
