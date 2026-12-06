@@ -12,15 +12,16 @@ import {
   type OnEdgesChange,
   type OnNodesChange,
 } from '@xyflow/react'
-import { Copy, FileInput, PanelRight, Plus, Redo2, Route, Spline, Trash2, Undo2, Workflow } from 'lucide-react'
+import { Copy, FileInput, PanelRight, Plus, Redo2, Trash2, Undo2, Workflow } from 'lucide-react'
 import type { BlockDefinition, ValidationReport } from '@/api/types'
 import { EmptyState } from '@/components/common/EmptyState'
 import { Spinner } from '@/components/common/Spinner'
 import { Button } from '@/components/ui/button'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { isConnectionCompatible, type CanvasNode, type EdgeStyle } from '@/lib/graph'
+import { isConnectionCompatible, type CanvasNode } from '@/lib/graph'
 import type { CanvasElement, PortFocus } from '@/components/workspace/types'
+import type { RuntimeSettings } from '@/api/types'
 import { RunProgress } from '@/components/workspace/run-output/RunProgress'
 import { BlockNode } from './BlockNode'
 import { CurvedPipelineEdge, OrthogonalPipelineEdge } from './PipelineEdge'
@@ -31,7 +32,8 @@ type Props = {
   validation: ValidationReport | null
   running: boolean
   progress: { done: number; total: number } | null
-  resetKey: string
+  graphResetId: number
+  switchViewBehavior: RuntimeSettings['pipeline_switch_view']
   portFocus: PortFocus
   issueFocus: { block: string } | null
   onNodesChange: OnNodesChange<CanvasNode>
@@ -50,8 +52,6 @@ type Props = {
   onRedo: () => void
   canUndo: boolean
   canRedo: boolean
-  edgeStyle: EdgeStyle
-  onToggleEdgeStyle: () => void
   definitions: Map<string, BlockDefinition>
 }
 
@@ -68,11 +68,14 @@ export function PipelineCanvas(props: Props) {
   )
 }
 
-function Canvas({ nodes, edges, validation, running, progress, resetKey, portFocus, issueFocus, onNodesChange, onEdgesChange, onConnect, onMoveSlot, selection, onSelect, onCopy, onRemove, onAddBlockAt, onBrowse, onImport, onLayout, onUndo, onRedo, canUndo, canRedo, edgeStyle, onToggleEdgeStyle, definitions }: Props) {
+function Canvas({ nodes, edges, validation, running, progress, graphResetId, switchViewBehavior, portFocus, issueFocus, onNodesChange, onEdgesChange, onConnect, onMoveSlot, selection, onSelect, onCopy, onRemove, onAddBlockAt, onBrowse, onImport, onLayout, onUndo, onRedo, canUndo, canRedo, definitions }: Props) {
   const [ready, setReady] = useState(false)
   const [dropActive, setDropActive] = useState(false)
   const [highlightedSlot, setHighlightedSlot] = useState<string | null>(null)
   const contextTarget = useRef<CanvasElement | null>(null)
+  const previousGraphResetId = useRef(graphResetId)
+  const previousNodeCount = useRef(nodes.length)
+  const hasFitPipeline = useRef(false)
   const [menuTarget, setMenuTarget] = useState<CanvasElement | null>(null)
   const menuSelection = menuTarget && selection.some((target) => target.kind === menuTarget.kind && target.id === menuTarget.id)
     ? selection
@@ -134,9 +137,16 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
   }), [nodes, issueBlocks, portFocus, slotEdges, onMoveSlot, removeSlot, selectWithKeyboard])
 
   useEffect(() => {
+    const graphReset = previousGraphResetId.current !== graphResetId
+    const nodeCountChanged = previousNodeCount.current !== nodes.length
+    previousGraphResetId.current = graphResetId
+    previousNodeCount.current = nodes.length
     if (!ready || empty) return
+    const shouldRefit = switchViewBehavior === 'fit' && (graphReset || nodeCountChanged)
+    if (hasFitPipeline.current && !shouldRefit) return
     void instance.fitView({ duration: 180, padding: '12%', maxZoom: 1 })
-  }, [ready, resetKey, nodes.length, empty, instance])
+    hasFitPipeline.current = true
+  }, [ready, graphResetId, nodes.length, empty, switchViewBehavior, instance])
 
   useEffect(() => {
     if (!ready || !issueFocus) return
@@ -232,14 +242,6 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
           />
         )}
         <Controls showInteractive={false} showZoom={!empty} showFitView={!empty}>
-            <ControlButton
-              title={edgeStyle === 'bezier' ? 'Curved connections, switch to right angles' : 'Right-angle connections, switch to curves'}
-              aria-label={edgeStyle === 'bezier' ? 'Use right-angle connections' : 'Use curved connections'}
-              disabled={empty}
-              onClick={onToggleEdgeStyle}
-            >
-              {edgeStyle === 'bezier' ? <Spline /> : <Route />}
-            </ControlButton>
             <ControlButton title="Auto-layout" aria-label="Auto-layout" disabled={empty} onClick={() => fitAfter(onLayout)}>
               <Workflow />
             </ControlButton>

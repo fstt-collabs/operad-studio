@@ -66,12 +66,14 @@ class RunSupervisor:
         store: RunStore,
         context: BlockContext | None = None,
         max_workers: int = 4,
+        max_block_workers: int = 4,
         isolate: bool = True,
         registry_factory: Callable[[], BlockRunnerRegistry] = builtin_runner_registry,
     ) -> None:
         self._executor = executor
         self._store = store
         self._context = context
+        self._max_block_workers = max_block_workers
         self._isolate = isolate
         self._registry_factory = registry_factory
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="run-worker")
@@ -132,6 +134,7 @@ class RunSupervisor:
                     else None
                 ),
                 registry_factory=self._registry_factory,
+                max_block_workers=self._max_block_workers,
                 record_inputs=snapshot is not None,
                 expected_inputs=expected_inputs,
             )
