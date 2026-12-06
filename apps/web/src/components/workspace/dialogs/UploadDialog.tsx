@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { useUploadDataFile } from '@/api/hooks'
 import { DialogButtons } from '@/components/common/DialogButtons'
@@ -11,15 +11,22 @@ import { formatBytes, readFileAsBase64 } from '@/lib/files'
 export function UploadDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const upload = useUploadDataFile(projectId)
   const [file, setFile] = useState<File | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+  const cancelled = useRef(false)
+  useEffect(() => () => { cancelled.current = true }, [])
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!file) return
+    if (!file || submitting) return
+    setSubmitting(true)
     try {
       const content = await readFileAsBase64(file)
+      if (cancelled.current) return
       await upload.mutateAsync({ name: file.name, content })
-      onClose()
+      if (!cancelled.current) onClose()
     } catch (err) {
-      toast.error(errorMessage(err), { id: 'upload-file' })
+      if (!cancelled.current) toast.error(errorMessage(err), { id: 'upload-file' })
+    } finally {
+      if (!cancelled.current) setSubmitting(false)
     }
   }
   return (
@@ -35,7 +42,7 @@ export function UploadDialog({ projectId, onClose }: { projectId: string; onClos
         {file && <p className="text-xs text-muted-foreground">{file.name} {formatBytes(file.size)}</p>}
         <DialogButtons
           submitLabel="Upload"
-          busy={upload.isPending}
+          busy={submitting || upload.isPending}
           busyLabel="Uploading…"
           submitDisabled={!file}
         />
