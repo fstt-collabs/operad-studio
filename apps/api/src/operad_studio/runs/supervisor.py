@@ -75,6 +75,7 @@ class RunSupervisor:
         self._isolate = isolate
         self._registry_factory = registry_factory
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="run-worker")
+        # Cancelling a queued future can invoke its done callback inline.
         self._lock = threading.RLock()
         self._active: dict[str, _ActiveRun] = {}
         self._closed = False
@@ -201,9 +202,10 @@ class RunSupervisor:
 
         # The future may already be waiting for the lock. Removing the entry
         # prevents it from starting even if Future.cancel() cannot stop it.
+        finalized = self._store.finalize_cancelled(run_id)
         self._active.pop(run_id)
         active.future.cancel()
-        return self._store.finalize_cancelled(run_id)
+        return finalized
 
     def get(self, run_id: str) -> RunRecord | None:
         """Return the stored record for one run, if it exists."""
