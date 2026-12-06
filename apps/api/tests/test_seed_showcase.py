@@ -1,0 +1,48 @@
+"""End-to-end checks for the source-only showcase command."""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import subprocess
+import sys
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+from operad_studio.paths import find_repo_root
+
+
+def seed_command(home: Path, *args: str, env: dict[str, str] | None = None):
+    root = find_repo_root()
+    assert root is not None
+    return subprocess.run(
+        [sys.executable, "-m", "scripts.seed_showcase", "--home", str(home), *args],
+        cwd=root,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+
+def query(home: Path, sql: str, *params: object) -> list[sqlite3.Row]:
+    with closing(sqlite3.connect(home / "data" / "app.db")) as connection:
+        connection.row_factory = sqlite3.Row
+        return connection.execute(sql, params).fetchall()
+
+
+@pytest.fixture(scope="module")
+def seeded_home(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    home = tmp_path_factory.mktemp("showcase")
+    result = seed_command(home)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return home
+
+
+def test_showcase_contains_twenty_labeled_projects(seeded_home: Path) -> None:
+    names = [row["name"] for row in query(seeded_home, "SELECT name FROM projects")]
+    assert len(names) == 20
+    assert all(name.startswith("Seed: ") for name in names)
