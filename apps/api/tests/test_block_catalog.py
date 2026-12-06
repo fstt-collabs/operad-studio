@@ -129,7 +129,9 @@ def test_catalog_opt_in_includes_test_blocks(
 def test_catalog_filter_uses_category_instead_of_ids(
     registry: BlockRegistry, client: TestClient
 ) -> None:
-    registry.register(BlockDefinition(id="plugin.hidden", name="Hidden", version="1", category="Test"))
+    registry.register(
+        BlockDefinition(id="plugin.hidden", name="Hidden", version="1", category="Test")
+    )
     registry.register(BlockDefinition(id="test.visible", name="Visible", version="1"))
     ids = {block["id"] for block in client.get("/api/blocks").json()}
     assert "plugin.hidden" not in ids
