@@ -139,6 +139,25 @@ def test_showcase_contents_and_reruns(client: TestClient) -> None:
                     expected = "failed" if name == "Seed: Pipeline errors" else "succeeded"
                     assert [run["status"] for run in runs] == [expected]
 
+        errors = before["Seed: Pipeline errors"][1]
+        for pipeline_name, block_id, missing_column in (
+            ("Unknown training target", "train", "missing_target"),
+            ("Unknown chart column", "chart", "missing_column"),
+        ):
+            run_id = errors[pipeline_name][1][0]["id"]
+            detail = showcase.api("GET", f"/runs/{run_id}")
+            assert [
+                (block["block"], block["error"])
+                for block in detail["blocks"]
+                if block["status"] == "failed"
+            ] == [(block_id, f"ValueError: missing columns: {missing_column}")]
+
+        overview = before["Seed: Energy analysis"][1]["Energy overview"][1][0]
+        assert any(
+            artifact["kind"] == "plot"
+            for artifact in showcase.api("GET", f"/runs/{overview['id']}/artifacts")
+        )
+
         export = get_paths().outputs / "delivery-predictions.csv"
         assert export.read_text(encoding="utf-8").splitlines()[0] == (
             "distance,stops,minutes,prediction"
@@ -155,7 +174,10 @@ def test_showcase_contents_and_reruns(client: TestClient) -> None:
             ]
             in models
         )
-        repeatable = before["Seed: Test blocks"][1]["Collect numbers with a prefix"][0]
+        repeatable, runs = before["Seed: Test blocks"][1]["Collect numbers with a prefix"]
+        collected = showcase.api("GET", f"/runs/{runs[0]['id']}")
+        collector = next(block for block in collected["blocks"] if block["block"] == "collect")
+        assert collector["outputs"]["numbers"] == [99, 12, 34]
         assert [
             (edge["target"]["port"], edge["target"].get("slot"))
             for edge in repeatable["definition"]["links"]
