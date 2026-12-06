@@ -13,6 +13,7 @@ from pathlib import Path
 from operad_studio.api.config import get_settings
 from operad_studio.paths import find_repo_root, get_paths
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -29,7 +30,11 @@ def main(argv: list[str] | None = None) -> int:
 
     dev_home = root / ".operad-dev"
     path = dev_home / "data" / "app.db"
-    url = make_url(get_settings().database_url)
+    try:
+        url = make_url(get_settings().database_url)
+    except ArgumentError:
+        print("db-wipe requires a valid SQLite database URL", file=sys.stderr)
+        return 1
     targets = [path, Path(f"{path}-wal"), Path(f"{path}-shm"), Path(f"{path}-journal")]
     if (
         get_paths().home != dev_home
