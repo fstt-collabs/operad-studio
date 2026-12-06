@@ -291,3 +291,11 @@ def test_seeded_failures_report_the_bad_column(
     issue = json.loads(events[0]["payload"])["issue"]
     assert issue["block"] == block
     assert column in issue["message"]
+
+
+def test_verified_database_is_at_the_clean_migration_head(seeded_home: Path) -> None:
+    assert query(seeded_home, "PRAGMA quick_check")[0][0] == "ok"
+    assert not query(seeded_home, "PRAGMA foreign_key_check")
+    assert [row[0] for row in query(seeded_home, "SELECT version_num FROM alembic_version")] == [
+        "0010_baseline"
+    ]
