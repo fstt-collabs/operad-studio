@@ -416,6 +416,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             2,
             id="input_identity_includes_resource_kind",
         ),
+        pytest.param(
+            "INSERT INTO run_inputs VALUES ('run', 'file', 'different', NULL)",
+            "SELECT COUNT(*) FROM run_inputs WHERE kind = 'file'",
+            2,
+            id="input_identity_includes_resource_id",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
