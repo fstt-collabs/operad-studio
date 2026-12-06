@@ -117,6 +117,7 @@ def test_mlp_block_definitions() -> None:
         "epochs",
         "learning_rate",
         "batch_size",
+        "random_state",
     }
     assert set(MLP_PREDICT.config_schema["properties"]) == {"prediction_column"}
 
