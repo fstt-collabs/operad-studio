@@ -447,6 +447,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             None,
             id="queued_run_can_have_no_start_time",
         ),
+        pytest.param(
+            "UPDATE pipeline_runs SET finished_at = NULL WHERE id = 'run'",
+            "SELECT finished_at FROM pipeline_runs WHERE id = 'run'",
+            None,
+            id="running_run_can_have_no_finish_time",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
