@@ -31,6 +31,7 @@ from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.unsupervised import (
     UNSUPERVISED_BLOCKS,
     UNSUPERVISED_RUNNERS,
+    AgglomerativeConfig,
     run_agglomerative_clustering,
     run_dbscan,
     run_gaussian_mixture,
@@ -265,3 +266,8 @@ def test_unsupervised_pipeline_executes_end_to_end(tmp_path: Path) -> None:
     ref = as_artifact(cluster_outputs["model_file"])
     assert artifacts.get_metadata(ref).block == "cluster"
     assert set(UNSUPERVISED_RUNNERS) == {block.id for block in UNSUPERVISED_BLOCKS}
+
+
+def test_agglomerative_config_rejects_ward_with_non_euclidean_metric() -> None:
+    with pytest.raises(ValidationError, match="ward"):
+        AgglomerativeConfig.model_validate({"linkage": "ward", "metric": "cosine"})
