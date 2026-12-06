@@ -101,3 +101,14 @@ def _test_project(showcase: Showcase) -> None:
     print(test_blocks.NAME)
     for example in (test_blocks.ordered_numbers(), test_blocks.quick_timer(), test_blocks.manual_timer()):
         showcase.save(project, example)
+
+
+def seed() -> None:
+    with _showcase() as showcase:
+        _energy_project(showcase)
+        _delivery_project(showcase)
+        _errors_project(showcase)
+        _test_project(showcase)
+        for name in empty.NAMES:
+            showcase.records.project(name)
+        print(f"Prepared {len(empty.NAMES)} empty projects")
