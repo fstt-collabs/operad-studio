@@ -19,3 +19,10 @@ def test_claim_reuses_a_previously_created_home(tmp_path: Path) -> None:
         (home / "keep.txt").write_text("keep", encoding="utf-8")
     with showcase_home(target) as home:
         assert (home / "keep.txt").read_text(encoding="utf-8") == "keep"
+
+
+def test_lock_prevents_a_second_showcase_command(tmp_path: Path) -> None:
+    target = tmp_path / "seed"
+    with showcase_home(target), pytest.raises(ShowcaseError, match="already in use"):
+        with showcase_home(target):
+            pytest.fail("Overlapping commands acquired the same home")
