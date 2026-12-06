@@ -47,8 +47,12 @@ def classify(file_id: str) -> Example:
             (
                 csv_source(file_id),
                 node(
-                    "split", "data.train_test_split", 1,
-                    random_state=17, test_size=0.33, stratify_column="late",
+                    "split",
+                    "data.train_test_split",
+                    1,
+                    random_state=17,
+                    test_size=0.33,
+                    stratify_column="late",
                 ),
                 node("fit", "model.logistic_regression", 2, target="late"),
                 node("metrics", "eval.classification_metrics", 3, target="late"),
