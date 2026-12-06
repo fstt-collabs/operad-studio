@@ -98,16 +98,6 @@ Undo and redo cover canvas additions, deletions, connections, moves, layout, and
 
 Column fields offer suggestions when a connected dataset's columns can be determined. The picker names the upstream file and the field still accepts typed values.
 
-The Chromium regression suite starts the built app with a temporary home and SQLite database. Run the following commands from `apps/web` with Node and uv installed.
-
-```sh
-npm ci
-npx playwright install chromium
-npm run test:browser
-```
-
-Set `OPERAD_BROWSER_TEST_PORT` if the default loopback port, 4178, is in use.
-
 ## Out of scope here
 
 Running blocks is covered by the [execution engine](execution.md). Storing artifacts is covered by the [artifact store](artifacts.md), and starting runs over HTTP by the [run supervisor](runs.md).
