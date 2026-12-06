@@ -19,3 +19,22 @@ CSV = b"""distance_km,stops,load_kg,late
 11,5,25,1
 16,7,42,1
 """
+
+
+EXPORT_NAME = "showcase-deliveries-scaled.csv"
+
+
+def prepare(file_id: str) -> Example:
+    return Example(
+        pipeline(
+            "Scale delivery features",
+            (
+                csv_source(file_id),
+                node("scale", "features.scale", 1, columns=["distance_km", "load_kg"]),
+                node("export", "export.dataset", 2, name=EXPORT_NAME),
+            ),
+            wire("source.data", "scale.data"),
+            wire("scale.data", "export.data"),
+        ),
+        exports=(EXPORT_NAME,),
+    )
