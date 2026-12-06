@@ -1,6 +1,7 @@
 import pytest
 
 from fastapi.testclient import TestClient
+from scripts.showcase.examples import Example
 
 from operad_studio.blocks import builtin_registry
 from operad_studio.migrations.runner import migrate
@@ -26,7 +27,7 @@ def test_node_keeps_layout_parameters_out_of_block_config() -> None:
         (defective.incompatible_connection("fixture"), "incompatible_types"),
     ],
 )
-def test_invalid_example_has_the_intended_editor_diagnostic(example, issue: str) -> None:
+def test_invalid_example_has_the_intended_editor_diagnostic(example: Example, issue: str) -> None:
     manager = PipelineManager(builtin_registry())
     with pytest.raises(PipelineDefinitionError) as error:
         manager.parse(example.definition.model_dump(mode="json"))
@@ -36,10 +37,9 @@ def test_invalid_example_has_the_intended_editor_diagnostic(example, issue: str)
     assert error.value.issue.port == "data"
 
 
-@pytest.fixture
-def catalog_client(client: TestClient) -> TestClient:
+@pytest.fixture(scope="module", autouse=True)
+def _migrated_schema() -> None:
     migrate()
-    return client
 
 
 @pytest.mark.parametrize(
@@ -51,9 +51,11 @@ def catalog_client(client: TestClient) -> TestClient:
     ],
     ids=lambda example: example.definition.name,
 )
-def test_hidden_test_graph_still_validates(catalog_client: TestClient, example) -> None:
-    catalog = catalog_client.get("/api/blocks").json()
+def test_hidden_test_graph_still_validates(client: TestClient, example: Example) -> None:
+    catalog = client.get("/api/blocks").json()
     assert "Test" not in {block["category"] for block in catalog}
-    response = catalog_client.post("/api/pipelines/validate", json=example.definition.model_dump(mode="json"))
+    response = client.post(
+        "/api/pipelines/validate", json=example.definition.model_dump(mode="json")
+    )
     assert response.status_code == 200
     assert not response.json()["issues"]
