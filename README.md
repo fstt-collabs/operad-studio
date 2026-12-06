@@ -156,7 +156,17 @@ uv run --project apps/api python scripts/dev.py dev --host 0.0.0.0
 
 ### Showcase projects
 
-With the development API running, run `python scripts/seed_showcase.py`. This creates an energy analysis project with five pipelines, completed runs, and model and chart artifacts, plus a pipeline errors project with a missing connection and two failed runs. For Docker, pass `--url http://<api-address>` using the address printed by `just up`. The script refuses to overwrite existing showcase projects.
+From the repository root, run:
+
+```bash
+uv run --project apps/api python scripts/seed_showcase.py
+```
+
+This development-only command migrates and seeds the dedicated `.operad-dev/showcase` app home. It uses that home's own database, files, and artifacts even when your shell points Operad Studio at a different home. Add `--serve` to open the seeded dataset with the development API and frontend. Stop that showcase server before reseeding.
+
+The showcase contains 20 projects labelled `Seed:`. Energy analysis and Delivery time have successful runs with charts and models, including an example that reuses a saved model and exports predictions. Pipeline errors has a saved invalid draft and examples with failed runs. Test blocks includes ordered repeatable inputs and two pass-through timers you can start and cancel from the UI. The seeder saves the timers without starting them. The 16 empty projects fill out the projects list so it spans two pages.
+
+Rerunning the command reuses the seeded records. To start over with a fresh showcase, stop its server and remove only the disposable `.operad-dev/showcase` directory.
 
 ### Checks
 
