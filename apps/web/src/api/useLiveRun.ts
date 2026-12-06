@@ -69,6 +69,7 @@ export function useLiveRun(runId: string | null): LiveRun {
     }
 
     const handle = (message: MessageEvent<string>) => {
+      if (closed) return
       const parsed = parse(message.type, message.data)
       if (!parsed) return
       if (parsed.type === 'event') {
@@ -76,7 +77,7 @@ export function useLiveRun(runId: string | null): LiveRun {
         events.push(event as RunEvent)
         setState((current) => ({
           runId,
-          run: current.run ? { ...current.run, events: [...events] } : current.run,
+          run: current.run?.id === runId ? { ...current.run, events: [...events] } : null,
           live: true,
         }))
         return
@@ -89,7 +90,8 @@ export function useLiveRun(runId: string | null): LiveRun {
       source.addEventListener(name, handle as EventListener)
     }
     source.addEventListener('open', () => {
-      setState((current) => ({ runId, run: current.run, live: true }))
+      if (closed) return
+      setState((current) => ({ runId, run: current.run?.id === runId ? current.run : null, live: true }))
     })
 
     return () => {
