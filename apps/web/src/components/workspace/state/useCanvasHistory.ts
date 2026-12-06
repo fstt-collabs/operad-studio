@@ -1,11 +1,16 @@
 import { useCallback, useRef, useState } from 'react'
-import type { Edge, OnNodesChange } from '@xyflow/react'
+import type { OnNodesChange } from '@xyflow/react'
+import {
+  beforeCanvasMove,
+  CanvasHistory,
+  captureCanvasPositions,
+  withoutCanvasSelection,
+  type CanvasGraph,
+  type CanvasPositions,
+} from '@/lib/canvas-history'
 import type { CanvasNode } from '@/lib/graph'
 
-export type CanvasGraph = { nodes: CanvasNode[]; edges: Edge[] }
 type GraphEdit = (current: CanvasGraph) => CanvasGraph
-
-const HISTORY_LIMIT = 100
 
 export function useCanvasHistory() {
   const [state, setState] = useState({
@@ -14,48 +19,30 @@ export function useCanvasHistory() {
     canRedo: false,
   })
   const current = useRef(state.graph)
-  const past = useRef<CanvasGraph[]>([])
-  const future = useRef<CanvasGraph[]>([])
-  const dragStart = useRef<CanvasGraph | null>(null)
+  const [history] = useState(() => new CanvasHistory<CanvasGraph>())
+  const dragStart = useRef<CanvasPositions | null>(null)
 
   const publish = useCallback((next: CanvasGraph) => {
     current.current = next
-    setState({ graph: next, canUndo: past.current.length > 0, canRedo: future.current.length > 0 })
-  }, [])
+    setState({ graph: next, canUndo: history.canUndo, canRedo: history.canRedo })
+  }, [history])
 
   const update = useCallback((edit: GraphEdit) => publish(edit(current.current)), [publish])
-
-  const remember = useCallback((previous: CanvasGraph) => {
-    past.current = [...past.current.slice(1 - HISTORY_LIMIT), previous]
-    future.current = []
-  }, [])
 
   const finishDrag = useCallback((graph: CanvasGraph) => {
     const positions = dragStart.current
     dragStart.current = null
-    if (!positions) return
-    const before = positions.nodes
-    const oldPositions = new Map(before.map((node) => [node.id, node.position]))
-    if (!graph.nodes.some(({ id, position }) => {
-      const old = oldPositions.get(id)
-      return old && (old.x !== position.x || old.y !== position.y)
-    })) return
-    remember({
-      ...graph,
-      nodes: graph.nodes.map((node) => ({
-        ...node,
-        position: oldPositions.get(node.id) ?? node.position,
-        dragging: false,
-      })),
-    })
-  }, [remember])
+    const previous = positions && beforeCanvasMove(graph, positions)
+    if (previous) history.record(previous)
+  }, [history])
 
   const changeNodes: OnNodesChange<CanvasNode> = useCallback((changes) => {
+    if (changes.isEmpty()) return
     const previous = current.current
     const nodes = changes.applyTo(previous.nodes)
     const positions = changes.getByType('position')
     const next = { ...previous, nodes }
-    if (positions.length > 0) dragStart.current ??= previous
+    if (positions.length > 0) dragStart.current ??= captureCanvasPositions(previous.nodes)
     if (positions.length > 0 && !nodes.some((node) => node.dragging)) {
       finishDrag(next)
     }
@@ -67,42 +54,40 @@ export function useCanvasHistory() {
     const next = edit(previous)
     if (next.nodes === previous.nodes && next.edges === previous.edges) return
     finishDrag(previous)
-    remember({
+    history.record({
       ...previous,
       nodes: previous.nodes.some((node) => node.dragging)
         ? previous.nodes.map((node) => node.dragging ? { ...node, dragging: false } : node)
         : previous.nodes,
     })
     publish(next)
-  }, [finishDrag, publish, remember])
+  }, [finishDrag, history, publish])
 
   const reset = useCallback((next: CanvasGraph) => {
-    past.current = []
-    future.current = []
+    history.clear()
     dragStart.current = null
     publish(next)
-  }, [publish])
+  }, [history, publish])
 
   const undo = useCallback(() => {
     if (current.current.nodes.some((node) => node.dragging)) return false
-    const previous = past.current.pop()
+    const previous = history.undo(current.current)
     if (!previous) return false
-    future.current.push(current.current)
-    publish(previous)
+    publish(withoutCanvasSelection(previous))
     return true
-  }, [publish])
+  }, [history, publish])
 
   const redo = useCallback(() => {
     if (current.current.nodes.some((node) => node.dragging)) return false
-    const next = future.current.pop()
+    const next = history.redo(current.current)
     if (!next) return false
-    past.current.push(current.current)
-    publish(next)
+    publish(withoutCanvasSelection(next))
     return true
-  }, [publish])
+  }, [history, publish])
 
+  const dragging = state.graph.nodes.some((node) => node.dragging)
   return {
     ...state.graph, current, update, changeNodes, commit, reset, undo, redo,
-    canUndo: state.canUndo, canRedo: state.canRedo,
+    canUndo: !dragging && state.canUndo, canRedo: !dragging && state.canRedo,
   }
 }
