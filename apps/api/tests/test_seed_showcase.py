@@ -265,3 +265,29 @@ def test_seed_runs_store_their_graph_and_block_versions(seeded_home: Path) -> No
         assert set(json.loads(row["block_versions"])) == {
             block["id"] for block in definition["blocks"]
         }
+
+
+@pytest.mark.parametrize(
+    ("pipeline", "block", "column"),
+    [
+        ("Unknown training target", "fit", "missing_target"),
+        ("Unknown chart column", "histogram", "missing_column"),
+    ],
+)
+def test_seeded_failures_report_the_bad_column(
+    seeded_home: Path, pipeline: str, block: str, column: str
+) -> None:
+    record = block_record(seeded_home, pipeline, block)
+    assert record["status"] == "failed"
+    assert column in record["error"]
+    events = query(
+        seeded_home,
+        """SELECT event.payload FROM run_events AS event
+           JOIN pipeline_runs AS run ON run.id = event.run_id
+           WHERE run.pipeline = ? AND event.block = ? AND event.kind = 'block_failed'""",
+        pipeline, block,
+    )
+    assert len(events) == 1
+    issue = json.loads(events[0]["payload"])["issue"]
+    assert issue["block"] == block
+    assert column in issue["message"]
