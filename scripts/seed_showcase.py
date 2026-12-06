@@ -126,7 +126,15 @@ class Showcase:
                 return pipeline_id
         return self.api("POST", path, body)["id"]
 
-    def previous_run(self, pipeline: str, expected: str) -> str | None:
+    def artifact(self, run_id: str, kind: str) -> str | None:
+        for artifact in self.api("GET", f"/runs/{run_id}/artifacts"):
+            if artifact["kind"] == kind:
+                return artifact["id"]
+        return None
+
+    def previous_run(
+        self, pipeline: str, expected: str, *, artifact_kind: str | None = None
+    ) -> str | None:
         # User-created runs of edited drafts can also be linked to this pipeline.
         definition = self.api("GET", f"/pipelines/{pipeline}")["definition"]
         for record in self.api("GET", f"/runs?pipeline_id={pipeline}&limit=500"):
@@ -137,12 +145,23 @@ class Showcase:
             if response.status_code == 404:
                 continue
             response.raise_for_status()
-            if response.json()["definition"] == definition:
+            if response.json()["definition"] != definition:
+                continue
+            if (
+                artifact_kind is None
+                or self.artifact(run_id, artifact_kind) is not None
+            ):
                 return run_id
         return None
 
-    def run(self, pipeline: str, expected: str = "succeeded") -> str:
-        previous = self.previous_run(pipeline, expected)
+    def run(
+        self,
+        pipeline: str,
+        expected: str = "succeeded",
+        *,
+        artifact_kind: str | None = None,
+    ) -> str:
+        previous = self.previous_run(pipeline, expected, artifact_kind=artifact_kind)
         if previous is not None:
             return previous
         run_id = self.api("POST", "/runs", {"pipeline_id": pipeline})["run_id"]
@@ -203,11 +222,15 @@ def seed_delivery(showcase: Showcase) -> None:
             link("split", "test", "evaluate", "data"),
         ),
     )
-    trained = showcase.run(showcase.pipeline(project, training))
-    artifacts = showcase.api("GET", f"/runs/{trained}/artifacts")
-    model = next(
-        artifact["id"] for artifact in artifacts if artifact["kind"] == "sklearn.model"
+    model_kind = "sklearn.model"
+    trained = showcase.run(
+        showcase.pipeline(project, training), artifact_kind=model_kind
     )
+    model = showcase.artifact(trained, model_kind)
+    if model is None:
+        raise RuntimeError(
+            f"Delivery training run {trained} did not produce a model artifact"
+        )
 
     prediction = PipelineDefinition(
         name="Predict with the saved delivery model",
