@@ -1,9 +1,12 @@
 import { useCallback, type DragEvent } from 'react'
 import type { Edge } from '@xyflow/react'
+import { Boxes, Copy, CopyPlus, Link2, Trash2 } from 'lucide-react'
 import type { ArtifactInfo, BlockDefinition, DataFileInfo, PipelineDefinition, ValidationIssue } from '@/api/types'
 import { PanelHeader } from '@/components/common/PanelHeader'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import type { CanvasNode } from '@/lib/graph'
-import type { CanvasSelection } from '@/components/workspace/types'
+import type { CanvasElement } from '@/components/workspace/types'
 import { BlockInspector } from '@/components/workspace/inspectors/BlockInspector'
 import { useUpstreamColumns } from '@/components/workspace/inspectors/block-forms/useUpstreamColumns'
 import { ConnectionInspector } from '@/components/workspace/inspectors/ConnectionInspector'
@@ -15,11 +18,11 @@ function handleDragStart(event: DragEvent<HTMLElement>, definition: BlockDefinit
 }
 
 /** Right panel: block library, block inspector or connection inspector. */
-export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selectedNode, draft, selectedEdge, selectedSlot, issues, issueFocus, onAddBlock, onUpdateConfig, onRemove, onDuplicate, onBack, onClose }: {
+export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selectedNode, draft, selectedEdge, selectedSlot, issues, issueFocus, onAddBlock, onUpdateConfig, onRemove, onCopy, onDuplicate, onBack, onClose }: {
   blocks: BlockDefinition[]
   dataFiles: DataFileInfo[]
   artifacts: ArtifactInfo[]
-  selection: CanvasSelection
+  selection: readonly CanvasElement[]
   selectedNode: CanvasNode | null
   draft: PipelineDefinition
   selectedEdge: Edge | null
@@ -29,6 +32,7 @@ export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selected
   onAddBlock: (definition: BlockDefinition) => void
   onUpdateConfig: (nodeId: string, key: string, value: unknown) => void
   onRemove: () => void
+  onCopy: () => void
   onDuplicate: () => void
   onBack: () => void
   onClose: () => void
@@ -39,7 +43,10 @@ export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selected
     if (nodeId !== undefined) onUpdateConfig(nodeId, key, value)
   }, [nodeId, onUpdateConfig])
 
-  const title = selectedNode ? 'Block inspector' : selectedEdge ? 'Connection' : 'Build pipeline'
+  const multiple = selection.length > 1
+  const blockCount = selection.filter((element) => element.kind === 'node').length
+  const connectionCount = selection.length - blockCount
+  const title = selectedNode ? 'Block inspector' : selectedEdge ? 'Connection' : multiple ? 'Selection' : 'Build pipeline'
   return (
     <aside
       className="flex w-(--ws-right) min-h-0 flex-none flex-col border-l border-border bg-card max-[1279px]:absolute max-[1279px]:inset-y-0 max-[1279px]:right-0 max-[1279px]:z-[5] max-[599px]:w-[min(90vw,340px)]!"
@@ -47,7 +54,7 @@ export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selected
     >
       <PanelHeader
         title={title}
-        back={selection ? { onClick: onBack, label: 'Back to blocks' } : undefined}
+        back={selection.length ? { onClick: onBack, label: 'Back to blocks' } : undefined}
         onClose={onClose}
         closeLabel="Hide pipeline builder"
       />
@@ -71,6 +78,38 @@ export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selected
         />
       ) : selectedEdge ? (
         <ConnectionInspector edge={selectedEdge} slot={selectedSlot} onRemove={onRemove} />
+      ) : multiple ? (
+        <div className="flex flex-col gap-4 p-3">
+          <div className="rounded-lg border border-border bg-muted/30 p-3">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm font-medium">Selected items</span>
+              <Badge variant="secondary">{selection.length}</Badge>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {blockCount > 0 && (
+                <Badge variant="outline"><Boxes aria-hidden />{blockCount} {blockCount === 1 ? 'block' : 'blocks'}</Badge>
+              )}
+              {connectionCount > 0 && (
+                <Badge variant="outline"><Link2 aria-hidden />{connectionCount} {connectionCount === 1 ? 'connection' : 'connections'}</Badge>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {blockCount > 0 && (
+              <>
+                <Button className="justify-start" size="sm" variant="outline" onClick={onCopy}>
+                  <Copy aria-hidden />Copy blocks<span className="ml-auto text-xs text-muted-foreground">Ctrl/Cmd C</span>
+                </Button>
+                <Button className="justify-start" size="sm" variant="outline" onClick={onDuplicate}>
+                  <CopyPlus aria-hidden />Duplicate<span className="ml-auto text-xs text-muted-foreground">Ctrl/Cmd D</span>
+                </Button>
+              </>
+            )}
+            <Button className="justify-start" size="sm" variant="destructive" onClick={onRemove}>
+              <Trash2 aria-hidden />Delete selection<span className="ml-auto text-xs opacity-75">Del</span>
+            </Button>
+          </div>
+        </div>
       ) : (
         <BlockLibrary blocks={blocks} onAdd={onAddBlock} onDragStart={handleDragStart} />
       )}
