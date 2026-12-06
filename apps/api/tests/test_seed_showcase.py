@@ -232,3 +232,19 @@ def test_transform_export_changes_features_but_keeps_labels(seeded_home: Path) -
     assert {row["late"] for row in rows} == {"0", "1"}
     for column in ("distance_km", "load_kg"):
         assert abs(sum(float(row[column]) for row in rows)) < 1e-8
+
+
+def test_reused_model_is_recorded_as_a_run_input(seeded_home: Path) -> None:
+    rows = query(
+        seeded_home,
+        """SELECT artifact.checksum AS original, input.checksum AS consumed
+           FROM run_inputs AS input
+           JOIN artifact_metadata AS artifact ON artifact.id = input.resource_id
+           JOIN pipeline_runs AS prediction ON prediction.id = input.run_id
+           JOIN pipeline_runs AS training ON training.id = artifact.run_id
+           WHERE input.kind = 'artifact'
+             AND prediction.pipeline = 'Reuse the energy predictor'
+             AND training.pipeline = 'Evaluate an energy predictor'""",
+    )
+    assert len(rows) == 1
+    assert rows[0]["original"] == rows[0]["consumed"]
