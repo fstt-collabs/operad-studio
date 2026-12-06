@@ -21,6 +21,7 @@ from operad_studio.api.models import (
     PipelineRun,
     Project,
     RunEventRecord,
+    RunSnapshotRow,
 )
 from operad_studio.api.run_store import RunStore
 from operad_studio.blocks import (
@@ -202,6 +203,26 @@ def test_run_snapshot_checks_data_artifacts_and_versions(snapshot_runs: TestClie
 def test_legacy_run_has_no_snapshot(snapshot_runs: TestClient) -> None:
     RunStore().create_run("legacy", "legacy", ())
     assert snapshot_runs.get("/api/runs/legacy/snapshot").status_code == 404
+
+
+def test_rerun_reports_snapshot_without_a_recorded_block_version(
+    snapshot_runs: TestClient,
+) -> None:
+    client = snapshot_runs
+    pipeline_id = _store_pipeline(client)
+    started = client.post("/api/runs", json={"pipeline_id": pipeline_id})
+    assert started.status_code == 202
+    run_id = started.json()["run_id"]
+    assert _wait_detail(client, run_id)["status"] == "succeeded"
+    with SessionLocal() as session:
+        row = session.get(RunSnapshotRow, run_id)
+        assert row is not None
+        row.block_versions = {}
+        session.commit()
+
+    conflict = client.post(f"/api/runs/{run_id}/rerun")
+    assert conflict.status_code == 409
+    assert "has no recorded version" in conflict.json()["detail"]
 
 
 def _store_pipeline(client: TestClient, definition: dict[str, Any] | None = None) -> str:
