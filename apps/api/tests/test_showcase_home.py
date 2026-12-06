@@ -51,3 +51,13 @@ def test_configured_main_home_is_protected_even_when_empty(
     with pytest.raises(ShowcaseError, match="outside your app home"), showcase_home(tmp_path):
         pytest.fail("The real application home was accepted")
     assert not list(tmp_path.iterdir())
+
+
+def test_showcase_cannot_be_created_under_the_main_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPERAD_STUDIO_HOME", str(tmp_path))
+    target = tmp_path / "nested" / "seed"
+    with pytest.raises(ShowcaseError, match="outside your app home"), showcase_home(target):
+        pytest.fail("A nested real-home directory was accepted")
+    assert not target.exists()
