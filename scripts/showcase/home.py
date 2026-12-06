@@ -8,6 +8,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
 
+from sqlalchemy.engine import make_url
+
 from operad_studio.paths import get_paths, load_env_files
 
 _MARKER = ".operad-showcase-owner"
@@ -107,4 +109,8 @@ def configure_showcase(home: Path) -> None:
         if key.upper() in controlled:
             del os.environ[key]
     os.environ.update(overrides)
-    os.environ["DATABASE_URL"] = get_paths().database_url
+    paths = get_paths()
+    database = make_url(paths.database_url)
+    if database.query or database.database != paths.db_file.as_posix():
+        raise ShowcaseError(f"Cannot represent the showcase database path in a SQLite URL: {paths.db_file}")
+    os.environ["DATABASE_URL"] = paths.database_url
