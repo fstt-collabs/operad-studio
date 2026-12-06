@@ -363,6 +363,22 @@ def seed(client: TestClient) -> None:
         if wired:
             showcase.run(pipeline, "failed")
 
+    showcase.pipeline(
+        errors,
+        PipelineDefinition(
+            name="Chart connected to a dataset input",
+            blocks=(
+                source,
+                block("chart", "viz.histogram", 320, column="energy"),
+                block("train", "model.train", 640, target="energy"),
+            ),
+            links=(
+                link("source", "data", "chart", "data"),
+                link("chart", "plot", "train", "data"),
+            ),
+        ),
+    )
+
     seed_test_blocks(showcase)
     for index in range(1, 17):
         showcase.project(f"Empty {index:02}")
