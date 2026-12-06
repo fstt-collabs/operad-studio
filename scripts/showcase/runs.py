@@ -7,7 +7,11 @@ from time import monotonic, sleep
 
 from operad_studio.api.run_store import RunStore
 from operad_studio.api.schemas import PipelineDetail
-from operad_studio.artifacts.store import ArtifactStore
+from operad_studio.artifacts.store import (
+    ArtifactIntegrityError,
+    ArtifactNotFoundError,
+    ArtifactStore,
+)
 from operad_studio.paths import get_paths
 from operad_studio.pipelines import PipelineManager
 from operad_studio.pipelines.errors import PipelineDefinitionError
@@ -81,6 +85,10 @@ class ExampleRuns:
         for output in example.artifacts:
             artifact_id = artifacts.get(output)
             if artifact_id is None:
+                return None
+            try:
+                self.artifacts.verified_checksum(artifact_id)
+            except (ArtifactIntegrityError, ArtifactNotFoundError):
                 return None
             matched[output] = artifact_id
         return CompletedExample(run.id, matched)
