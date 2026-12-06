@@ -8,8 +8,11 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import BinaryIO
 
+from operad_studio.paths import get_paths, load_env_files
+
 _MARKER = ".operad-showcase-owner"
 _SIGNATURE = b"Operad Studio development showcase v1\n"
+_APP_DIRECTORIES = ("data", "projects", "models", "outputs", "cache", "logs", "config", "tools")
 
 
 class ShowcaseError(RuntimeError):
@@ -61,6 +64,9 @@ def _check_contents(home: Path) -> None:
 def showcase_home(target: Path) -> Iterator[Path]:
     """Reserve a showcase home while it is being seeded."""
     absolute = Path(os.path.abspath(target.expanduser()))
+    load_env_files()
+    if get_paths().home == absolute and not (absolute / _MARKER).is_file():
+        raise ShowcaseError(f"Choose a separate showcase directory outside your app home: {absolute}")
     if absolute.resolve() != absolute:
         raise ShowcaseError(f"Showcase directory must not use a symbolic link: {absolute}")
     marker = _claim(absolute)
@@ -68,3 +74,12 @@ def showcase_home(target: Path) -> Iterator[Path]:
         _lock(handle)
         _check_contents(absolute)
         yield absolute
+
+
+def configure_showcase(home: Path) -> None:
+    """Point the seed process and subsequent dev server at the same local data."""
+    os.environ["OPERAD_STUDIO_HOME"] = str(home)
+    for name in _APP_DIRECTORIES:
+        os.environ[f"OPERAD_STUDIO_{name.upper()}_DIR"] = str(home / name)
+    os.environ["DATABASE_URL"] = get_paths().database_url
+    os.environ["APP_ENV"] = "development"
