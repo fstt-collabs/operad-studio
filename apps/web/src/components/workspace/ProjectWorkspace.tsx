@@ -52,6 +52,7 @@ function WorkspaceLayout() {
     status: ws.run.status,
     done: ws.run.blocks.filter((block) => ['succeeded', 'failed', 'skipped', 'cancelled'].includes(block.status)).length,
     total: ws.run.blocks.length,
+    blockStatuses: ws.run.blocks.map((block) => block.status),
     startedAt: ws.run.started_at,
     finishedAt: ws.run.finished_at,
   } : null
@@ -75,8 +76,10 @@ function WorkspaceLayout() {
           hasPipeline={ws.pipelineId !== null && ws.pipelineId !== 'new'}
           saving={ws.saving}
           starting={ws.starting}
+          startingAction={ws.startingAction}
           dirty={ws.dirty}
           running={ws.running}
+          cancelling={ws.cancelling}
           onNameChange={ws.setName}
           onSave={ws.saveDraft}
           onRun={ws.startRunFlow}
@@ -213,7 +216,6 @@ function WorkspaceLayout() {
           nodeCount={ws.nodeCount}
           edgeCount={ws.edgeCount}
           live={ws.live}
-          onCancel={() => void ws.cancelActive()}
           onIssues={() => { ws.showBottom(); ws.updateRoute({ bottom: 'issues' }) }}
           onOutput={ws.showBottom}
           onRun={() => { ws.showBottom(); if (ws.run) ws.updateRoute({ run: ws.run.id, bottom: 'logs' }) }}

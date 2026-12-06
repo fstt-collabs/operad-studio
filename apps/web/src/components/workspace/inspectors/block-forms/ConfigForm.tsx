@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { SlidersHorizontal } from 'lucide-react'
 import './editors'
 import type { ArtifactInfo, BlockDefinition, DataFileInfo } from '@/api/types'
@@ -148,7 +148,18 @@ function ConfigField({ entry, columnSchema, editor, config, files, artifacts, on
       />
     )
   const multiple = spec.kind === 'array' && spec.itemsType === 'string'
-  const columnControl = spec.kind === 'text' || multiple
+  const columnControl = !custom?.render && !spec.itemsEnum?.length && (spec.kind === 'text' || multiple)
+  const picker = columnControl ? columnSchema : undefined
+  const fieldControl = useRef<HTMLDivElement>(null)
+  const controlFocused = useRef(false)
+  const hasPicker = picker !== undefined
+  useLayoutEffect(() => {
+    // Keep focus on the field if async schema discovery replaces its control.
+    const wrapper = fieldControl.current
+    if (wrapper && controlFocused.current && wrapper.ownerDocument.activeElement === wrapper.ownerDocument.body) {
+      wrapper.querySelector<HTMLElement>(`#field-${spec.key}`)?.focus()
+    }
+  }, [hasPicker, spec.key])
   const hasDefault = 'default' in spec.raw
   const resettable = hasDefault && JSON.stringify(value) !== JSON.stringify(spec.raw.default)
   return (
@@ -159,17 +170,25 @@ function ConfigField({ entry, columnSchema, editor, config, files, artifacts, on
       onReset={() => setValue(spec.raw.default)}
     >
       {columnControl ? (
-        <div className="flex items-start gap-1.5">
-          <div className="min-w-0 flex-1">{control}</div>
-          {columnSchema && columnSchema.columns.length > 0 && (
+        <div
+          ref={fieldControl}
+          className="min-w-0"
+          onFocus={() => { controlFocused.current = true }}
+          onBlur={(event) => { controlFocused.current = event.currentTarget.contains(event.relatedTarget) }}
+        >
+          {picker ? (
             <ColumnSuggestions
+              id={`field-${spec.key}`}
               label={displaySpec.label}
-              schema={columnSchema}
+              required={spec.required}
+              describedBy={describedBy}
+              schema={picker}
               value={value}
               multiple={multiple}
+              onClear={!multiple && !spec.required ? () => setValue(spec.nullable ? null : undefined) : undefined}
               onChange={setValue}
             />
-          )}
+          ) : control}
         </div>
       ) : control}
     </FieldShell>
