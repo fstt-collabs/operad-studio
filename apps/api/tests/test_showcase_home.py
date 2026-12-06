@@ -61,3 +61,13 @@ def test_showcase_cannot_be_created_under_the_main_home(
     with pytest.raises(ShowcaseError, match="outside your app home"), showcase_home(target):
         pytest.fail("A nested real-home directory was accepted")
     assert not target.exists()
+
+
+def test_home_config_can_point_back_to_an_owned_showcase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with showcase_home(tmp_path):
+        pass
+    monkeypatch.setenv("OPERAD_STUDIO_HOME", str(tmp_path))
+    with showcase_home(tmp_path) as home:
+        assert home == tmp_path
