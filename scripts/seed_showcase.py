@@ -1,31 +1,59 @@
-"""Create two showcase projects through a running Operad Studio API."""
+"""Seed the disposable showcase app home in a source checkout."""
 
 import argparse
 import base64
-import json
+import os
 import time
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+from operad_studio.paths import find_repo_root, get_paths, load_env_files, sqlite_url
 
 PROJECTS = ("Showcase: Energy analysis", "Showcase: Pipeline errors")
 CSV = "temperature,hours,energy\n18,4,22\n21,5,28\n24,3,24\n26,6,38\n29,7,45\n32,8,54\n"
 
 
-def seed(base_url: str) -> None:
+def configure_showcase() -> Path:
+    root = find_repo_root()
+    if root is None:
+        raise SystemExit("The showcase requires a source checkout.")
+    home = root / ".operad-dev" / "showcase"
+    if home.resolve() != home:
+        raise SystemExit(f"The showcase path must not redirect: {home}")
+
+    load_env_files()
+    os.environ["OPERAD_STUDIO_HOME"] = str(home)
+    for directory in (
+        "DATA",
+        "PROJECTS",
+        "MODELS",
+        "OUTPUTS",
+        "CACHE",
+        "LOGS",
+        "CONFIG",
+        "TOOLS",
+    ):
+        os.environ[f"OPERAD_STUDIO_{directory}_DIR"] = ""
+    paths = get_paths()
+    for path in map(Path, paths.as_dict().values()):
+        if path.resolve() != path:
+            raise SystemExit(f"The showcase path must not redirect: {path}")
+    for path in home.rglob("*"):
+        if path.is_symlink() or path.is_junction():
+            raise SystemExit(f"The showcase path must not redirect: {path}")
+    os.environ["DATABASE_URL"] = sqlite_url(paths.db_file)
+    return home
+
+
+def seed(client: TestClient) -> None:
     def api(path: str, body: dict | None = None):
-        data = json.dumps(body).encode() if body is not None else None
-        request = Request(
-            f"{base_url.rstrip('/')}/api{path}",
-            data,
-            {"Content-Type": "application/json"},
+        response = (
+            client.get(f"/api{path}")
+            if body is None
+            else client.post(f"/api{path}", json=body)
         )
-        try:
-            with urlopen(request, timeout=15) as response:
-                return json.load(response)
-        except HTTPError as error:
-            raise RuntimeError(
-                f"{path}: HTTP {error.code}: {error.read().decode()}"
-            ) from error
+        response.raise_for_status()
+        return response.json()
 
     def project_with_file(name: str) -> tuple[str, str]:
         project_id = api("/projects", {"name": name})["id"]
@@ -135,9 +163,20 @@ def seed(base_url: str) -> None:
         print(f"{name}: {status}")
 
 
-if __name__ == "__main__":
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--url", default="http://127.0.0.1:8000", help="Running API base URL"
-    )
-    seed(parser.parse_args().url)
+    parser.parse_args()
+    home = configure_showcase()
+
+    # These modules capture database settings on import.
+    from operad_studio.api.main import create_app
+    from operad_studio.migrations.runner import migrate
+
+    migrate()
+    with TestClient(create_app()) as client:
+        seed(client)
+    print(f"Showcase home: {home}")
+
+
+if __name__ == "__main__":
+    main()
