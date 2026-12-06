@@ -853,3 +853,27 @@ def test_cancel_route_rejects_unknown_and_finished_runs(client: TestClient) -> N
     run_id = client.post("/api/runs", json=_payload(client)).json()["run_id"]
     _wait_detail(client, run_id)
     assert client.post(f"/api/runs/{run_id}/cancel").status_code == 409
+
+
+def test_inline_run_with_unknown_project_is_rejected(client: TestClient) -> None:
+    response = client.post("/api/runs", json={"project_id": "missing", "definition": _definition()})
+
+    assert response.status_code == 404
+    assert "missing" in response.json()["detail"]
+
+
+def test_corrupt_stored_definition_is_reported_not_raised(client: TestClient) -> None:
+    project = client.post("/api/projects", json={"name": uuid.uuid4().hex}).json()
+    created = client.post(
+        f"/api/projects/{project['id']}/pipelines",
+        json={"name": "demo", "definition": _definition()},
+    )
+    pipeline_id = created.json()["id"]
+    with SessionLocal() as session:
+        row = session.get(Pipeline, pipeline_id)
+        assert row is not None
+        row.definition = {"name": 123}
+        session.commit()
+
+    assert client.get(f"/api/pipelines/{pipeline_id}").status_code == 500
+    assert client.post("/api/runs", json={"pipeline_id": pipeline_id}).status_code == 409
