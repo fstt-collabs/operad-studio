@@ -112,3 +112,27 @@ def test_reject_hardlinked_files(tmp_path: Path) -> None:
     with pytest.raises(ShowcaseError, match="hard links"), showcase_home(target):
         pytest.fail("An external hard link was accepted")
     assert outside.read_bytes() == b"original"
+
+
+@pytest.mark.parametrize(
+    "directory",
+    [
+        "data",
+        "projects",
+        "outputs",
+        "config",
+        "models",
+        "cache",
+        "logs",
+        "tools",
+    ],
+)
+def test_showcase_ignores_inherited_directory_override(
+    directory: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(os, "environ", dict(os.environ))
+    monkeypatch.setenv(f"OPERAD_STUDIO_{directory.upper()}_DIR", str(tmp_path / "outside"))
+    target = tmp_path / "seed"
+    configure_showcase(target)
+    assert getattr(get_paths(), directory) == target / directory
+    assert not (tmp_path / "outside").exists()
