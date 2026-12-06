@@ -81,3 +81,16 @@ def _delivery_project(showcase: Showcase) -> None:
     print(delivery.NAME)
     for example in (delivery.prepare(data), delivery.classify(data), delivery.distribution(data)):
         showcase.save(project, example)
+
+
+def _errors_project(showcase: Showcase) -> None:
+    project = showcase.records.project(defective.NAME)
+    data = showcase.records.file(project, energy.FILE_NAME, energy.CSV)
+    print(defective.NAME)
+    for factory in (
+        defective.missing_connection,
+        defective.incompatible_connection,
+        defective.unknown_target,
+        defective.unknown_column,
+    ):
+        showcase.save(project, factory(data))
