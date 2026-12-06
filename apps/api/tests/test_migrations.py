@@ -266,6 +266,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             2,
             id="block_names_can_repeat_across_runs",
         ),
+        pytest.param(
+            "DELETE FROM projects WHERE id = 'project'",
+            "SELECT COUNT(*) FROM pipelines WHERE project_id = 'project'",
+            0,
+            id="project_deletion_removes_pipelines",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
