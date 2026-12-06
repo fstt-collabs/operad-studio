@@ -252,6 +252,13 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             2,
             id="file_names_can_repeat_across_projects",
         ),
+        pytest.param(
+            "INSERT INTO block_runs (run_id, block, position, status, outputs) VALUES "
+            "('run', 'source', 1, 'pending', '{}')",
+            None,
+            "UNIQUE constraint failed",
+            id="block_names_are_unique_within_a_run",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
