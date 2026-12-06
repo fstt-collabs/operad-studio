@@ -54,7 +54,7 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
       )}
       aria-label="Issues and run output"
     >
-      <div className="flex min-h-9 items-center justify-between gap-2 border-b border-border px-2 py-1">
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-border px-2 py-1">
         <TabsList variant="line" className="h-auto gap-0.5 p-0">
           {tabs.map(({ id, label, icon: Icon }) => (
             <TabsTrigger
@@ -84,7 +84,7 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
             </TabsTrigger>
           ))}
         </TabsList>
-        <div className="flex items-center gap-1">
+        <div className="ml-auto flex flex-wrap items-center gap-1">
           {tab === 'logs' && run && (snapshotReady || snapshotLoadError) && (
             <>
               {snapshotLoadError && <span className="mr-1 text-xs text-destructive">Snapshot unavailable</span>}

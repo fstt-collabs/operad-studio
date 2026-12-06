@@ -46,8 +46,8 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, saving
     setDraft(original)
   }
   return (
-    <header className="flex items-center justify-between gap-3 border-b border-border bg-card px-3 py-2">
-      <div className="flex min-w-0 flex-1 items-center gap-0.5">
+    <header className="flex items-center justify-between gap-3 border-b border-border bg-card px-3 py-2 max-[599px]:flex-wrap max-[599px]:gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-0.5 max-[599px]:basis-full">
         <span className="max-w-48 truncate rounded-md px-1.5 py-1 text-sm font-semibold text-muted-foreground" title={`Project: ${formatProjectName(projectName)}`}>
           {formatProjectName(projectName)}
         </span>
@@ -81,7 +81,7 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, saving
           {hasPipeline && <DropdownMenuItem variant="destructive" onClick={() => onOverflow('delete')}><Trash2 className="icon-align" />Delete pipeline</DropdownMenuItem>}
         </RowActions>
         <span className="mx-0.5 h-5 w-px bg-border" aria-hidden />
-        <Button size="sm" variant="outline" className="w-[5.25rem]" onClick={onSave} disabled={saving || starting || running} aria-busy={saving}>
+        <Button size="sm" variant="outline" className="w-[5.25rem] max-[419px]:w-auto" onClick={onSave} disabled={saving || starting} aria-busy={saving}>
           <span className="inline-flex size-4 shrink-0 items-center justify-center">
             {saving ? <Spinner /> : <Save className="icon-align" aria-hidden />}
           </span>
@@ -89,7 +89,7 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, saving
         </Button>
         <div className="flex items-center gap-1.5">
           {running ? (
-            <Button size="sm" variant="outline" className="w-[6.5rem]" onClick={onCancel} disabled={cancelling} aria-busy={cancelling} title="Cancel the running pipeline">
+            <Button size="sm" variant="outline" className="w-[6.5rem] max-[419px]:w-auto" onClick={onCancel} disabled={cancelling} aria-busy={cancelling} title="Cancel the running pipeline">
               <span className="inline-flex size-4 shrink-0 items-center justify-center">
                 {cancelling ? <Spinner /> : <Square className="icon-align" aria-hidden />}
               </span>
@@ -102,7 +102,7 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, saving
               onClick={onRunDraft}
               disabled={saving || starting}
               aria-busy={startingAction === 'draft'}
-              className="w-[6.5rem]"
+              className="w-[6.5rem] max-[419px]:w-auto"
               title={dirty ? 'Run the current canvas without saving it (Ctrl+Enter)' : 'Run the pipeline without saving (Ctrl+Enter)'}
             >
               <span className="inline-flex size-4 shrink-0 items-center justify-center">
@@ -116,7 +116,7 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, saving
             onClick={onRun}
             disabled={saving || starting || running}
             aria-busy={startingAction === 'saved'}
-            className={cn('w-[8rem]', running && 'opacity-60')}
+            className={cn('w-[8rem] max-[419px]:w-auto', running && 'opacity-60')}
             title="Save the pipeline, then run it"
           >
             <span className="inline-flex size-4 shrink-0 items-center justify-center">
