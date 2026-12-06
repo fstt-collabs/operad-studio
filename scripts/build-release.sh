@@ -130,10 +130,10 @@ with zipfile.ZipFile(wheel) as archive:
         "operad_studio/api/main.py",
         "operad_studio/cli/main.py",
         "operad_studio/migrations/env.py",
-        "operad_studio/migrations/versions/0001_initial.py",
+        "operad_studio/migrations/versions/0010_baseline.py",
         "operad_studio/static/index.html",
     ]
-    missing = [name for name in required if name not in names]
+    missing = sorted(set(required) - names)
     if missing:
         sys.exit(f"wheel is missing: {', '.join(missing)}")
 
