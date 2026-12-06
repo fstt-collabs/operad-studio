@@ -37,7 +37,7 @@ def _claim(home: Path) -> Path:
                 handle.write(_SIGNATURE)
         except FileExistsError:
             pass  # Another invocation is claiming the same home.
-    if marker.is_symlink() or not marker.is_file() or marker.read_bytes() != _SIGNATURE:
+    if marker.is_symlink() or not marker.is_file():
         raise ShowcaseError(
             f"Use an empty showcase directory or an existing showcase home: {home}"
         )
@@ -89,6 +89,8 @@ def showcase_home(target: Path) -> Iterator[Path]:
     marker = _claim(absolute)
     with marker.open("r+b") as handle:
         _lock(handle)
+        if handle.read() != _SIGNATURE:
+            raise ShowcaseError(f"Showcase ownership marker is invalid: {marker}")
         _check_contents(absolute)
         yield absolute
 
