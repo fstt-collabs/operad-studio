@@ -1,4 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import Mock
 
 import pytest
@@ -153,3 +155,18 @@ def test_legacy_pipeline_link_retains_set_null_behavior(database: Engine) -> Non
         assert (
             connection.exec_driver_sql("SELECT resource_id FROM run_inputs").scalar_one() == "file"
         )
+
+
+def test_concurrent_startups_share_one_baseline(database: Engine) -> None:
+    start = Barrier(2)
+
+    def migrate_together() -> None:
+        start.wait(timeout=10)
+        runner.migrate()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        migrations = [executor.submit(migrate_together) for _ in range(2)]
+        for migration in migrations:
+            migration.result(timeout=15)
+
+    assert_schema(database)
