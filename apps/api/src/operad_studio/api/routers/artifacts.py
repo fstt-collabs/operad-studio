@@ -22,7 +22,10 @@ ArtifactStoreDep = Annotated[ArtifactStore, Depends(_get_store)]
 
 @router.get("/artifacts/{artifact_id}/content")
 def get_artifact_content(
-    artifact_id: str, store: ArtifactStoreDep, preview: bool = False, table: TableFormat | None = None
+    artifact_id: str,
+    store: ArtifactStoreDep,
+    preview: bool = False,
+    table: TableFormat | None = None,
 ) -> Response:
     """Return verified artifact bytes or a bounded prefix for preview."""
     try:
