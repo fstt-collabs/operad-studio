@@ -62,3 +62,14 @@ def _showcase() -> Iterator[Showcase]:
     finally:
         supervisor.shutdown(wait=True)
         executor.close()
+
+
+def _energy_project(showcase: Showcase) -> None:
+    project = showcase.records.project(energy.NAME)
+    data = showcase.records.file(project, energy.FILE_NAME, energy.CSV)
+    print(energy.NAME)
+    showcase.save(project, energy.overview(data))
+    fit = showcase.save(project, energy.evaluate(data))
+    if fit is None:
+        raise ShowcaseError("Energy training did not produce a run")
+    showcase.save(project, energy.predict(data, fit.artifacts[("fit", "sklearn.model")]))
