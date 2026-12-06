@@ -35,3 +35,15 @@ def incompatible_connection(file_id: str) -> Example:
         status=None,
         invalid=IncompatiblePortTypeError,
     )
+
+
+def unknown_target(file_id: str) -> Example:
+    return Example(
+        pipeline(
+            "Unknown training target",
+            (csv_source(file_id), node("fit", "model.train", 1, target="missing_target")),
+            wire("source.data", "fit.data"),
+        ),
+        status=RunStatus.FAILED,
+        error_contains="missing_target",
+    )
