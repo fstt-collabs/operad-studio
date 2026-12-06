@@ -13,6 +13,12 @@ just db-migrate  # migrations only
 
 `db-migrate` is a dev task, not an `operad` command; installers apply migrations through the private `python -m operad_studio.migrations` hook. In the container, use `just setup-docker` or `docker compose run --rm dev uv run --project apps/api python scripts/dev.py migrate`.
 
+## Checking migration status
+
+Run `just db-status` before setup or migration to see the configured SQLite file, its installed revision, and what the next migration would do. The command reports fresh, current, legacy, and blocked databases. A blocked migration or unreadable file returns exit code 1.
+
+The command opens an existing database read-only and leaves an absent app home or database absent. It supports file-backed SQLite URLs without URI options and honors `DATABASE_URL` when set.
+
 ## Upgrading existing databases
 
 Fresh databases start at the `0010_baseline` revision. The migration runner also supports databases at any of the nine original revisions, `0001_initial` through `0009_run_created_at`. It applies any missing legacy migrations in place, marks the result at the baseline, then applies subsequent revisions. The historical scripts are bundled for this path. Rows, uploads, and artifacts stay in the existing app home.
