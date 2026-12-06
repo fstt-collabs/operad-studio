@@ -172,6 +172,10 @@ The showcase contains 20 projects:
 - **Seed: Test blocks** has ordered repeatable inputs, a completed short timer, and a 30-second timer to start or cancel manually.
 - **Seed: Empty 01–16** fill the rest of the first projects page and continue onto the second.
 
+The Test category is hidden from the block library and quick commands by default. Saved pipelines using Test blocks can still open and run. For local development or browser tests, set `OPERAD_STUDIO_SHOW_TEST_BLOCKS=true` before starting the API. For the showcase, use `just seed-showcase --serve --show-test-blocks`.
+
+To try queueing and cancellation, start the 30-second timer on two copies of the pipeline with the default one-worker setting. Cancel the queued run or stop the running one to let the next run start.
+
 ### Checks
 
 ```bash
