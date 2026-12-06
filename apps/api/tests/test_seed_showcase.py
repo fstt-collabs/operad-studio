@@ -162,3 +162,29 @@ def test_pipeline_run_history(seeded_home: Path, pipeline: str, statuses: list[s
     )
     assert [row["status"] for row in rows] == statuses
     assert all(row["finished_at"] is not None for row in rows)
+
+
+@pytest.mark.parametrize(
+    ("pipeline", "block", "kind"),
+    [
+        ("Energy overview", "scatter", "plot"),
+    ],
+)
+def test_run_artifact_has_matching_bytes(
+    seeded_home: Path, pipeline: str, block: str, kind: str
+) -> None:
+    rows = query(
+        seeded_home,
+        """SELECT artifact.id, artifact.checksum, artifact.size
+           FROM artifact_metadata AS artifact
+           JOIN pipeline_runs AS run ON run.id = artifact.run_id
+           WHERE run.pipeline = ? AND artifact.block = ? AND artifact.kind = ?""",
+        pipeline, block, kind,
+    )
+    assert len(rows) == 1
+    artifact = rows[0]
+    content = (seeded_home / "data" / "artifacts" / "objects" / artifact["id"]).read_bytes()
+    assert len(content) == artifact["size"]
+    assert hashlib.sha256(content).hexdigest() == artifact["checksum"]
+    if kind == "plot":
+        assert content.startswith(b"\x89PNG\r\n\x1a\n")
