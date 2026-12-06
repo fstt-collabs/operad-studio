@@ -148,6 +148,7 @@ def test_home_environment_points_at_the_target_instead_of_real_data(
         ("Unknown training target", ["failed"]),
         ("Unknown chart column", ["failed"]),
         ("Collect ordered numbers", ["succeeded"]),
+        ("Quick pass-through timer", ["succeeded"]),
     ],
 )
 def test_pipeline_run_history(seeded_home: Path, pipeline: str, statuses: list[str]) -> None:
