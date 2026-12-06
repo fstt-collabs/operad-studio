@@ -204,7 +204,7 @@ function WorkspaceLayout() {
                 <ResizeHandle panel={ws.rightPanel} orientation="vertical" label="Resize builder" expandKey="ArrowLeft" />
                 <BuildSidebar
                   pipelineReady={ws.pipelineReady}
-                  blocks={ws.blocks}
+                  blocks={ws.libraryBlocks}
                   dataFiles={ws.context.data_files}
                   artifacts={ws.context.artifacts}
                   selection={ws.selection}
@@ -245,6 +245,7 @@ function WorkspaceLayout() {
         projectName={ws.context.project.name}
         context={ws.context}
         blocks={ws.blocks}
+        libraryBlocks={ws.libraryBlocks}
         validation={ws.validation}
         selectedNode={ws.selectedNode}
         onNewPipeline={ws.newPipeline}
