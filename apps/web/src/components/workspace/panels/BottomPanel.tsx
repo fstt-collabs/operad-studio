@@ -155,7 +155,9 @@ function RunIndicator({ run, running }: { run: RunDetail; running: boolean }) {
   const total = run.blocks.length
   return (
     <span className="flex items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-[.65rem] leading-none tracking-wide uppercase">
-      <StatusText status={run.status} className="text-[.65rem] uppercase" />
+      <StatusText status={run.status} className="text-[.65rem] uppercase">
+        {run.status === 'pending' ? 'queued' : run.status}
+      </StatusText>
       <span className="tabular-nums text-muted-foreground">{done}/{total}</span>
       {running && <RunProgress status={run.status} done={done} total={total} className="ml-0.5 w-12" />}
     </span>

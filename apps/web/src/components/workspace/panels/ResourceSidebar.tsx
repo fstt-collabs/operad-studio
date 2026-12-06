@@ -287,7 +287,7 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
 })
 
 const statusIndicators: Record<RunStatus, { icon: LucideIcon; label: string; className: string }> = {
-  pending: { icon: CircleDashed, label: 'Pending', className: 'text-muted-foreground' },
+  pending: { icon: CircleDashed, label: 'Queued', className: 'text-muted-foreground' },
   running: { icon: LoaderCircle, label: 'Running', className: 'animate-spin text-primary' },
   succeeded: { icon: CheckCircle2, label: 'Succeeded', className: 'text-success' },
   failed: { icon: TriangleAlert, label: 'Failed', className: 'text-destructive' },
