@@ -453,6 +453,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             None,
             id="running_run_can_have_no_finish_time",
         ),
+        pytest.param(
+            "UPDATE block_runs SET outputs = NULL WHERE run_id = 'run'",
+            None,
+            "NOT NULL constraint failed",
+            id="block_outputs_are_required",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
