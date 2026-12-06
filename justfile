@@ -27,6 +27,10 @@ db-migrate:
 db-status:
     uv run --project apps/api python scripts/db_status.py
 
+# Save a consistent SQLite backup under an explicit directory (dev only).
+db-backup destination:
+    uv run --project apps/api python scripts/db_backup.py -- "{{destination}}"
+
 # Delete the local SQLite database so migrations start fresh (dev only).
 db-wipe *args:
     uv run --project apps/api python scripts/db_wipe.py {{ trim_start_match(args, "-- ") }}
