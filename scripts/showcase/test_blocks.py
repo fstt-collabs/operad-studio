@@ -34,3 +34,17 @@ def quick_timer() -> Example:
             wire("number.value", "timer.value"),
         ),
     )
+
+
+def manual_timer() -> Example:
+    return Example(
+        pipeline(
+            "Long timer for cancellation",
+            (
+                node("number", "test.number", 0, value=7),
+                node("timer", "test.sleep", 1, seconds=30),
+            ),
+            wire("number.value", "timer.value"),
+        ),
+        status=None,
+    )
