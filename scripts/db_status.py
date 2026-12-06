@@ -2,38 +2,22 @@
 
 from __future__ import annotations
 
-import sqlite3
 import sys
-from pathlib import Path
 
 from operad_studio.api.config import get_settings
 from operad_studio.migrations.runner import inspect_migration, migration_config
+from operad_studio.migrations.sqlite_files import connect_read_only, sqlite_file
 from sqlalchemy import create_engine
-from sqlalchemy.engine import make_url
-from sqlalchemy.exc import ArgumentError, DBAPIError
+from sqlalchemy.exc import DBAPIError
 
 
 def main() -> int:
     try:
-        url = make_url(get_settings().database_url)
-    except ArgumentError:
-        print("db-status requires a valid SQLite database URL", file=sys.stderr)
+        path = sqlite_file(get_settings().database_url)
+    except (OSError, ValueError) as exc:
+        print(f"db-status {exc}", file=sys.stderr)
         return 1
 
-    if (
-        url.get_backend_name() != "sqlite"
-        or not url.database
-        or url.database == ":memory:"
-        or url.database.startswith("file:")
-        or url.query
-    ):
-        print(
-            "db-status requires a file-backed SQLite URL without URI options",
-            file=sys.stderr,
-        )
-        return 1
-
-    path = Path(url.database).resolve()
     print(f"Database: {path}")
     try:
         path.stat()
@@ -45,8 +29,7 @@ def main() -> int:
         print(f"db-status could not inspect the database: {exc}", file=sys.stderr)
         return 1
 
-    uri = f"{path.as_uri()}?mode=ro"
-    engine = create_engine("sqlite://", creator=lambda: sqlite3.connect(uri, uri=True))
+    engine = create_engine("sqlite://", creator=lambda: connect_read_only(path))
     try:
         with engine.connect() as connection:
             # Read the revision and table metadata from the same SQLite snapshot.
