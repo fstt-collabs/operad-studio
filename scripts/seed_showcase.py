@@ -402,7 +402,23 @@ def main() -> None:
     parser.add_argument(
         "--serve", action="store_true", help="start the dev UI after seeding"
     )
+    parser.add_argument(
+        "--api-port", type=int, help="API port when serving the showcase"
+    )
+    parser.add_argument(
+        "--web-port", type=int, help="frontend port when serving the showcase"
+    )
     args = parser.parse_args()
+    server_ports = {"--api-port": args.api_port, "--web-port": args.web_port}
+    for option, port in server_ports.items():
+        if port is None:
+            continue
+        if not args.serve:
+            parser.error(f"{option} requires --serve")
+        if not 1 <= port <= 65535:
+            parser.error(f"{option} must be between 1 and 65535")
+    if args.api_port is not None and args.api_port == args.web_port:
+        parser.error("the API and frontend need different ports")
     home = configure_showcase()
 
     with showcase_session(home):
@@ -416,7 +432,11 @@ def main() -> None:
         print(f"Showcase home: {home}", flush=True)
         if args.serve:
             launcher = Path(__file__).with_name("dev.py")
-            raise SystemExit(subprocess.call([sys.executable, str(launcher), "dev"]))
+            command = [sys.executable, str(launcher), "dev"]
+            for option, port in server_ports.items():
+                if port is not None:
+                    command.extend([option, str(port)])
+            raise SystemExit(subprocess.call(command))
 
 
 if __name__ == "__main__":
