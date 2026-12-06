@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import Base64Bytes, BaseModel, Field, field_validator, model_validator
 
@@ -17,6 +18,14 @@ class Health(BaseModel):
     env: str
     version: str
     database: str
+
+
+class RuntimeSettings(BaseModel):
+    max_run_workers: int = Field(ge=1)
+    max_block_workers: int = Field(default=4, ge=1, le=32)
+    theme: Literal["system", "light", "dark"] = "system"
+    edge_style: Literal["orthogonal", "bezier"] = "orthogonal"
+    pipeline_switch_view: Literal["fit", "keep"] = "fit"
 
 
 class ProjectInfo(BaseModel):

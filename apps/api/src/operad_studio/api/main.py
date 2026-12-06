@@ -24,7 +24,12 @@ from operad_studio.api.routers import (
     projects,
     runs,
 )
+from operad_studio.api.routers import (
+    settings as settings_router,
+)
 from operad_studio.api.run_store import RunStore
+from operad_studio.api.schemas import RuntimeSettings
+from operad_studio.api.settings_store import SettingsStore
 from operad_studio.artifacts.cleanup import clean_artifact_rows, clean_orphans
 from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.blocks import builtin_registry, builtin_runner_registry
@@ -49,17 +54,23 @@ def create_app() -> FastAPI:
         clean_artifact_rows(get_paths().artifacts, SessionLocal)
         store = RunStore()
         store.recover_interrupted()
+        settings_store = SettingsStore(RuntimeSettings(max_run_workers=settings.max_run_workers))
+        runtime_settings = settings_store.load()
         registry = builtin_registry()
         data_files = DataFileStore()
         artifacts = ArtifactStore(session_factory=SessionLocal)
-        executor = PipelineExecutor(builtin_runner_registry())
+        executor = PipelineExecutor(
+            builtin_runner_registry(),
+            max_block_workers=runtime_settings.max_block_workers,
+        )
         supervisor = RunSupervisor(
             executor=executor,
             store=store,
             context=BlockContext(
                 run_id="", block_id="", data_files=data_files, artifacts=artifacts
             ),
-            max_workers=settings.max_run_workers,
+            max_workers=runtime_settings.max_run_workers,
+            max_block_workers=runtime_settings.max_block_workers,
         )
         app.state.block_registry = registry
         app.state.supervisor = supervisor
@@ -67,6 +78,7 @@ def create_app() -> FastAPI:
         app.state.pipeline_store = PipelineStore()
         app.state.data_file_store = data_files
         app.state.artifact_store = artifacts
+        app.state.settings_store = settings_store
         # Warm the worker machinery off the request path: the first run should
         # not wait for the block libraries to import inside a fresh process.
         threading.Thread(target=prime_worker_process, name="pipeline-prime", daemon=True).start()
@@ -106,6 +118,7 @@ def create_app() -> FastAPI:
     app.include_router(data_files.router, prefix="/api")
     app.include_router(artifacts.router, prefix="/api")
     app.include_router(runs.router, prefix="/api")
+    app.include_router(settings_router.router, prefix="/api")
 
     _mount_spa(app, settings.resolved_static_dir)
     return app

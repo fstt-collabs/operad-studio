@@ -30,6 +30,7 @@ import type {
 } from '@/api/types'
 import type { CanvasElement, DialogState, PortFocus, PreviewTarget, ResourceSection, BottomTab } from '@/components/workspace/types'
 import { usePanelSize } from './usePanelSize'
+import { useAppSettings } from '@/lib/preferences'
 import { useCanvasHistory } from './useCanvasHistory'
 import { defaultConfig, getConfigSchema } from '@/lib/blocks'
 import { errorMessage } from '@/lib/errors'
@@ -45,7 +46,6 @@ import {
   samePipelineGraph,
   styleEdges,
   uniquePipelineName,
-  type EdgeStyle,
 } from '@/lib/graph'
 import { isActiveStatus } from '@/lib/run'
 import { parsePipelineDefinition } from '@/lib/import'
@@ -89,7 +89,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
 
   const [name, setName] = useState('New pipeline')
   const {
-    nodes, edges, current: currentGraph, update: updateGraph, commit: commitGraph, reset: resetGraph,
+    nodes, edges, current: currentGraph, update: updateGraph, commit: commitGraph, reset: resetHistory,
     changeNodes, undo, redo, canUndo, canRedo,
   } = useCanvasHistory()
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
@@ -131,9 +131,14 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const [rightOpen, setRightOpen] = useState(() => window.innerWidth >= 900)
   const [bottomOpen, setBottomOpen] = useState(true)
   const [bottomCollapsed, setBottomCollapsed] = useState(false)
-  const [edgeStyle, setEdgeStyle] = useState<EdgeStyle>(() =>
-    window.localStorage.getItem('operad.workspace.edgeStyle') === 'bezier' ? 'bezier' : 'orthogonal',
-  )
+  const [graphResetId, setGraphResetId] = useState(0)
+  const resetGraph = useCallback((graph: Parameters<typeof resetHistory>[0]) => {
+    resetHistory(graph)
+    setGraphResetId((id) => id + 1)
+  }, [resetHistory])
+  const { data: appSettings } = useAppSettings()
+  const edgeStyle = appSettings?.edge_style ?? 'orthogonal'
+  const canvasSwitchBehavior = appSettings?.pipeline_switch_view ?? 'fit'
   const displayEdges = useMemo(() => styleEdges(edges, edgeStyle), [edges, edgeStyle])
   const activeBottomTab: BottomTab = bottomTab ?? 'logs'
   const openRenamePipelineDialog = useCallback((pipeline: PipelineInfo) => {
@@ -452,12 +457,6 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     const changed = action === 'undo' ? undo() : redo()
     if (!changed) return
     clearSelection()
-  }
-
-  function toggleEdgeStyle() {
-    const next: EdgeStyle = edgeStyle === 'bezier' ? 'orthogonal' : 'bezier'
-    setEdgeStyle(next)
-    window.localStorage.setItem('operad.workspace.edgeStyle', next)
   }
 
   async function persistDraft(redirect: boolean, issues: ValidationIssue[]): Promise<string | null> {
@@ -999,7 +998,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     bottomOpen,
     bottomCollapsed,
     activeBottomTab,
-    edgeStyle,
+    canvasSwitchBehavior,
+    graphResetId,
     canUndo,
     canRedo,
     canUseArtifact,
@@ -1036,7 +1036,6 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     applyLayout,
     undoCanvas: () => changeHistory('undo'),
     redoCanvas: () => changeHistory('redo'),
-    toggleEdgeStyle,
     saveDraft,
     startRunFlow,
     startDraftRunFlow,
