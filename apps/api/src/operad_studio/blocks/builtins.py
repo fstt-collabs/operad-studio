@@ -6,6 +6,7 @@ executed end to end without any real data or model libraries.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping
 from typing import Any, Literal
 
@@ -30,6 +31,10 @@ class SinkConfig(BaseModel):
 
 class TestNumberConfig(BaseModel):
     value: float = Field(default=1, allow_inf_nan=False, description="Number to emit.")
+
+
+class TestSleepConfig(BaseModel):
+    seconds: float = Field(default=3, ge=0, description="Seconds to sleep.")
 
 
 SOURCE = BlockDefinition.from_config_model(
@@ -73,6 +78,17 @@ TEST_NUMBER = BlockDefinition.from_config_model(
     outputs=(Port(name="value", data_type=NUMBER),),
 )
 
+TEST_SLEEP = BlockDefinition.from_config_model(
+    id="test.sleep",
+    category="Test",
+    name="Test Sleep",
+    version="0.1.0",
+    description="Sleep for a configurable number of seconds, then pass the value through.",
+    config_model=TestSleepConfig,
+    inputs=(Port(name="value", data_type=NUMBER, required=False),),
+    outputs=(Port(name="value", data_type=NUMBER),),
+)
+
 TEST_COLLECT_NUMBERS = BlockDefinition(
     id="test.collect_numbers",
     category="Test",
@@ -91,6 +107,7 @@ BUILTIN_BLOCKS: tuple[BlockDefinition, ...] = (
     TRANSFORM,
     SINK,
     TEST_NUMBER,
+    TEST_SLEEP,
     TEST_COLLECT_NUMBERS,
 )
 
@@ -123,6 +140,15 @@ def run_test_number(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> 
     return {"value": TestNumberConfig.model_validate(config).value}
 
 
+def run_test_sleep(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Sleep for the configured duration, then pass the input value through."""
+    seconds = TestSleepConfig.model_validate(config).seconds
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
+    return {"value": inputs.get("value", seconds)}
+
+
 def run_test_collect_numbers(
     *, config: Mapping[str, Any], inputs: Mapping[str, Any]
 ) -> Mapping[str, Any]:
@@ -135,5 +161,6 @@ BUILTIN_RUNNERS: dict[str, BlockRunner] = {
     "transform": run_transform,
     "sink": run_sink,
     TEST_NUMBER.id: run_test_number,
+    TEST_SLEEP.id: run_test_sleep,
     TEST_COLLECT_NUMBERS.id: run_test_collect_numbers,
 }
