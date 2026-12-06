@@ -194,7 +194,7 @@ operad paths --json      # machine-readable
 operad paths --ensure    # create missing directories
 ```
 
-Migrations run automatically on setup and start; use the dev-only `just db-migrate` task to apply them explicitly. Use the checkout-local development home if you need to reset a database with `just db-wipe`. See [docs/database.md](docs/database.md) for the commands and what they leave untouched.
+Migrations run automatically on setup and start; use the dev-only `just db-migrate` task to apply them explicitly. See [docs/database.md](docs/database.md) for the development database reset command.
 
 Every directory can be overridden with an `OPERAD_STUDIO_*_DIR` environment variable. Copy `.env.example` to `.env.local` for local overrides; the native workflow reads `.env` and `.env.local`. For Compose, pass variables in the shell:
 

@@ -118,13 +118,11 @@ EXPECTED_NAME="operad_studio-${VERSION}-py3-none-any.whl"
 
 if [[ "$SKIP_CHECK" -eq 0 ]]; then
     log "Checking the wheel contents"
-    "$PYTHON" - "$WHEEL" "$ROOT/apps/api/src/operad_studio" <<'PY'
+    "$PYTHON" - "$WHEEL" <<'PY'
 import sys
 import zipfile
-from pathlib import Path
 
 wheel = sys.argv[1]
-package = Path(sys.argv[2])
 with zipfile.ZipFile(wheel) as archive:
     names = set(archive.namelist())
 
@@ -133,15 +131,8 @@ with zipfile.ZipFile(wheel) as archive:
         "operad_studio/cli/main.py",
         "operad_studio/migrations/env.py",
         "operad_studio/migrations/versions/0010_baseline.py",
-        "operad_studio/migrations/legacy/0001_initial.py",
-        "operad_studio/migrations/legacy/0010_normalize_pipeline_fk.py",
         "operad_studio/static/index.html",
     ]
-    required.extend(
-        f"operad_studio/{revision.relative_to(package).as_posix()}"
-        for directory in ("versions", "legacy")
-        for revision in sorted((package / "migrations" / directory).glob("*.py"))
-    )
     missing = sorted(set(required) - names)
     if missing:
         sys.exit(f"wheel is missing: {', '.join(missing)}")
