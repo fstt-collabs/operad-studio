@@ -156,7 +156,13 @@ uv run --project apps/api python scripts/dev.py dev --host 0.0.0.0
 
 ### Showcase projects
 
-With the development API running, run `python scripts/seed_showcase.py`. This creates an energy analysis project with five pipelines, completed runs, and model and chart artifacts, plus a pipeline errors project with a missing connection and two failed runs. For Docker, pass `--url http://<api-address>` using the address printed by `just up`. The script refuses to overwrite existing showcase projects.
+Run the showcase from a source checkout with the Python and web dependencies installed:
+
+```sh
+just seed-showcase --serve
+```
+
+Omit `--serve` to seed the database and exit. The default home is `.operad-showcase` in the checkout. Pass `--home <directory>` to use a separate empty directory or reopen one created by this command. The showcase has its own database, files, outputs, and settings. Reruns reuse matching records and run history. Stop the showcase server before discarding its home.
 
 ### Checks
 
