@@ -155,3 +155,14 @@ def test_database_url_cannot_resolve_to_another_file(
     monkeypatch.setattr(AppPaths, "database_url", property(lambda _: "sqlite:///outside.db"))
     with pytest.raises(ShowcaseError, match="SQLite URL"):
         configure_showcase(tmp_path)
+
+
+def test_database_url_cannot_enable_sqlite_uri_options(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(os, "environ", dict(os.environ))
+    monkeypatch.setattr(
+        AppPaths, "database_url", property(lambda self: f"sqlite:///{self.db_file.as_posix()}?uri=true")
+    )
+    with pytest.raises(ShowcaseError, match="SQLite URL"):
+        configure_showcase(tmp_path)
