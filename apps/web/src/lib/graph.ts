@@ -128,7 +128,7 @@ export function uniquePipelineName(used: string[], base = 'New pipeline'): strin
   return `${base} ${index}`
 }
 
-export function nextBlockId(nodes: CanvasNode[], base = 'block'): string {
+export function nextBlockId(nodes: readonly Pick<CanvasNode, 'id'>[], base = 'block'): string {
   const used = new Set(nodes.map((node) => node.id))
   const normalized = base.trim().replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'block'
   if (!used.has(normalized)) return normalized

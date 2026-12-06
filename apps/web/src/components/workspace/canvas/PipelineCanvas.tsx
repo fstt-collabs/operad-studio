@@ -12,7 +12,7 @@ import {
   type OnEdgesChange,
   type OnNodesChange,
 } from '@xyflow/react'
-import { FileInput, PanelRight, Plus, Redo2, Route, Spline, Trash2, Undo2, Workflow } from 'lucide-react'
+import { Copy, FileInput, PanelRight, Plus, Redo2, Route, Spline, Trash2, Undo2, Workflow } from 'lucide-react'
 import type { BlockDefinition, ValidationReport } from '@/api/types'
 import { EmptyState } from '@/components/common/EmptyState'
 import { Spinner } from '@/components/common/Spinner'
@@ -20,7 +20,7 @@ import { Button } from '@/components/ui/button'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { isConnectionCompatible, type CanvasNode, type EdgeStyle } from '@/lib/graph'
-import type { CanvasSelection, PortFocus } from '@/components/workspace/types'
+import type { CanvasElement, PortFocus } from '@/components/workspace/types'
 import { RunProgress } from '@/components/workspace/run-output/RunProgress'
 import { BlockNode } from './BlockNode'
 import { CurvedPipelineEdge, OrthogonalPipelineEdge } from './PipelineEdge'
@@ -38,8 +38,10 @@ type Props = {
   onEdgesChange: OnEdgesChange<Edge>
   onConnect: (connection: Connection) => void
   onMoveSlot: (id: string, neighborId: string) => void
-  onSelect: (selection: CanvasSelection) => void
-  onRemove: (target: NonNullable<CanvasSelection>) => void
+  selection: readonly CanvasElement[]
+  onSelect: (target: CanvasElement | null) => void
+  onCopy: (targets: readonly CanvasElement[]) => void
+  onRemove: (targets: readonly CanvasElement[]) => void
   onAddBlockAt: (definition: BlockDefinition, position: { x: number; y: number }) => void
   onBrowse: () => void
   onImport: () => void
@@ -66,27 +68,38 @@ export function PipelineCanvas(props: Props) {
   )
 }
 
-function Canvas({ nodes, edges, validation, running, progress, resetKey, portFocus, issueFocus, onNodesChange, onEdgesChange, onConnect, onMoveSlot, onSelect, onRemove, onAddBlockAt, onBrowse, onImport, onLayout, onUndo, onRedo, canUndo, canRedo, edgeStyle, onToggleEdgeStyle, definitions }: Props) {
+function Canvas({ nodes, edges, validation, running, progress, resetKey, portFocus, issueFocus, onNodesChange, onEdgesChange, onConnect, onMoveSlot, selection, onSelect, onCopy, onRemove, onAddBlockAt, onBrowse, onImport, onLayout, onUndo, onRedo, canUndo, canRedo, edgeStyle, onToggleEdgeStyle, definitions }: Props) {
   const [ready, setReady] = useState(false)
   const [dropActive, setDropActive] = useState(false)
   const [highlightedSlot, setHighlightedSlot] = useState<string | null>(null)
-  const contextTarget = useRef<CanvasSelection>(null)
-  const [menuTarget, setMenuTarget] = useState<CanvasSelection>(null)
+  const contextTarget = useRef<CanvasElement | null>(null)
+  const [menuTarget, setMenuTarget] = useState<CanvasElement | null>(null)
+  const menuSelection = menuTarget && selection.some((target) => target.kind === menuTarget.kind && target.id === menuTarget.id)
+    ? selection
+    : menuTarget ? [menuTarget] : []
+  const selectWithKeyboard = useCallback((event: KeyboardEvent, target: CanvasElement) => {
+    if (event.target !== event.currentTarget) return
+    if (event.key === 'Escape') {
+      event.stopPropagation()
+      onSelect(null)
+    } else if (!event.shiftKey && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault()
+      onSelect(target)
+    }
+  }, [onSelect])
   const instance = useReactFlow<CanvasNode, Edge>()
   const empty = nodes.length === 0
+  // React Flow's `nokey` class lets Shift-click reach an element instead of starting a marquee.
   const displayEdges = useMemo(() => edges.map((edge) => ({
     ...edge,
-    ...(edge.id === highlightedSlot ? { className: 'slot-highlight', zIndex: 100 } : {}),
+    className: [edge.className, 'nokey', edge.id === highlightedSlot ? 'slot-highlight' : null].filter(Boolean).join(' '),
+    ...(edge.id === highlightedSlot ? { zIndex: 100 } : {}),
     domAttributes: {
       ...edge.domAttributes,
-      onKeyDownCapture: (event: KeyboardEvent<SVGGElement>) => {
-        if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
-          onSelect({ kind: 'edge', id: edge.id })
-        }
-      },
+      onKeyDownCapture: (event: KeyboardEvent<SVGGElement>) => selectWithKeyboard(event, { kind: 'edge', id: edge.id }),
     },
-  })), [edges, highlightedSlot, onSelect])
-  const removeSlot = useCallback((id: string) => onRemove({ kind: 'edge', id }), [onRemove])
+  })), [edges, highlightedSlot, selectWithKeyboard])
+  const removeSlot = useCallback((id: string) => onRemove([{ kind: 'edge', id }]), [onRemove])
   const slotEdges = useMemo(() => {
     const byTarget = new Map<string, Edge[]>()
     for (const edge of edges) {
@@ -111,18 +124,14 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
       : undefined
     return {
       ...node,
-      selected: issueFocus ? issueFocus.block === node.id : node.selected,
+      className: [node.className, 'nokey'].filter(Boolean).join(' '),
       domAttributes: {
         ...node.domAttributes,
-        onKeyDownCapture: (event: KeyboardEvent<HTMLDivElement>) => {
-          if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
-            onSelect({ kind: 'node', id: node.id })
-          }
-        },
+        onKeyDownCapture: (event: KeyboardEvent<HTMLDivElement>) => selectWithKeyboard(event, { kind: 'node', id: node.id }),
       },
       data: { ...node.data, hasIssue, focusedPort: focus, inputGroups },
     }
-  }), [nodes, issueBlocks, portFocus, issueFocus, slotEdges, onMoveSlot, removeSlot, onSelect])
+  }), [nodes, issueBlocks, portFocus, slotEdges, onMoveSlot, removeSlot, selectWithKeyboard])
 
   useEffect(() => {
     if (!ready || empty) return
@@ -181,8 +190,8 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
         onDragLeave={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropActive(false)
         }}
-        onNodeClick={(_event, node) => onSelect({ kind: 'node', id: node.id })}
-        onEdgeClick={(_event, edge) => onSelect({ kind: 'edge', id: edge.id })}
+        onNodeClick={(event, node) => { if (!event.shiftKey) onSelect({ kind: 'node', id: node.id }) }}
+        onEdgeClick={(event, edge) => { if (!event.shiftKey) onSelect({ kind: 'edge', id: edge.id }) }}
         onNodeContextMenu={(_event, node) => { contextTarget.current = { kind: 'node', id: node.id } }}
         onEdgeContextMenu={(_event, edge) => { contextTarget.current = { kind: 'edge', id: edge.id } }}
         onPaneClick={() => onSelect(null)}
@@ -190,7 +199,9 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
         minZoom={0.2}
         fitView={!ready}
         proOptions={{ hideAttribution: true }}
-        panOnDrag={!empty}
+        selectionKeyCode={empty ? null : 'Shift'}
+        multiSelectionKeyCode="Shift"
+        panOnDrag={empty ? false : [0, 1]}
         zoomOnScroll={!empty}
         zoomOnPinch={!empty}
         zoomOnDoubleClick={!empty}
@@ -242,9 +253,15 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
       </ReactFlow>
         </ContextMenuTrigger>
         <ContextMenuContent>
+          {menuSelection.some((target) => target.kind === 'node') && (
+            <ContextMenuItem onClick={() => onCopy(menuSelection)}>
+              <Copy aria-hidden />{menuSelection.length > 1 ? 'Copy selection' : 'Copy block'}
+            </ContextMenuItem>
+          )}
           {menuTarget && (
-            <ContextMenuItem variant="destructive" onClick={() => onRemove(menuTarget)}>
-              <Trash2 aria-hidden />{menuTarget.kind === 'node' ? 'Delete block' : 'Delete connection'}
+            <ContextMenuItem variant="destructive" onClick={() => onRemove(menuSelection)}>
+              <Trash2 aria-hidden />
+              {menuSelection.length > 1 ? 'Delete selection' : menuTarget.kind === 'node' ? 'Delete block' : 'Delete connection'}
             </ContextMenuItem>
           )}
         </ContextMenuContent>
