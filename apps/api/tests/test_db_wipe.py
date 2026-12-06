@@ -4,7 +4,7 @@ import pytest
 from scripts import db_wipe
 
 from operad_studio.api.config import Settings
-from operad_studio.paths import get_paths
+from operad_studio.paths import get_paths, sqlite_url
 
 
 @pytest.fixture
@@ -30,3 +30,27 @@ def test_wipe_removes_only_database_and_sidecars(development_home: Path) -> None
     assert db_wipe.main(["--yes"]) == 0
     assert all(not path.exists() for path in files)
     assert artifact.read_text(encoding="utf-8") == "example"
+
+
+def test_wipe_refuses_other_home(development_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    user_home = development_home.parent / "user-home"
+    database = user_home / "data" / "app.db"
+    database.parent.mkdir(parents=True)
+    database.touch()
+    monkeypatch.setenv("OPERAD_STUDIO_HOME", str(user_home))
+
+    assert db_wipe.main(["--yes"]) == 1
+    assert database.is_file()
+
+
+def test_wipe_refuses_database_override(
+    development_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = development_home.parent / "app.db"
+    database.touch()
+    monkeypatch.setattr(
+        db_wipe, "get_settings", lambda: Settings(database_url=sqlite_url(database))
+    )
+
+    assert db_wipe.main(["--yes"]) == 1
+    assert database.is_file()
