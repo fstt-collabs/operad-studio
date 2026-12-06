@@ -13,23 +13,11 @@ just db-migrate  # migrations only
 
 `db-migrate` is a dev task, not an `operad` command; installers apply migrations through the private `python -m operad_studio.migrations` hook. In the container, use `just setup-docker` or `docker compose run --rm dev uv run --project apps/api python scripts/dev.py migrate`.
 
-## Checking migration status
+## Existing databases
 
-Run `just db-status` before setup or migration to see the configured SQLite file, its installed revision, and what the next migration would do. The command reports fresh, current, legacy, and blocked databases. A blocked migration or unreadable file returns exit code 1.
+Fresh databases are created from the `0010_baseline` revision, which matches the current SQLAlchemy models. This is a development-stage schema reset; databases at earlier revisions are not supported by this migration history.
 
-The command opens an existing database read-only and leaves an absent app home or database absent. It supports file-backed SQLite URLs without URI options and honors `DATABASE_URL` when set.
-
-## Backing up the SQLite database
-
-Run `just db-backup "/path/to/backups"` before upgrading. The command reads the configured SQLite database and saves a consistent copy in a new timestamped directory under the destination. It prints the full path to the snapshot. The snapshot includes committed changes still in SQLite's write-ahead log.
-
-The command copies the database only. For a full app-home backup, stop the app and copy the uploaded files and artifacts as well. Use `operad paths` to locate the app home.
-
-## Upgrading existing databases
-
-Fresh databases start at the `0010_baseline` revision. The migration runner also supports databases at any of the nine original revisions, `0001_initial` through `0009_run_created_at`. It applies any missing legacy migrations in place, marks the result at the baseline, then applies subsequent revisions. The historical scripts are bundled for this path. Rows, uploads, and artifacts stay in the existing app home.
-
-Back up the app home before upgrading and stop running instances first. If the database contains unversioned tables or reports an unknown revision, migration stops. The error shows the SQLite path and the unsupported revision, when present. For an unsupported revision, open the database with the version of Operad Studio that last migrated it or restore a compatible backup. For unversioned tables, restore a backup with its migration history or choose a separate app home to start fresh.
+If an existing database has tables without a migration revision or has a revision this version does not recognize, startup stops with an error and leaves it unchanged. Use a separate app home to start fresh. Do not point a fresh development checkout at data you want to keep.
 
 ## Resetting a development database
 
@@ -42,13 +30,11 @@ just db-migrate
 
 In PowerShell, use `$env:OPERAD_STUDIO_HOME = Join-Path $PWD.Path '.operad-dev'`.
 
-To reset that database, stop the app and run `just db-wipe`, followed by `just db-migrate`. The wipe requires confirmation unless called as `just db-wipe -- --yes`. It only deletes the configured checkout-local database and SQLite sidecars. Files and artifacts remain in the development home.
-
-Tests use a temporary home and database.
+To reset that database, stop the app and run `just db-wipe`, followed by `just db-migrate`. The wipe requires confirmation unless called as `just db-wipe -- --yes`. It only deletes the configured checkout-local database and SQLite sidecars; other files and artifacts remain in the development home. Tests use a temporary home and database.
 
 ## Project schema
 
-The `projects` table stores a random 128-bit id, a unique name, and a creation timestamp. `operad_studio.api.project_store.ProjectStore` is the writer, exposed as `POST /api/projects` and `GET /api/projects`. Names are trimmed and a duplicate name returns `409`; the list is ordered oldest first. A project is a database row for now — the `<home>/projects` directory from `operad paths` is not created or used yet. See [projects](projects.md).
+Revision `0010_baseline` creates the `projects` table with a random 128-bit id, a unique name, and a creation timestamp. `operad_studio.api.project_store.ProjectStore` is the writer, exposed as `POST /api/projects` and `GET /api/projects`. Names are trimmed and a duplicate name returns `409`; the list is ordered oldest first. A project is a database row for now — the `<home>/projects` directory from `operad paths` is not created or used yet. See [projects](projects.md).
 
 ## Pipeline schema
 
