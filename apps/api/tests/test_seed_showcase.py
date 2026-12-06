@@ -91,12 +91,16 @@ def test_substantive_pipeline_counts(seeded_home: Path, project: str, count: int
 
 def test_rerun_keeps_seeded_records_and_timestamps(seeded_home: Path) -> None:
     tables = ("projects", "pipelines", "data_files", "pipeline_runs", "artifact_metadata")
-    before = {table: [tuple(row) for row in query(seeded_home, f"SELECT * FROM {table} ORDER BY id")]
-              for table in tables}
+
+    def contents(table: str) -> list[tuple]:
+        rows = query(seeded_home, f"SELECT * FROM {table} ORDER BY id")
+        return [tuple(row) for row in rows]
+
+    before = {table: contents(table) for table in tables}
     second = seed_command(seeded_home)
     assert second.returncode == 0, second.stdout + second.stderr
     for table, expected in before.items():
-        assert [tuple(row) for row in query(seeded_home, f"SELECT * FROM {table} ORDER BY id")] == expected
+        assert contents(table) == expected
 
 
 def test_nonempty_unowned_home_is_untouched(tmp_path: Path) -> None:
@@ -184,7 +188,9 @@ def test_run_artifact_has_matching_bytes(
            FROM artifact_metadata AS artifact
            JOIN pipeline_runs AS run ON run.id = artifact.run_id
            WHERE run.pipeline = ? AND artifact.block = ? AND artifact.kind = ?""",
-        pipeline, block, kind,
+        pipeline,
+        block,
+        kind,
     )
     assert len(rows) == 1
     artifact = rows[0]
@@ -201,7 +207,8 @@ def block_record(home: Path, pipeline: str, block: str) -> sqlite3.Row:
         """SELECT block.outputs, block.error, block.status FROM block_runs AS block
            JOIN pipeline_runs AS run ON run.id = block.run_id
            WHERE run.pipeline = ? AND block.block = ?""",
-        pipeline, block,
+        pipeline,
+        block,
     )
     assert len(rows) == 1
     return rows[0]
@@ -285,7 +292,8 @@ def test_seeded_failures_report_the_bad_column(
         """SELECT event.payload FROM run_events AS event
            JOIN pipeline_runs AS run ON run.id = event.run_id
            WHERE run.pipeline = ? AND event.block = ? AND event.kind = 'block_failed'""",
-        pipeline, block,
+        pipeline,
+        block,
     )
     assert len(events) == 1
     issue = json.loads(events[0]["payload"])["issue"]

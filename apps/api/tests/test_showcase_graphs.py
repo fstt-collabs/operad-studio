@@ -1,15 +1,13 @@
 import pytest
-
 from fastapi.testclient import TestClient
+from scripts.showcase import defective, test_blocks
 from scripts.showcase.examples import Example
+from scripts.showcase.graphs import node
 
 from operad_studio.blocks import builtin_registry
 from operad_studio.migrations.runner import migrate
 from operad_studio.pipelines import PipelineManager
 from operad_studio.pipelines.errors import PipelineDefinitionError
-
-from scripts.showcase import defective, test_blocks
-from scripts.showcase.graphs import node
 
 
 def test_node_keeps_layout_parameters_out_of_block_config() -> None:
