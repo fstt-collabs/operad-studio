@@ -46,6 +46,7 @@ def catalog_client(client: TestClient) -> TestClient:
     "example",
     [
         test_blocks.ordered_numbers(),
+        test_blocks.quick_timer(),
     ],
     ids=lambda example: example.definition.name,
 )
