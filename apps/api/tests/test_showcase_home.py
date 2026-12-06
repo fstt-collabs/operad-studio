@@ -84,3 +84,17 @@ def test_reject_link_to_external_home(tmp_path: Path) -> None:
     with pytest.raises(ShowcaseError, match="symbolic link"), showcase_home(link):
         pytest.fail("The symlink was accepted as a home")
     assert not list(external.iterdir())
+
+
+def test_reject_nested_directory_link(tmp_path: Path) -> None:
+    target = tmp_path / "seed"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    with showcase_home(target) as home:
+        try:
+            (home / "data").symlink_to(outside, target_is_directory=True)
+        except (NotImplementedError, OSError):
+            pytest.skip("This host cannot create directory symlinks")
+    with pytest.raises(ShowcaseError, match="within the showcase home"), showcase_home(target):
+        pytest.fail("An external data directory was accepted")
+    assert not list(outside.iterdir())
