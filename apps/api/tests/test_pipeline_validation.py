@@ -189,3 +189,25 @@ def test_validate_endpoint_accepts_drafts_without_storing_them(client: TestClien
         "port": None,
         "side": None,
     }
+
+
+def test_unknown_config_keys_are_a_warning_not_an_error() -> None:
+    report = PipelineManager(builtin_registry()).validate(
+        {
+            "name": "typo",
+            "blocks": [
+                {
+                    "id": "forest",
+                    "block": "model.random_forest",
+                    "config": {"target": "y", "n_estimtors": 7},
+                }
+            ],
+            "links": [],
+        }
+    )
+
+    assert all(issue.severity != "error" for issue in report.issues)
+    (issue,) = [i for i in report.issues if i.code == "unknown_block_config_key"]
+    assert issue.severity == "warning"
+    assert issue.block == "forest"
+    assert issue.field_path == ("n_estimtors",)
