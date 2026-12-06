@@ -29,6 +29,7 @@ type Props = {
   projectName: string
   context: ProjectContext
   blocks: BlockDefinition[]
+  libraryBlocks: BlockDefinition[]
   validation: ValidationReport | null
   selectedNode: CanvasNode | null
   onNewPipeline: (name: string) => void
@@ -138,7 +139,7 @@ export function DialogHost(props: Props) {
         <DialogContent key="command" className="sm:max-w-xl">
           <CommandDialog
             context={props.context}
-            blocks={props.blocks}
+            blocks={props.libraryBlocks}
             onOpenPipeline={props.onOpenPipeline}
             onOpenFile={props.onOpenFile}
             onOpenArtifact={props.onOpenArtifact}

@@ -179,6 +179,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setDialog({ kind: 'pipeline', mode: 'create', name: uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? []) })
   }, [context])
   const blocks = useMemo(() => catalogQuery.data ?? [], [catalogQuery.data])
+  const libraryBlocks = useMemo(() => blocks.filter((block) => !block.hidden_from_library), [blocks])
   const definitions = useMemo(() => new Map(blocks.map((block) => [block.id, block])), [blocks])
   const draft = useMemo(() => graphToDefinition(name, nodes, edges), [name, nodes, edges])
   const draftSnapshot = useMemo(() => JSON.stringify(draft), [draft])
@@ -991,6 +992,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     projectId,
     pipelineId: pipelineId ?? null,
     blocks,
+    libraryBlocks,
     definitions,
     draft,
     edges: displayEdges,

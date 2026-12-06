@@ -31,6 +31,11 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("OPERAD_STUDIO_MAX_RUN_WORKERS", "MAX_RUN_WORKERS"),
     )
 
+    show_test_blocks: bool = Field(
+        default=False,
+        validation_alias="OPERAD_STUDIO_SHOW_TEST_BLOCKS",
+    )
+
     @property
     def is_sqlite(self) -> bool:
         return self.database_url.startswith("sqlite")

@@ -691,6 +691,43 @@ def test_cancel_route_stops_an_active_run(client: TestClient, tmp_path: Path) ->
         app.state.supervisor = original
 
 
+def test_hidden_showcase_timer_runs_queues_and_cancels(client: TestClient) -> None:
+    from scripts.showcase.test_blocks import manual_timer
+
+    assert "Test" not in {block["category"] for block in client.get("/api/blocks").json()}
+    pipeline_id = _store_pipeline(client, manual_timer().definition.model_dump(mode="json"))
+    executor = PipelineExecutor(builtin_runner_registry())
+    supervisor = RunSupervisor(executor=executor, store=RunStore(), max_workers=1)
+    original = app.state.supervisor
+    app.state.supervisor = supervisor
+    try:
+        first = client.post("/api/runs", json={"pipeline_id": pipeline_id})
+        assert first.status_code == 202
+        running = first.json()["run_id"]
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            record = supervisor.get(running)
+            assert record is not None
+            if record.block("timer").status == RunStatus.RUNNING:
+                break
+            time.sleep(0.05)
+        else:
+            pytest.fail("The showcase timer never started")
+
+        second = client.post("/api/runs", json={"pipeline_id": pipeline_id})
+        assert second.status_code == 202
+        queued = second.json()["run_id"]
+        assert client.get(f"/api/runs/{queued}").json()["status"] == "pending"
+        assert client.post(f"/api/runs/{queued}/cancel").status_code == 202
+        assert _wait_detail(client, queued)["status"] == "cancelled"
+        assert client.post(f"/api/runs/{running}/cancel").status_code == 202
+        assert _wait_detail(client, running)["status"] == "cancelled"
+    finally:
+        supervisor.shutdown(wait=True)
+        executor.close()
+        app.state.supervisor = original
+
+
 def test_project_resource_limits_queue_long_custom_pipelines(
     client: TestClient, tmp_path: Path
 ) -> None:

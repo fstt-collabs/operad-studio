@@ -27,6 +27,10 @@ db-migrate:
 db-wipe *args:
     uv run --project apps/api python scripts/db_wipe.py {{ trim_start_match(args, "-- ") }}
 
+# Seed an isolated showcase app home (dev only).
+seed-showcase *args:
+    uv run --project apps/api python -m scripts.seed_showcase {{ trim_start_match(args, "-- ") }}
+
 # Run Vite and the API with reload on the host.
 dev *args:
     uv run --project apps/api python scripts/dev.py dev {{ trim_start_match(args, "-- ") }}

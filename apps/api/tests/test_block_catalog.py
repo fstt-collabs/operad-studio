@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from operad_studio.api.config import get_settings
 from operad_studio.api.main import app
 from operad_studio.blocks import ANY, BlockDefinition, BlockRegistry, Port, builtin_registry
 from operad_studio.migrations.runner import migrate
@@ -96,14 +97,55 @@ def registry(client: TestClient) -> Iterator[BlockRegistry]:
 
 
 def test_catalog_lists_registered_blocks_sorted_by_id(client: TestClient) -> None:
-    response = client.get("/api/blocks")
+    response = client.get("/api/blocks", params={"include_hidden": True})
 
     assert response.status_code == 200
     assert [block["id"] for block in response.json()] == _BUILTIN_IDS
 
 
+def test_catalog_excludes_the_test_category_by_default(client: TestClient) -> None:
+    blocks = client.get("/api/blocks").json()
+    assert blocks
+    assert all(block["category"] != "Test" for block in blocks)
+    assert all(not block["hidden_from_library"] for block in blocks)
+
+
+def test_catalog_marks_hidden_definitions_for_graph_consumers(client: TestClient) -> None:
+    blocks = client.get("/api/blocks", params={"include_hidden": True}).json()
+    assert {block["id"] for block in blocks if block["hidden_from_library"]} == {
+        "source",
+        "transform",
+        "sink",
+        "test.number",
+        "test.collect_numbers",
+        "test.sleep",
+    }
+
+
+def test_catalog_opt_in_includes_test_blocks(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "show_test_blocks", True)
+    blocks = client.get("/api/blocks").json()
+    assert [block["id"] for block in blocks] == _BUILTIN_IDS
+    assert not any(block["hidden_from_library"] for block in blocks)
+
+
+def test_catalog_filter_uses_category_instead_of_ids(
+    registry: BlockRegistry, client: TestClient
+) -> None:
+    registry.register(
+        BlockDefinition(id="plugin.hidden", name="Hidden", version="1", category="Test")
+    )
+    registry.register(BlockDefinition(id="test.visible", name="Visible", version="1"))
+    ids = {block["id"] for block in client.get("/api/blocks").json()}
+    assert "plugin.hidden" not in ids
+    assert "test.visible" in ids
+
+
 def test_catalog_entry_describes_ports_and_config(client: TestClient) -> None:
-    source = next(block for block in client.get("/api/blocks").json() if block["id"] == "source")
+    blocks = client.get("/api/blocks", params={"include_hidden": True}).json()
+    source = next(block for block in blocks if block["id"] == "source")
 
     assert source["name"] == "Source"
     assert source["version"] == "0.1.0"
@@ -142,7 +184,9 @@ def test_catalog_reads_the_shared_registry(registry: BlockRegistry, client: Test
         )
     )
 
-    ids = [block["id"] for block in client.get("/api/blocks").json()]
+    ids = [
+        block["id"] for block in client.get("/api/blocks", params={"include_hidden": True}).json()
+    ]
     assert ids == sorted(["custom", *_BUILTIN_IDS])
     custom = client.get("/api/blocks/custom").json()
     assert custom["name"] == "Custom"
