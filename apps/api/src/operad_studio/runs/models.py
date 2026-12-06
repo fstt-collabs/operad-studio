@@ -54,6 +54,7 @@ class RunRecord(BaseModel):
     pipeline_id: str | None = None
     project_id: str | None = None
     status: RunStatus = RunStatus.PENDING
+    created_at: datetime | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
     issue: ValidationIssue | None = None
