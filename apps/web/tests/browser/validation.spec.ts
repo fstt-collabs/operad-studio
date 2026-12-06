@@ -38,6 +38,6 @@ test('a config issue focuses the affected field in the inspector', async ({ page
   } finally {
     headers.resolve()
   }
-  await expect(page.getByRole('button', { name: 'Suggest columns for Target' })).toBeVisible()
-  await expect(target).toBeFocused()
+  await expect(page.getByRole('combobox', { name: 'Target', exact: true })).toBeFocused()
+  await expect(target).toHaveCount(0)
 })
