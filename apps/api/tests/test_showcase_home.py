@@ -146,3 +146,12 @@ def test_showcase_clears_lowercase_database_override(
     configure_showcase(tmp_path)
     assert "database_url" not in os.environ
     assert os.environ["DATABASE_URL"] == get_paths().database_url
+
+
+def test_database_url_cannot_resolve_to_another_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(os, "environ", dict(os.environ))
+    monkeypatch.setattr(AppPaths, "database_url", property(lambda _: "sqlite:///outside.db"))
+    with pytest.raises(ShowcaseError, match="SQLite URL"):
+        configure_showcase(tmp_path)
