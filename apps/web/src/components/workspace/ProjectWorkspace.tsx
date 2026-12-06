@@ -127,6 +127,8 @@ function WorkspaceLayout() {
                     progress={runInfo ? { done: runInfo.done, total: runInfo.total } : null}
                     graphResetId={ws.graphResetId}
                     switchViewBehavior={ws.canvasSwitchBehavior}
+                    edgeStyle={ws.edgeStyle}
+                    onToggleEdgeStyle={ws.toggleEdgeStyle}
                     contentReady={ws.pipelineReady}
                     portFocus={ws.portFocus}
                     issueFocus={ws.issueFocus}
