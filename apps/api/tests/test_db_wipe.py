@@ -77,3 +77,17 @@ def test_wipe_refuses_non_file_urls(
 ) -> None:
     monkeypatch.setattr(db_wipe, "get_settings", lambda: Settings(database_url=url))
     assert db_wipe.main(["--yes"]) == 1
+
+
+def test_wipe_reports_a_malformed_database_url(
+    development_home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    database = development_home / "data" / "app.db"
+    database.touch()
+    monkeypatch.setattr(
+        db_wipe, "get_settings", lambda: Settings(database_url="invalid database URL")
+    )
+
+    assert db_wipe.main(["--yes"]) == 1
+    assert "requires a valid SQLite database URL" in capsys.readouterr().err
+    assert database.is_file()
