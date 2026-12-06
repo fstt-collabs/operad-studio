@@ -100,8 +100,11 @@ def showcase_home(target: Path) -> Iterator[Path]:
 
 def configure_showcase(home: Path) -> None:
     """Point the seed process and subsequent dev server at the same local data."""
-    os.environ["OPERAD_STUDIO_HOME"] = str(home)
-    for name in _APP_DIRECTORIES:
-        os.environ[f"OPERAD_STUDIO_{name.upper()}_DIR"] = str(home / name)
+    overrides = {f"OPERAD_STUDIO_{name.upper()}_DIR": str(home / name) for name in _APP_DIRECTORIES}
+    overrides.update(OPERAD_STUDIO_HOME=str(home), APP_ENV="development")
+    controlled = {*overrides, "DATABASE_URL"}
+    for key in tuple(os.environ):
+        if key.upper() in controlled:
+            del os.environ[key]
+    os.environ.update(overrides)
     os.environ["DATABASE_URL"] = get_paths().database_url
-    os.environ["APP_ENV"] = "development"
