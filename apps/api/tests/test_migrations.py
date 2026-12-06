@@ -7,7 +7,8 @@ import pytest
 from alembic import command
 from alembic.migration import MigrationContext
 from alembic.util.exc import CommandError
-from sqlalchemy import Engine, create_engine, inspect, text
+from sqlalchemy import Connection, Engine, create_engine, inspect, text
+from sqlalchemy.exc import IntegrityError
 
 from operad_studio.api.config import Settings
 from operad_studio.migrations import runner
@@ -170,3 +171,69 @@ def test_concurrent_startups_share_one_baseline(database: Engine) -> None:
             migration.result(timeout=15)
 
     assert_schema(database)
+
+
+@pytest.fixture(params=[None, "0009_run_created_at"], ids=["fresh", "upgraded"])
+def populated_baseline(database: Engine, request: pytest.FixtureRequest):
+    if request.param is not None:
+        with database.begin() as connection:
+            command.upgrade(runner.migration_config(connection, legacy=True), request.param)
+    runner.migrate()
+    with database.begin() as connection:
+        connection.exec_driver_sql("PRAGMA foreign_keys = ON")
+        connection.exec_driver_sql(
+            "INSERT INTO projects VALUES "
+            "('project', 'Project', '2026-11-22'), ('other', 'Other project', '2026-11-22')"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO pipelines VALUES "
+            "('pipe', 'project', 'Pipeline', '{}', '2026-11-22', '2026-11-22')"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO data_files VALUES "
+            "('file', 'project', 'input.csv', 'input.csv', 4, 'sum', '2026-11-22')"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO pipeline_runs "
+            "(id, project_id, pipeline, pipeline_id, status, started_at, finished_at) VALUES "
+            "('run', 'project', 'Pipeline', 'pipe', 'succeeded', '2026-11-22', '2026-11-22'), "
+            "('standalone', NULL, 'Standalone', NULL, 'pending', NULL, NULL)"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO block_runs (run_id, block, position, status, outputs) "
+            "VALUES ('run', 'source', 0, 'succeeded', '{}')"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO run_events (run_id, at, kind, block, payload) "
+            "VALUES ('run', '2026-11-22', 'progress', 'source', '{}')"
+        )
+        connection.exec_driver_sql("INSERT INTO run_snapshots VALUES ('run', '{}', '{}')")
+        connection.exec_driver_sql("INSERT INTO run_inputs VALUES ('run', 'file', 'file', 'sum')")
+        connection.exec_driver_sql(
+            "INSERT INTO artifact_metadata VALUES ('artifact', 'output', 4, 'sum', 'source', 'run')"
+        )
+        yield connection
+
+
+@pytest.mark.parametrize(
+    ("statement", "query", "expected"),
+    [
+        pytest.param(
+            "INSERT INTO projects VALUES ('duplicate', 'Project', '2026-11-22')",
+            None,
+            "UNIQUE constraint failed",
+            id="project_names_are_unique",
+        ),
+    ],
+)
+def test_baseline_constraints_and_references(
+    populated_baseline: Connection, statement: str, query: str | None, expected: object
+) -> None:
+    if query is None:
+        with pytest.raises(IntegrityError, match=str(expected)):
+            populated_baseline.exec_driver_sql(statement)
+        return
+
+    for command_text in statement.split("; "):
+        populated_baseline.exec_driver_sql(command_text)
+    assert populated_baseline.exec_driver_sql(query).scalar_one() == expected
