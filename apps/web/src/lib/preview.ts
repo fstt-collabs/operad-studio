@@ -43,10 +43,16 @@ function previewKey(target: PreviewSource | null): string {
 /** Loads a file or artifact for display, shared by the output panel and dialogs. */
 export function useContentPreview(target: PreviewSource | null): ContentPreview {
   const key = previewKey(target)
-  const [loaded, setLoaded] = useState<{ key: string; value: ContentPreview }>({ key: '', value: empty })
+  const [loaded, setLoaded] = useState<{ key: string; target: PreviewSource | null; value: ContentPreview }>({
+    key: '',
+    target: null,
+    value: empty,
+  })
 
   useEffect(() => {
-    if (!target || loaded.key === key) return
+    // Same target object: already loaded (or already failed for it). A new
+    // target object with the same key is a re-selection and retries.
+    if (!target || (loaded.key === key && loaded.target === target)) return
     const source = target
     const request = new AbortController()
     const url = source.kind === 'file'
@@ -81,16 +87,16 @@ export function useContentPreview(target: PreviewSource | null): ContentPreview 
         } else {
           value = empty
         }
-        if (!request.signal.aborted) setLoaded({ key, value })
+        if (!request.signal.aborted) setLoaded({ key, target: source, value })
       } catch (err) {
         if (request.signal.aborted) return
         const message = errorMessage(err, 'Could not load preview')
-        setLoaded({ key, value: { ...empty, error: message } })
+        setLoaded({ key, target: source, value: { ...empty, error: message } })
       }
     }
     void run()
     return () => request.abort()
-  }, [key, loaded.key, target])
+  }, [key, loaded.key, loaded.target, target])
 
   if (loaded.key === key) return loaded.value
   return target ? { ...empty, loading: true } : empty

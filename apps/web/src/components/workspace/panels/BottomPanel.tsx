@@ -140,7 +140,7 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
             </ScrollArea>
           </TabsContent>
           <TabsContent value="logs" className="min-h-0 overflow-hidden">
-            <RunLog run={run} running={running} live={live} />
+            <RunLog key={run?.id ?? 'none'} run={run} running={running} live={live} />
           </TabsContent>
           <TabsContent value="timeline" className="min-h-0">
             <ScrollArea className="h-full">
