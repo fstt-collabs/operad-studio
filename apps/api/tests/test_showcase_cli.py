@@ -29,3 +29,11 @@ def test_reject_invalid_port_before_creating_the_home(
         seed_showcase.main(["--home", str(target), "--serve", flag, value])
     assert error.value.code == 2
     assert not target.exists()
+
+
+def test_port_argument_requires_serving(tmp_path: Path) -> None:
+    target = tmp_path / "seed"
+    with pytest.raises(SystemExit) as error:
+        seed_showcase.main(["--home", str(target), "--api-port", "9000"])
+    assert error.value.code == 2
+    assert not target.exists()
