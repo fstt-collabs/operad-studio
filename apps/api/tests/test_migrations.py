@@ -392,6 +392,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             "FOREIGN KEY constraint failed",
             id="artifact_rejects_a_missing_run",
         ),
+        pytest.param(
+            "INSERT INTO artifact_metadata VALUES ('unlinked', 'output', 4, 'sum', 'source', NULL)",
+            "SELECT COUNT(*) FROM artifact_metadata WHERE run_id IS NULL",
+            1,
+            id="artifact_can_be_created_without_a_run",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
