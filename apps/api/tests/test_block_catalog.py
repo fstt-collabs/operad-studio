@@ -113,7 +113,12 @@ def test_catalog_excludes_the_test_category_by_default(client: TestClient) -> No
 def test_catalog_marks_hidden_definitions_for_graph_consumers(client: TestClient) -> None:
     blocks = client.get("/api/blocks", params={"include_hidden": True}).json()
     assert {block["id"] for block in blocks if block["hidden_from_library"]} == {
-        "source", "transform", "sink", "test.number", "test.collect_numbers", "test.sleep",
+        "source",
+        "transform",
+        "sink",
+        "test.number",
+        "test.collect_numbers",
+        "test.sleep",
     }
 
 
@@ -180,8 +185,7 @@ def test_catalog_reads_the_shared_registry(registry: BlockRegistry, client: Test
     )
 
     ids = [
-        block["id"]
-        for block in client.get("/api/blocks", params={"include_hidden": True}).json()
+        block["id"] for block in client.get("/api/blocks", params={"include_hidden": True}).json()
     ]
     assert ids == sorted(["custom", *_BUILTIN_IDS])
     custom = client.get("/api/blocks/custom").json()
