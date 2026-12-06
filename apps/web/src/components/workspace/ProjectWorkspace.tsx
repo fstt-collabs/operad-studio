@@ -1,5 +1,5 @@
 import { useCallback, type CSSProperties } from 'react'
-import { ChevronUp, PanelRight } from 'lucide-react'
+import { ChevronUp, LoaderCircle, PanelRight } from 'lucide-react'
 import { PanelReveal } from '@/components/common/PanelReveal'
 import { ResizeHandle } from '@/components/common/ResizeHandle'
 import { BottomPanel } from './panels/BottomPanel'
@@ -33,7 +33,7 @@ function WorkspaceLayout() {
   if (ws.contextQuery.isLoading) {
     return <div className="grid h-dvh place-items-center text-sm text-muted-foreground" role="status">Loading project…</div>
   }
-  if (!ws.context || ws.contextQuery.isError) {
+  if (!ws.context) {
     return (
       <div className="mx-auto mt-12 flex flex-col items-center gap-3 text-sm text-muted-foreground" role="status">
         <p>Project unavailable.</p>
@@ -74,17 +74,16 @@ function WorkspaceLayout() {
           projectName={ws.context.project.name}
           pipelineName={ws.name}
           hasPipeline={ws.pipelineId !== null && ws.pipelineId !== 'new'}
+          pipelineReady={ws.pipelineReady}
           saving={ws.saving}
           starting={ws.starting}
           startingAction={ws.startingAction}
           dirty={ws.dirty}
-          running={ws.running}
-          cancelling={ws.cancelling}
+          running={ws.pipelineRunning}
           onNameChange={ws.setName}
           onSave={ws.saveDraft}
           onRun={ws.startRunFlow}
           onRunDraft={ws.startDraftRunFlow}
-          onCancel={() => void ws.cancelActive()}
           onOverflow={ws.handleOverflow}
         />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -119,35 +118,46 @@ function WorkspaceLayout() {
             )}
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                <PipelineCanvas
-                  nodes={ws.displayNodes}
-                  edges={ws.edges}
-                  validation={ws.validation}
-                  runStatus={runInfo?.status ?? null}
-                  progress={runInfo ? { done: runInfo.done, total: runInfo.total } : null}
-                  resetKey={ws.pipelineId ?? 'new'}
-                  portFocus={ws.portFocus}
-                  issueFocus={ws.issueFocus}
-                  onNodesChange={ws.onNodesChange}
-                  onEdgesChange={ws.onEdgesChange}
-                  onConnect={ws.connect}
-                  onMoveSlot={ws.moveSlot}
-                  selection={ws.selection}
-                  onSelect={ws.select}
-                  onCopy={ws.copyCanvasElements}
-                  onRemove={ws.removeCanvasElements}
-                  onAddBlockAt={ws.addBlock}
-                  onBrowse={ws.browseBlocks}
-                  onImport={ws.openImportDialog}
-                  onLayout={ws.applyLayout}
-                  onUndo={ws.undoCanvas}
-                  onRedo={ws.redoCanvas}
-                  canUndo={ws.canUndo}
-                  canRedo={ws.canRedo}
-                  edgeStyle={ws.edgeStyle}
-                  onToggleEdgeStyle={ws.toggleEdgeStyle}
-                  definitions={ws.definitions}
-                />
+                <div className="relative flex min-h-0 flex-1 flex-col" inert={!ws.pipelineReady}>
+                  <PipelineCanvas
+                    nodes={ws.displayNodes}
+                    edges={ws.edges}
+                    validation={ws.validation}
+                    runStatus={runInfo?.status ?? null}
+                    progress={runInfo ? { done: runInfo.done, total: runInfo.total } : null}
+                    fitKey={ws.pipelineId ?? 'new'}
+                    contentReady={ws.pipelineReady}
+                    portFocus={ws.portFocus}
+                    issueFocus={ws.issueFocus}
+                    onNodesChange={ws.onNodesChange}
+                    onEdgesChange={ws.onEdgesChange}
+                    onConnect={ws.connect}
+                    onMoveSlot={ws.moveSlot}
+                    selection={ws.selection}
+                    onSelect={ws.select}
+                    onCopy={ws.copyCanvasElements}
+                    onRemove={ws.removeCanvasElements}
+                    onAddBlockAt={ws.addBlock}
+                    onBrowse={ws.browseBlocks}
+                    onImport={ws.openImportDialog}
+                    onLayout={ws.applyLayout}
+                    onUndo={ws.undoCanvas}
+                    onRedo={ws.redoCanvas}
+                    canUndo={ws.canUndo}
+                    canRedo={ws.canRedo}
+                    edgeStyle={ws.edgeStyle}
+                    onToggleEdgeStyle={ws.toggleEdgeStyle}
+                    definitions={ws.definitions}
+                  />
+                  {!ws.pipelineReady && (
+                    <div className="absolute inset-0 z-10 grid place-items-center bg-background/65 backdrop-blur-[2px]" role="status">
+                      <div className="flex items-center gap-2 rounded-md border border-border bg-card/95 px-3 py-2 text-sm text-muted-foreground shadow-sm">
+                        {ws.pipelineLoadError ? <PanelRight className="size-4 text-destructive" aria-hidden /> : <LoaderCircle className="size-4 animate-spin text-primary" aria-hidden />}
+                        {ws.pipelineLoadError ? 'Pipeline could not be opened' : 'Opening pipeline…'}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
               {ws.bottomOpen && !ws.bottomCollapsed && (
                 <ResizeHandle panel={ws.bottomPanel} orientation="horizontal" label="Resize output" expandKey="ArrowUp" />
@@ -158,6 +168,8 @@ function WorkspaceLayout() {
                   onTabChange={changeBottomTab}
                   run={ws.run}
                   running={ws.running}
+                  cancelling={ws.cancelling}
+                  onCancelRun={() => void ws.cancelActive()}
                   live={ws.live}
                   preview={ws.preview}
                   issues={ws.visibleIssues}
@@ -190,6 +202,7 @@ function WorkspaceLayout() {
               <>
                 <ResizeHandle panel={ws.rightPanel} orientation="vertical" label="Resize builder" expandKey="ArrowLeft" />
                 <BuildSidebar
+                  pipelineReady={ws.pipelineReady}
                   blocks={ws.blocks}
                   dataFiles={ws.context.data_files}
                   artifacts={ws.context.artifacts}
