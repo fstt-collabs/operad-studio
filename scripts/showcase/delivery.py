@@ -63,3 +63,17 @@ def classify(file_id: str) -> Example:
         ),
         artifacts=(("fit", "sklearn.model"), ("matrix", "plot")),
     )
+
+
+def distribution(file_id: str) -> Example:
+    return Example(
+        pipeline(
+            "Delivery distance distribution",
+            (
+                csv_source(file_id),
+                node("histogram", "viz.histogram", 1, column="distance_km", bins=6),
+            ),
+            wire("source.data", "histogram.data"),
+        ),
+        artifacts=(("histogram", "plot"),),
+    )
