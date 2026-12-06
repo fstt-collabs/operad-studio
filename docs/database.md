@@ -17,7 +17,7 @@ just db-migrate  # migrations only
 
 Fresh databases start at the `0010_baseline` revision. The migration runner also supports databases at any of the nine original revisions, `0001_initial` through `0009_run_created_at`. It applies any missing legacy migrations in place, marks the result at the baseline, then applies subsequent revisions. The historical scripts are bundled for this path. Rows, uploads, and artifacts stay in the existing app home.
 
-Back up the app home before upgrading and stop running instances first. If the database contains unversioned tables or reports an unknown revision, migration stops. Keep the database and use a valid backup or the version of Operad Studio that last wrote it to resolve the mismatch.
+Back up the app home before upgrading and stop running instances first. If the database contains unversioned tables or reports an unknown revision, migration stops. The error shows the SQLite path and the unsupported revision, when present. For an unsupported revision, open the database with the version of Operad Studio that last migrated it or restore a compatible backup. For unversioned tables, restore a backup with its migration history or choose a separate app home to start fresh.
 
 ## Resetting a development database
 
