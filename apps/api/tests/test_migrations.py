@@ -224,6 +224,13 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             "UNIQUE constraint failed",
             id="project_names_are_unique",
         ),
+        pytest.param(
+            "INSERT INTO pipelines VALUES ('duplicate', 'project', 'Pipeline', '{}', "
+            "'2026-11-22', '2026-11-22')",
+            None,
+            "UNIQUE constraint failed",
+            id="pipeline_names_are_unique_within_a_project",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
