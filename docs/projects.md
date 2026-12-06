@@ -1,6 +1,6 @@
 # Projects
 
-A project is the local container for a body of work. Revision `0003_project_schema` stores one as a row in `app.db` with a random 128-bit id, a unique name, and a creation timestamp. The implementation lives in `operad_studio.api.project_store`; see the [database schema](database.md#project-schema).
+A project is the local container for a body of work. The `projects` table stores one as a row in `app.db` with a random 128-bit id, a unique name, and a creation timestamp. The implementation lives in `operad_studio.api.project_store`; see the [database schema](database.md#project-schema).
 
 ## Creating and listing
 

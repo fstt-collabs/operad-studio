@@ -266,9 +266,13 @@ def _cmd_start(args: argparse.Namespace) -> int:
     env["APP_ENV"] = "production"
     os.environ.update(env)
 
-    from operad_studio.migrations.runner import migrate
+    from operad_studio.migrations.runner import MigrationError, migrate
 
-    migrate()
+    try:
+        migrate()
+    except MigrationError as exc:
+        print(f"operad: {exc}", file=sys.stderr)
+        return 1
 
     static = _resolved_static(paths)
     if static is None:

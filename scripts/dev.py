@@ -20,7 +20,7 @@ from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 
 cli = import_module("operad_studio.cli.main")
-from operad_studio.migrations.runner import migrate
+from operad_studio.migrations.runner import MigrationError, migrate
 from operad_studio.paths import AppPaths, find_repo_root, get_paths
 
 # The API is always on this machine; environment proxies must not intercept it.
@@ -81,7 +81,11 @@ def main(argv: list[str] | None = None) -> int:
     database.set_defaults(func=_migrate)
 
     args = parser.parse_args(argv)
-    return int(args.func(args) or 0)
+    try:
+        return int(args.func(args) or 0)
+    except MigrationError as exc:
+        print(f"dev: {exc}", file=sys.stderr)
+        return 1
 
 
 def _setup(args: argparse.Namespace) -> int:
