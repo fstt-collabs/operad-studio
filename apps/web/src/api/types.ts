@@ -181,6 +181,7 @@ export type RunSummary = {
   pipeline: string
   pipeline_id: string | null
   status: RunStatus
+  created_at: string | null
   started_at: string | null
   finished_at: string | null
 }
