@@ -35,3 +35,22 @@ def overview(file_id: str) -> Example:
         ),
         artifacts=(("scatter", "plot"), ("histogram", "plot")),
     )
+
+
+def evaluate(file_id: str) -> Example:
+    return Example(
+        pipeline(
+            "Evaluate an energy predictor",
+            (
+                csv_source(file_id),
+                node("split", "data.train_test_split", 1, random_state=13, test_size=0.33),
+                node("fit", "model.train", 2, target="energy"),
+                node("metrics", "eval.regression_metrics", 3, target="energy"),
+            ),
+            wire("source.data", "split.data"),
+            wire("split.train", "fit.data"),
+            wire("split.test", "metrics.data"),
+            wire("fit.model", "metrics.model"),
+        ),
+        artifacts=(("fit", "sklearn.model"),),
+    )
