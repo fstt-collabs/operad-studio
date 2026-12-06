@@ -190,3 +190,29 @@ def test_reusing_a_fixture_rejects_different_content(client: TestClient) -> None
         assert client.get(f"/api/data-files/{original}/content").content == b"value\n1\n"
     finally:
         client.delete(f"/api/projects/{project}").raise_for_status()
+
+
+def test_delivery_reuse_requires_the_saved_model_artifact() -> None:
+    definition = {"name": "Delivery training"}
+    response_by_path = {
+        "/api/pipelines/train": {"definition": definition},
+        "/api/runs": [
+            {"id": "missing-model", "status": "succeeded"},
+            {"id": "with-model", "status": "succeeded"},
+        ],
+        "/api/runs/missing-model/snapshot": {"definition": definition},
+        "/api/runs/with-model/snapshot": {"definition": definition},
+        "/api/runs/missing-model/artifacts": [{"id": "metrics", "kind": "metrics"}],
+        "/api/runs/with-model/artifacts": [{"id": "regressor", "kind": "sklearn.model"}],
+    }
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=response_by_path[request.url.path])
+
+    with httpx.Client(base_url="http://test", transport=httpx.MockTransport(reply)) as transport:
+        showcase = Showcase(Mock(spec=TestClient, wraps=transport))
+        assert showcase.previous_run("train", "succeeded", artifact_kind="sklearn.model") == (
+            "with-model"
+        )
+        response_by_path["/api/runs/with-model/artifacts"] = []
+        assert showcase.previous_run("train", "succeeded", artifact_kind="sklearn.model") is None
