@@ -193,3 +193,20 @@ def test_run_artifact_has_matching_bytes(
     assert hashlib.sha256(content).hexdigest() == artifact["checksum"]
     if kind == "plot":
         assert content.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def block_record(home: Path, pipeline: str, block: str) -> sqlite3.Row:
+    rows = query(
+        home,
+        """SELECT block.outputs, block.error, block.status FROM block_runs AS block
+           JOIN pipeline_runs AS run ON run.id = block.run_id
+           WHERE run.pipeline = ? AND block.block = ?""",
+        pipeline, block,
+    )
+    assert len(rows) == 1
+    return rows[0]
+
+
+def test_repeatable_port_results_follow_slot_order_and_prefix(seeded_home: Path) -> None:
+    collector = block_record(seeded_home, "Collect ordered numbers", "collector")
+    assert json.loads(collector["outputs"]) == {"numbers": [100, 7, 2]}
