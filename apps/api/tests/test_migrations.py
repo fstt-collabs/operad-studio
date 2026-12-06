@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.migration import MigrationContext
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine, inspect, text
 
 from operad_studio.api.config import Settings
 from operad_studio.migrations import runner
@@ -77,3 +77,14 @@ def test_upgrade_legacy_database_preserves_rows(database: Engine, revision: str)
                 connection.execute(text("SELECT created_at FROM pipeline_runs")).scalar_one()
                 == "2026-11-22 10:00:00"
             )
+
+
+def test_unversioned_database_is_preserved(database: Engine) -> None:
+    with database.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE projects (id TEXT PRIMARY KEY)")
+        connection.exec_driver_sql("INSERT INTO projects VALUES ('existing')")
+    with pytest.raises(RuntimeError, match="no Alembic revision"):
+        runner.migrate()
+    with database.connect() as connection:
+        assert inspect(connection).get_table_names() == ["projects"]
+        assert connection.exec_driver_sql("SELECT id FROM projects").scalar_one() == "existing"
