@@ -21,6 +21,7 @@ Supported blocks
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from math import isfinite
 from statistics import mean, pstdev
 from typing import Any, Literal, cast
 
@@ -194,7 +195,18 @@ def split_xy(
         x = frame.drop(columns=[target])
     if x.empty or len(x.columns) == 0:
         raise ValueError("at least one feature column is required")
-    return x, cast(pd.Series, frame[target])
+    # Estimators may transform their input in place (e.g. StandardScaler
+    # with copy=False); never hand them a view of the caller's dataset.
+    return x.copy(), cast(pd.Series, frame[target])
+
+
+def _finite(score: float) -> float | None:
+    """Return the score, or ``None`` when it is undefined (NaN or infinite)."""
+    return score if isfinite(score) else None
+
+
+def _format_score(score: float | None) -> str:
+    return f"{score:.4f}" if score is not None else "undefined"
 
 
 def _with_fold_preprocessing(estimator: Any, preprocessor: Model, features: pd.Index) -> Pipeline:
@@ -257,20 +269,33 @@ def run_classification_metrics(
     X, y_true = split_xy(dataset.frame, cfg.target, cfg.features)
     estimator = model.estimator
 
+    classes = getattr(estimator, "classes_", None)
+    if classes is not None:
+        unseen = [label for label in pd.unique(y_true) if label not in list(classes)]
+        if unseen:
+            raise ValueError(
+                f"target values contain labels the classifier was not trained on: {list(unseen)}"
+            )
+
     log(f"predicting {len(X)} samples with {type(estimator).__name__}")
     y_pred = estimator.predict(X)
 
     average = cfg.average
     zero_div = cast(Any, 0)
     scores: dict[str, float | None] = {
-        "accuracy": float(accuracy_score(y_true, y_pred)),
-        "precision": float(
-            precision_score(y_true, y_pred, average=average, zero_division=zero_div)
+        "accuracy": _finite(float(accuracy_score(y_true, y_pred))),
+        "precision": _finite(
+            float(precision_score(y_true, y_pred, average=average, zero_division=zero_div))
         ),
-        "recall": float(recall_score(y_true, y_pred, average=average, zero_division=zero_div)),
-        "f1": float(f1_score(y_true, y_pred, average=average, zero_division=zero_div)),
+        "recall": _finite(
+            float(recall_score(y_true, y_pred, average=average, zero_division=zero_div))
+        ),
+        "f1": _finite(float(f1_score(y_true, y_pred, average=average, zero_division=zero_div))),
     }
-    log(f"accuracy={scores['accuracy']:.4f} f1={scores['f1']:.4f} (average={average})")
+    log(
+        f"accuracy={_format_score(scores['accuracy'])} "
+        f"f1={_format_score(scores['f1'])} (average={average})"
+    )
 
     if cfg.roc_auc:
         try:
@@ -280,9 +305,11 @@ def run_classification_metrics(
                 if len(classes) == 2:
                     # Binary: use probability of the positive class.
                     y_score = y_score[:, 1]
-                    auc = float(roc_auc_score(y_true, y_score))
+                    auc = _finite(float(roc_auc_score(y_true, y_score)))
                 else:
-                    auc = float(roc_auc_score(y_true, y_score, multi_class="ovr", average=average))
+                    auc = _finite(
+                        float(roc_auc_score(y_true, y_score, multi_class="ovr", average=average))
+                    )
             else:
                 log("estimator has no predict_proba; skipping ROC-AUC")
                 auc = None
@@ -315,12 +342,12 @@ def run_regression_metrics(
 
     mse = float(mean_squared_error(y_true, y_pred))
     scores: dict[str, float | None] = {
-        "mae": float(mean_absolute_error(y_true, y_pred)),
-        "mse": mse,
-        "rmse": float(np.sqrt(mse)),
-        "r2": float(r2_score(y_true, y_pred)),
+        "mae": _finite(float(mean_absolute_error(y_true, y_pred))),
+        "mse": _finite(mse),
+        "rmse": _finite(float(np.sqrt(mse))),
+        "r2": _finite(float(r2_score(y_true, y_pred))),
     }
-    log(f"r2={scores['r2']:.4f} rmse={scores['rmse']:.4f}")
+    log(f"r2={_format_score(scores['r2'])} rmse={_format_score(scores['rmse'])}")
 
     if cfg.mape:
         y_true_arr = np.asarray(y_true, dtype=float)
@@ -328,7 +355,9 @@ def run_regression_metrics(
             log("true values contain zeros; MAPE is undefined — reporting None")
             scores["mape"] = None
         else:
-            scores["mape"] = float(np.mean(np.abs((y_true_arr - y_pred) / y_true_arr)) * 100)
+            scores["mape"] = _finite(
+                float(np.mean(np.abs((y_true_arr - y_pred) / y_true_arr)) * 100)
+            )
 
     return {"metrics": Metrics(values=scores)}
 
