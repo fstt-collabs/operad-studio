@@ -292,11 +292,18 @@ FEATURE_IMPORTANCE = BlockDefinition.from_config_model(
 
 
 def _feature_importances(estimator: Any) -> tuple[NDArray[np.float64], str]:
+    # Pipelines do not delegate coef_/feature_importances_ to their final
+    # step, so fall back to reading them there.
+    final = estimator.steps[-1][1] if isinstance(estimator, Pipeline) and estimator.steps else None
     importances = getattr(estimator, "feature_importances_", None)
+    if importances is None and final is not None:
+        importances = getattr(final, "feature_importances_", None)
     if importances is not None:
         return np.asarray(importances, dtype=float), "Feature importance"
 
     coefficients = getattr(estimator, "coef_", None)
+    if coefficients is None and final is not None:
+        coefficients = getattr(final, "coef_", None)
     if coefficients is None:
         raise ValueError("feature importance requires a model with feature_importances_ or coef_")
     if issparse(coefficients):
