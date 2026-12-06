@@ -50,7 +50,7 @@ export function CommandDialog({ context, blocks, onOpenPipeline, onOpenFile, onO
         run: () => onOpenArtifact(artifact),
       })),
       ...context.runs.map((run) => ({
-        id: `run-${run.id}`, group: 'Runs', label: formatName(run.pipeline) || 'Untitled pipeline', detail: run.status, run: () => onOpenRun(run),
+        id: `run-${run.id}`, group: 'Runs', label: formatName(run.pipeline) || 'Untitled pipeline', detail: run.status === 'pending' ? 'queued' : run.status, run: () => onOpenRun(run),
       })),
       { id: 'cmd-new', group: 'Commands', label: 'New pipeline', run: onNewPipeline },
       { id: 'cmd-upload', group: 'Commands', label: 'Upload data file', run: onUpload },
