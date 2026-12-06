@@ -94,3 +94,10 @@ def _errors_project(showcase: Showcase) -> None:
         defective.unknown_column,
     ):
         showcase.save(project, factory(data))
+
+
+def _test_project(showcase: Showcase) -> None:
+    project = showcase.records.project(test_blocks.NAME)
+    print(test_blocks.NAME)
+    for example in (test_blocks.ordered_numbers(), test_blocks.quick_timer(), test_blocks.manual_timer()):
+        showcase.save(project, example)
