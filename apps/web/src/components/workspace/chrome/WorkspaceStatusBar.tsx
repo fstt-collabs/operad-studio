@@ -45,7 +45,9 @@ export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, l
       <div className="flex min-w-0 items-center gap-2">
         {run ? (
           <Button variant="ghost" size="xs" className="whitespace-nowrap text-inherit hover:text-primary" onClick={onRun} title={`Open ${runLabel} run details`}>
-            {active
+            {run.status === 'pending' || (!active && !run.startedAt)
+              ? <StatusText status={run.status}>{runLabel}</StatusText>
+              : active
               ? <>
                   <StatusText status={run.status}>{runLabel}</StatusText>
                   <span>{run.done}/{run.total}</span>
@@ -58,12 +60,12 @@ export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, l
                   <span className="text-muted-foreground">,</span>
                   <RunClock startedAt={run.startedAt} finishedAt={run.finishedAt} />
                 </>}
-            {active && <LiveDot live={live} />}
+            {run.status === 'running' && <LiveDot live={live} />}
           </Button>
         ) : (
           <span className="text-muted-foreground">No active run</span>
         )}
-        {run && active && (
+        {run?.status === 'running' && (
           <RunProgress status={run.status} done={run.done} total={run.total} className="w-24 max-[899px]:hidden" />
         )}
       </div>
