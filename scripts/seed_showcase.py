@@ -8,7 +8,9 @@ import sqlite3
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from contextlib import closing, contextmanager
+from functools import partial
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -298,8 +300,7 @@ def seed_test_blocks(showcase: Showcase) -> None:
         showcase.pipeline(project, timer)
 
 
-def seed(client: TestClient) -> None:
-    showcase = Showcase(client)
+def seed_energy(showcase: Showcase) -> None:
     energy = showcase.project("Energy analysis")
     source = block(
         "source", "data.load_csv", 0, file_id=showcase.file(energy, "energy.csv", CSV)
@@ -329,8 +330,8 @@ def seed(client: TestClient) -> None:
             )
         )
 
-    seed_delivery(showcase)
 
+def seed_errors(showcase: Showcase) -> None:
     errors = showcase.project("Pipeline errors")
     source = block(
         "source", "data.load_csv", 0, file_id=showcase.file(errors, "energy.csv", CSV)
@@ -379,7 +380,19 @@ def seed(client: TestClient) -> None:
         ),
     )
 
-    seed_test_blocks(showcase)
+
+def seed(client: TestClient, *, report: Callable[[str], None] = print) -> None:
+    showcase = Showcase(client)
+    for name, populate in (
+        ("Energy analysis", seed_energy),
+        ("Delivery time", seed_delivery),
+        ("Pipeline errors", seed_errors),
+        ("Test blocks", seed_test_blocks),
+    ):
+        report(f"Preparing Seed: {name}")
+        populate(showcase)
+
+    report("Preparing the 16 empty showcase projects")
     for index in range(1, 17):
         showcase.project(f"Empty {index:02}")
 
@@ -399,7 +412,7 @@ def main() -> None:
 
         migrate()
         with TestClient(create_app()) as client:
-            seed(client)
+            seed(client, report=partial(print, flush=True))
         print(f"Showcase home: {home}", flush=True)
         if args.serve:
             launcher = Path(__file__).with_name("dev.py")
