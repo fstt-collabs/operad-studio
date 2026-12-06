@@ -111,8 +111,12 @@ class RunSupervisor:
             )
         )
         project = project_id or (self._context.project_id if self._context is not None else None)
+        isolate = self._isolate
+        spec: PipelineProcessSpec | None = None
+        recorder: RunRecorder | None = None
+        context: BlockContext | None = None
 
-        if self._isolate:
+        if isolate:
             spec = PipelineProcessSpec(
                 run_id=run_id,
                 pipeline=pipeline,
@@ -161,9 +165,11 @@ class RunSupervisor:
                 pipeline_id=pipeline_id,
                 snapshot=snapshot,
             )
-            if self._isolate:
+            if isolate:
+                assert spec is not None
                 future = self._pool.submit(self._launch_and_watch, spec)
             else:
+                assert recorder is not None
                 future = self._pool.submit(self._execute, pipeline, recorder, context)
             self._active[run_id] = _ActiveRun(future=future)
         future.add_done_callback(lambda _: self._forget(run_id))
