@@ -94,3 +94,13 @@ def test_rerun_keeps_seeded_records_and_timestamps(seeded_home: Path) -> None:
     assert second.returncode == 0, second.stdout + second.stderr
     for table, expected in before.items():
         assert [tuple(row) for row in query(seeded_home, f"SELECT * FROM {table} ORDER BY id")] == expected
+
+
+def test_nonempty_unowned_home_is_untouched(tmp_path: Path) -> None:
+    original = tmp_path / "private.txt"
+    original.write_text("private data", encoding="utf-8")
+    result = seed_command(tmp_path)
+    assert result.returncode == 1
+    assert "empty showcase directory" in result.stderr
+    assert list(tmp_path.iterdir()) == [original]
+    assert original.read_text(encoding="utf-8") == "private data"
