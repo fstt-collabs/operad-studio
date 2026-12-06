@@ -145,6 +145,7 @@ def test_home_environment_points_at_the_target_instead_of_real_data(
         ("Delivery distance distribution", ["succeeded"]),
         ("Missing required connection", []),
         ("Incompatible connection", []),
+        ("Unknown training target", ["failed"]),
     ],
 )
 def test_pipeline_run_history(seeded_home: Path, pipeline: str, statuses: list[str]) -> None:
