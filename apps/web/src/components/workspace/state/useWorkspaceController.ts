@@ -83,7 +83,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const [checkingDraftRun, setCheckingDraftRun] = useState(false)
   const [checkingSave, setCheckingSave] = useState(false)
   const draftActionPending = useRef(false)
+  const [startingAction, setStartingAction] = useState<'saved' | 'draft' | null>(null)
   const cancelRun = useCancelRun(projectId)
+  const [cancelRequestedFor, setCancelRequestedFor] = useState<string | null>(null)
 
   const [name, setName] = useState('New pipeline')
   const {
@@ -307,7 +309,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }, [dirty, updateRoute])
 
   const addBlock = useCallback((definition: BlockDefinition, position?: { x: number; y: number }) => {
-    const id = nextBlockId(currentGraph.current.nodes)
+    const id = nextBlockId(currentGraph.current.nodes, definition.id.replaceAll('.', '_'))
     const instance = { id, block: definition.id, config: defaultConfig(definition) }
     commitGraph((graph) => ({
       ...graph,
@@ -367,7 +369,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     const nodes = currentGraph.current.nodes
     const selectedNode = selection?.kind === 'node' ? nodes.find((node) => node.id === selection.id) : undefined
     if (!selectedNode) return
-    const id = nextBlockId(nodes)
+    const id = nextBlockId(nodes, selectedNode.id)
     const { definition, config } = selectedNode.data
     const copy = createNode(
       { id, block: definition.id, config: structuredClone(config) },
@@ -466,23 +468,29 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }
 
   async function proceedWithRun() {
-    setRunRejection(null)
-    // Both the direct and warning-confirmed paths have already validated this draft.
-    const savedId = await persistDraft(false, [])
-    if (!savedId || activeDraftContext.current !== draftContext) return
+    setStartingAction('saved')
     try {
-      const started = await startRun.mutateAsync({ pipeline_id: savedId })
-      if (activeDraftContext.current !== draftContext) return
-      showBottom()
-      updateRoute({ pipeline: savedId, run: started.run_id, bottom: 'logs' })
-    } catch (err) {
-      reportRunStartFailure(err)
+      setRunRejection(null)
+      // Both the direct and warning-confirmed paths have already validated this draft.
+      const savedId = await persistDraft(false, [])
+      if (!savedId || activeDraftContext.current !== draftContext) return
+      try {
+        const started = await startRun.mutateAsync({ pipeline_id: savedId })
+        if (activeDraftContext.current !== draftContext) return
+        showBottom()
+        updateRoute({ pipeline: savedId, run: started.run_id, bottom: 'logs' })
+      } catch (err) {
+        reportRunStartFailure(err)
+      }
+    } finally {
+      setStartingAction(null)
     }
   }
 
   async function runDraft() {
-    setRunRejection(null)
+    setStartingAction('draft')
     try {
+      setRunRejection(null)
       const started = await startRun.mutateAsync({
         definition: draft,
         project_id: projectId,
@@ -493,12 +501,15 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       updateRoute({ run: started.run_id, bottom: 'logs' })
     } catch (err) {
       reportRunStartFailure(err)
+    } finally {
+      setStartingAction(null)
     }
   }
 
   async function validateAndRun(saveFirst: boolean) {
     if (draftActionPending.current || savePipeline.isPending || startRun.isPending || running || dialog) return
     draftActionPending.current = true
+    setStartingAction(saveFirst ? 'saved' : 'draft')
     setCheckingDraftRun(true)
     try {
       // The debounced report can still describe the previous canvas.
@@ -548,6 +559,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       }
     } finally {
       draftActionPending.current = false
+      setStartingAction(null)
       setCheckingDraftRun(false)
     }
   }
@@ -571,9 +583,11 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   async function cancelActive() {
     if (!runId) return
     try {
-      await cancelRun.mutateAsync(runId)
-      showNotice('success', 'Run cancelled.')
+      const cancelledRun = await cancelRun.mutateAsync(runId)
+      setCancelRequestedFor(runId)
+      showNotice('success', cancelledRun.status === 'cancelled' ? 'Run cancelled.' : 'Cancellation requested.')
     } catch (err) {
+      setCancelRequestedFor(null)
       showNotice('error', errorMessage(err, 'Could not cancel the run'), 'cancel-run')
     }
   }
@@ -923,6 +937,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     edgeCount: edges.length,
     saving: checkingSave || savePipeline.isPending,
     starting: checkingDraftRun || startRun.isPending,
+    startingAction,
+    cancelling: cancelRun.isPending || (runId !== null && cancelRequestedFor === runId),
     leftPanel,
     rightPanel,
     bottomPanel,
