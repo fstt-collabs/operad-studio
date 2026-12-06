@@ -3,6 +3,8 @@
 import argparse
 import base64
 import os
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -300,7 +302,10 @@ def seed(client: TestClient) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
+    parser.add_argument(
+        "--serve", action="store_true", help="start the dev UI after seeding"
+    )
+    args = parser.parse_args()
     home = configure_showcase()
 
     # These modules capture database settings on import.
@@ -310,7 +315,10 @@ def main() -> None:
     migrate()
     with TestClient(create_app()) as client:
         seed(client)
-    print(f"Showcase home: {home}")
+    print(f"Showcase home: {home}", flush=True)
+    if args.serve:
+        launcher = Path(__file__).with_name("dev.py")
+        raise SystemExit(subprocess.call([sys.executable, str(launcher), "dev"]))
 
 
 if __name__ == "__main__":
