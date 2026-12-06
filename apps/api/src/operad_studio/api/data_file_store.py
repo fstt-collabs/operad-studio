@@ -79,14 +79,12 @@ class DataFileStore:
         )
         path = self._path(row)
         row.path = f"{project_id}/{row.id}"
-        written = False
         try:
             with self._sessions() as session:
                 if session.get(Project, project_id) is None:
                     raise UnknownProjectError(project_id)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(data)
-                written = True
                 session.add(row)
                 try:
                     session.commit()
@@ -94,7 +92,10 @@ class DataFileStore:
                     session.rollback()
                     raise DuplicateDataFileNameError(stripped) from error
         except Exception:
-            if written:
+            # The path holds a fresh uuid that nothing else references yet, so
+            # removing it is safe even when the write itself was interrupted
+            # halfway and left a partial file behind.
+            with suppress(OSError):
                 path.unlink(missing_ok=True)
             raise
         return self._info(row)

@@ -28,13 +28,23 @@ def clean_orphans(root: Path) -> int:
     removed = 0
     if objects.is_dir():
         for path in objects.iterdir():
+            if not path.is_file():
+                continue
             if not (metadata / f"{path.name}.json").is_file():
-                path.unlink(missing_ok=True)
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    continue
                 removed += 1
     if metadata.is_dir():
         for path in metadata.glob("*.json"):
+            if not path.is_file():
+                continue
             if not (objects / path.stem).is_file():
-                path.unlink(missing_ok=True)
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    continue
                 removed += 1
     return removed
 
@@ -79,7 +89,7 @@ def discard_run_artifacts(root: Path, session_factory: Callable[[], Session], ru
                 info = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if info.get("run") == run_id:
+            if isinstance(info, dict) and info.get("run") == run_id:
                 ids.add(path.stem)
 
     with session_factory() as session:
