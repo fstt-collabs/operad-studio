@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { ChevronRight, Copy, FileInput, FileOutput, Play, Save, Settings2, Square, Trash2 } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { ChevronRight, Copy, FileInput, FileOutput, Play, Save, Settings2, Trash2 } from 'lucide-react'
 import { Spinner } from '@/components/common/Spinner'
 import { RowActions } from '@/components/common/RowActions'
 import { Button } from '@/components/ui/button'
@@ -10,21 +10,20 @@ import { cn } from '@/lib/utils'
 
 export type OverflowAction = 'import' | 'duplicate' | 'export' | 'delete' | 'settings'
 
-export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, saving, starting, startingAction, dirty, running, cancelling, onNameChange, onSave, onRun, onRunDraft, onCancel, onOverflow }: {
+export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, pipelineReady, saving, starting, startingAction, dirty, running, onNameChange, onSave, onRun, onRunDraft, onOverflow }: {
   projectName: string
   pipelineName: string
   hasPipeline: boolean
+  pipelineReady: boolean
   saving: boolean
   starting: boolean
   startingAction: 'saved' | 'draft' | null
   dirty: boolean
   running: boolean
-  cancelling: boolean
   onNameChange: (value: string) => void
   onSave: () => void
   onRun: () => void
   onRunDraft: () => void
-  onCancel: () => void
   onOverflow: (action: OverflowAction) => void
 }) {
   const [draft, setDraft] = useState(pipelineName)
@@ -32,8 +31,8 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, saving
   const [editing, setEditing] = useState(false)
   const previousName = useRef(pipelineName)
 
-  useEffect(() => {
-    // The pipeline detail can arrive after this bar mounts with a placeholder name.
+  useLayoutEffect(() => {
+    // Sync the name before painting when the next pipeline detail arrives.
     if (draft === previousName.current) {
       setDraft(pipelineName)
       setOriginal(pipelineName)
@@ -56,7 +55,9 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, saving
         <Input
           id="ws-pipeline-name"
           className="h-auto w-[clamp(8rem,22vw,20rem)] min-w-0 border-transparent bg-transparent px-1.5 py-1 text-sm font-semibold shadow-none hover:bg-muted focus-visible:border-border focus-visible:ring-0 dark:bg-transparent"
-          value={editing ? draft : formatName(draft)}
+          value={pipelineReady ? (editing ? draft : formatName(draft)) : ''}
+          placeholder="Loading pipeline…"
+          disabled={!pipelineReady}
           maxLength={100}
           onChange={(event) => { setDraft(event.target.value); onNameChange(event.target.value) }}
           onFocus={() => {
@@ -81,40 +82,31 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, saving
           {hasPipeline && <DropdownMenuItem variant="destructive" onClick={() => onOverflow('delete')}><Trash2 className="icon-align" />Delete pipeline</DropdownMenuItem>}
         </RowActions>
         <span className="mx-0.5 h-5 w-px bg-border" aria-hidden />
-        <Button size="sm" variant="outline" className="w-[5.25rem] max-[419px]:w-auto" onClick={onSave} disabled={saving || starting} aria-busy={saving}>
+        <Button size="sm" variant="outline" className="w-[5.25rem] max-[419px]:w-auto" onClick={onSave} disabled={!pipelineReady || saving || starting} aria-busy={saving}>
           <span className="inline-flex size-4 shrink-0 items-center justify-center">
             {saving ? <Spinner /> : <Save className="icon-align" aria-hidden />}
           </span>
           Save
         </Button>
         <div className="flex items-center gap-1.5">
-          {running ? (
-            <Button size="sm" variant="outline" className="w-[6.5rem] max-[419px]:w-auto" onClick={onCancel} disabled={cancelling} aria-busy={cancelling} title="Cancel the running pipeline">
-              <span className="inline-flex size-4 shrink-0 items-center justify-center">
-                {cancelling ? <Spinner /> : <Square className="icon-align" aria-hidden />}
-              </span>
-              {cancelling ? 'Cancelling' : 'Cancel'}
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={onRunDraft}
-              disabled={saving || starting}
-              aria-busy={startingAction === 'draft'}
-              className="w-[6.5rem] max-[419px]:w-auto"
-              title={dirty ? 'Run the current canvas without saving it (Ctrl+Enter)' : 'Run the pipeline without saving (Ctrl+Enter)'}
-            >
-              <span className="inline-flex size-4 shrink-0 items-center justify-center">
-                {startingAction === 'draft' ? <Spinner /> : <Play className="icon-align" aria-hidden />}
-              </span>
-              {dirty || !hasPipeline ? 'Run draft' : 'Run'}
-            </Button>
-          )}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={onRunDraft}
+            disabled={!pipelineReady || saving || starting || running}
+            aria-busy={startingAction === 'draft'}
+            className="w-[6.5rem] max-[419px]:w-auto"
+            title={dirty ? 'Run the current canvas without saving it (Ctrl+Enter)' : 'Run the pipeline without saving (Ctrl+Enter)'}
+          >
+            <span className="inline-flex size-4 shrink-0 items-center justify-center">
+              {startingAction === 'draft' ? <Spinner /> : <Play className="icon-align" aria-hidden />}
+            </span>
+            {dirty || !hasPipeline ? 'Run draft' : 'Run'}
+          </Button>
           <Button
             size="sm"
             onClick={onRun}
-            disabled={saving || starting || running}
+            disabled={!pipelineReady || saving || starting || running}
             aria-busy={startingAction === 'saved'}
             className={cn('w-[8rem] max-[419px]:w-auto', running && 'opacity-60')}
             title="Save the pipeline, then run it"

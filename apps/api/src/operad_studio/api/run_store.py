@@ -30,6 +30,7 @@ from operad_studio.api.models import (
     RunSnapshotRow,
 )
 from operad_studio.api.schemas import ArtifactInfo
+from operad_studio.api.timestamps import as_utc
 from operad_studio.issues import ValidationIssue
 from operad_studio.pipelines.models import PipelineDefinition
 from operad_studio.runs.events import (
@@ -94,6 +95,7 @@ def _to_record(
         pipeline_id=run.pipeline_id,
         project_id=run.project_id,
         status=run.status,
+        created_at=as_utc(run.created_at) if run.created_at else None,
         started_at=run.started_at,
         finished_at=run.finished_at,
         issue=run_issue,
@@ -144,6 +146,7 @@ class RunStore:
                     pipeline=pipeline,
                     pipeline_id=pipeline_id,
                     status=RunStatus.PENDING,
+                    created_at=datetime.now(UTC),
                 )
             )
             if snapshot is not None:
@@ -292,7 +295,8 @@ class RunStore:
             if pipeline_id is not None:
                 statement = statement.where(PipelineRun.pipeline_id == pipeline_id)
             runs = session.scalars(
-                statement.order_by(PipelineRun.started_at.desc(), PipelineRun.id).limit(limit)
+                statement.order_by(PipelineRun.created_at.desc().nulls_last(), PipelineRun.id)
+                .limit(limit)
             ).all()
             ids = [run.id for run in runs]
             blocks = self._blocks(session, ids)
