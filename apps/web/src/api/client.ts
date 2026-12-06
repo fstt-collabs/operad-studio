@@ -1,5 +1,6 @@
 import type {
   BlockDefinition,
+  CatalogBlock,
   CreateDataFileRequest,
   CreatePipelineRequest,
   CreateProjectRequest,
@@ -154,7 +155,7 @@ export const api = {
   },
 
   blocks: {
-    list: () => request<BlockDefinition[]>('/blocks'),
+    list: () => request<CatalogBlock[]>('/blocks?include_hidden=true'),
     get: (blockId: string) => request<BlockDefinition>(`/blocks/${encodeURIComponent(blockId)}`),
   },
 
