@@ -125,7 +125,8 @@ function WorkspaceLayout() {
                     validation={ws.validation}
                     runStatus={runInfo?.status ?? null}
                     progress={runInfo ? { done: runInfo.done, total: runInfo.total } : null}
-                    fitKey={ws.pipelineId ?? 'new'}
+                    graphResetId={ws.graphResetId}
+                    switchViewBehavior={ws.canvasSwitchBehavior}
                     contentReady={ws.pipelineReady}
                     portFocus={ws.portFocus}
                     issueFocus={ws.issueFocus}
@@ -145,8 +146,6 @@ function WorkspaceLayout() {
                     onRedo={ws.redoCanvas}
                     canUndo={ws.canUndo}
                     canRedo={ws.canRedo}
-                    edgeStyle={ws.edgeStyle}
-                    onToggleEdgeStyle={ws.toggleEdgeStyle}
                     definitions={ws.definitions}
                   />
                   {!ws.pipelineReady && (
