@@ -106,7 +106,10 @@ def test_nonempty_unowned_home_is_untouched(tmp_path: Path) -> None:
     assert original.read_text(encoding="utf-8") == "private data"
 
 
-def test_home_environment_points_at_the_target_instead_of_real_data(tmp_path: Path) -> None:
+def test_home_environment_points_at_the_target_instead_of_real_data(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    tmp_path = tmp_path_factory.mktemp("iso")
     original = tmp_path / "private-home"
     private_file = original / "data" / "app.db"
     private_file.parent.mkdir(parents=True)
