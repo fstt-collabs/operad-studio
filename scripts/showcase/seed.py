@@ -73,3 +73,11 @@ def _energy_project(showcase: Showcase) -> None:
     if fit is None:
         raise ShowcaseError("Energy training did not produce a run")
     showcase.save(project, energy.predict(data, fit.artifacts[("fit", "sklearn.model")]))
+
+
+def _delivery_project(showcase: Showcase) -> None:
+    project = showcase.records.project(delivery.NAME)
+    data = showcase.records.file(project, delivery.FILE_NAME, delivery.CSV)
+    print(delivery.NAME)
+    for example in (delivery.prepare(data), delivery.classify(data), delivery.distribution(data)):
+        showcase.save(project, example)
