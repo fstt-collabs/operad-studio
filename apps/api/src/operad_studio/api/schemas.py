@@ -140,6 +140,7 @@ class RunSummary(BaseModel):
     pipeline: str
     pipeline_id: str | None = None
     status: RunStatus
+    created_at: datetime | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
 

@@ -46,15 +46,15 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
   onClose: () => void
 }) {
   const pipelineId = activePipelineId && activePipelineId !== 'new' ? activePipelineId : null
-  const [showUnlinked, setShowUnlinked] = useState(false)
-  const hasUnlinked = context.runs.some((run) => run.pipeline_id === null)
-  const viewingUnlinked = section === 'runs' && hasUnlinked && showUnlinked
-  const historyPipelineId = viewingUnlinked ? null : pipelineId
+  const [limitRunsToPipeline, setLimitRunsToPipeline] = useState(false)
+  const viewingProjectRuns = section === 'runs' && (!pipelineId || !limitRunsToPipeline)
   const pipeline = context.pipelines.find((pipeline) => pipeline.id === pipelineId)
   const pipelineName = pipeline ? formatName(pipeline.name) || 'Untitled pipeline' : undefined
-  const runs = context.runs.filter((run) => run.pipeline_id === historyPipelineId).map((run, index, history) => ({
+  const pipelineRuns = context.runs.filter((run) => run.pipeline_id === pipelineId)
+  const runs = viewingProjectRuns ? context.runs : pipelineRuns
+  const artifactsRuns = pipelineRuns.map((run, index, history) => ({
     run,
-    title: historyPipelineId ? `Run ${history.length - index}` : formatName(run.pipeline) || 'Untitled pipeline',
+    title: pipelineId ? `Run ${history.length - index}` : formatName(run.pipeline) || 'Untitled pipeline',
   }))
   const artifactsByRun = new Map<string, ArtifactInfo[]>()
   for (const artifact of context.artifacts) {
@@ -63,7 +63,7 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
     group.push(artifact)
     artifactsByRun.set(artifact.run_id, group)
   }
-  const artifactGroups = runs.flatMap(({ run, title }) => {
+  const artifactGroups = artifactsRuns.flatMap(({ run, title }) => {
     const artifacts = artifactsByRun.get(run.id)
     return artifacts?.length ? [{ run, title, artifacts }] : []
   })
@@ -119,12 +119,12 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
           {(section === 'runs' || section === 'artifacts') && (
             <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground">
               <GitBranch aria-hidden className="size-3.5 shrink-0" />
-              <span className="min-w-0 flex-1 truncate font-medium" title={viewingUnlinked ? undefined : pipelineName}>
-                {viewingUnlinked ? 'Unlinked history' : pipelineName ?? 'Unlinked history'}
+              <span className="min-w-0 flex-1 truncate font-medium" title={viewingProjectRuns ? undefined : pipelineName}>
+                {viewingProjectRuns ? 'Project runs' : pipelineName ?? 'Unlinked history'}
               </span>
-              {section === 'runs' && pipelineId && hasUnlinked && (
-                <Button size="xs" variant="ghost" onClick={() => setShowUnlinked((show) => !show)}>
-                  {viewingUnlinked ? 'Current pipeline' : 'Unlinked runs'}
+              {section === 'runs' && pipelineId && (
+                <Button size="xs" variant="ghost" onClick={() => setLimitRunsToPipeline((limit) => !limit)}>
+                  {viewingProjectRuns ? 'Current pipeline' : 'All runs'}
                 </Button>
               )}
             </div>
@@ -184,15 +184,15 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
               )
             )}
             {section === 'runs' && (
-              runs.length === 0 ? <EmptyState variant="inline" description={historyPipelineId ? 'No runs for this pipeline yet.' : 'No unlinked runs.'} /> : (
+              runs.length === 0 ? <EmptyState variant="inline" description={viewingProjectRuns ? 'No runs in this project yet.' : 'No runs for this pipeline yet.'} /> : (
                 <ItemGroup className="gap-0.5">
-                  {runs.map(({ run, title }) => (
+                  {runs.map((run, index) => (
                     <ResourceItem
                       key={run.id}
                       icon={Play}
-                      title={title}
-                      hint={formatDateTime(run.started_at, 'Not started')}
-                      subtitle={formatRelative(run.started_at, { fallback: run.status === 'pending' ? 'Queued' : 'Not started' })}
+                      title={`Run ${run.id.slice(0, 8)}${viewingProjectRuns ? ` · ${formatName(run.pipeline) || 'Untitled pipeline'}` : ''}`}
+                      hint={`${formatDateTime(run.created_at, 'Submission time unavailable')} · ID: ${run.id}`}
+                      subtitle={`${index === 0 && run.created_at ? 'Latest · ' : ''}${formatRelative(run.created_at, { fallback: 'Time unavailable' })}`}
                       active={activeRunId === run.id}
                       onClick={() => onOpenRun(run)}
                       actions={
@@ -287,7 +287,7 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
 })
 
 const statusIndicators: Record<RunStatus, { icon: LucideIcon; label: string; className: string }> = {
-  pending: { icon: CircleDashed, label: 'Pending', className: 'text-muted-foreground' },
+  pending: { icon: CircleDashed, label: 'Queued', className: 'text-muted-foreground' },
   running: { icon: LoaderCircle, label: 'Running', className: 'animate-spin text-primary' },
   succeeded: { icon: CheckCircle2, label: 'Succeeded', className: 'text-success' },
   failed: { icon: TriangleAlert, label: 'Failed', className: 'text-destructive' },
@@ -300,10 +300,11 @@ function RunIndicators({ status, artifacts }: { status: RunStatus; artifacts: nu
   const artifactLabel = plural(artifacts, 'artifact')
   return (
     <span className="flex min-w-7 flex-col items-end justify-between">
-      <span className="sr-only">{label}, {artifactLabel}</span>
-      <span title={label} aria-hidden className={className}>
-        <StatusIcon aria-hidden className="size-3.5" />
+      <span className="flex items-center gap-1 text-xs leading-none text-muted-foreground">
+        <StatusIcon aria-hidden className={cn('size-3.5', className)} />
+        {label}
       </span>
+      <span className="sr-only">{artifactLabel}</span>
       <span
         className="flex items-center gap-0.5 text-xs leading-none text-muted-foreground tabular-nums"
         title={artifactLabel}

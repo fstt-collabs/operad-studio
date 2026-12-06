@@ -27,6 +27,7 @@ export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, l
   const errors = issues.filter((issue) => issue.severity === 'error').length
   const warnings = issues.length - errors
   const active = run?.status === 'pending' || run?.status === 'running'
+  const runLabel = run?.status === 'pending' ? 'queued' : run?.status
   return (
     <footer className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-t border-border bg-sidebar px-2.5 py-0.5 text-xs max-[599px]:grid-cols-[1fr_auto]">
       <div className="flex min-w-0 items-center gap-2">
@@ -43,10 +44,12 @@ export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, l
       </div>
       <div className="flex min-w-0 items-center gap-2">
         {run ? (
-          <Button variant="ghost" size="xs" className="whitespace-nowrap text-inherit hover:text-primary" onClick={onRun} title={`Open ${run.status} run details`}>
-            {active
+          <Button variant="ghost" size="xs" className="whitespace-nowrap text-inherit hover:text-primary" onClick={onRun} title={`Open ${runLabel} run details`}>
+            {run.status === 'pending' || (!active && !run.startedAt)
+              ? <StatusText status={run.status}>{runLabel}</StatusText>
+              : active
               ? <>
-                  <StatusText status={run.status} />
+                  <StatusText status={run.status}>{runLabel}</StatusText>
                   <span>{run.done}/{run.total}</span>
                   <RunClock startedAt={run.startedAt} finishedAt={run.finishedAt} />
                 </>
@@ -57,12 +60,12 @@ export function WorkspaceStatusBar({ dirty, issues, run, nodeCount, edgeCount, l
                   <span className="text-muted-foreground">,</span>
                   <RunClock startedAt={run.startedAt} finishedAt={run.finishedAt} />
                 </>}
-            {active && <LiveDot live={live} />}
+            {run.status === 'running' && <LiveDot live={live} />}
           </Button>
         ) : (
           <span className="text-muted-foreground">No active run</span>
         )}
-        {run && active && (
+        {run?.status === 'running' && (
           <RunProgress status={run.status} done={run.done} total={run.total} className="w-24 max-[899px]:hidden" />
         )}
       </div>
