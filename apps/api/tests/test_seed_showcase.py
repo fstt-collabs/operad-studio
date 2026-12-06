@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import csv
+import hashlib
+import json
 import os
 import sqlite3
 import subprocess
@@ -129,3 +132,27 @@ def test_home_environment_points_at_the_target_instead_of_real_data(
     assert private_file.read_bytes() == b"private database"
     assert not outside.exists()
     assert query(target, "SELECT COUNT(*) FROM projects")[0][0] == 20
+
+
+@pytest.mark.parametrize(
+    ("pipeline", "statuses"),
+    [
+        ("Energy overview", ["succeeded"]),
+        ("Evaluate an energy predictor", ["succeeded"]),
+        ("Reuse the energy predictor", ["succeeded"]),
+        ("Scale delivery features", ["succeeded"]),
+        ("Classify late deliveries", ["succeeded"]),
+        ("Delivery distance distribution", ["succeeded"]),
+        ("Missing required connection", []),
+    ],
+)
+def test_pipeline_run_history(seeded_home: Path, pipeline: str, statuses: list[str]) -> None:
+    rows = query(
+        seeded_home,
+        """SELECT run.status, run.finished_at FROM pipeline_runs AS run
+           JOIN pipelines AS pipeline ON pipeline.id = run.pipeline_id
+           WHERE pipeline.name = ?""",
+        pipeline,
+    )
+    assert [row["status"] for row in rows] == statuses
+    assert all(row["finished_at"] is not None for row in rows)
