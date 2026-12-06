@@ -248,3 +248,20 @@ def test_reused_model_is_recorded_as_a_run_input(seeded_home: Path) -> None:
     )
     assert len(rows) == 1
     assert rows[0]["original"] == rows[0]["consumed"]
+
+
+def test_seed_runs_store_their_graph_and_block_versions(seeded_home: Path) -> None:
+    rows = query(
+        seeded_home,
+        """SELECT snapshot.definition, snapshot.block_versions, pipeline.definition AS saved
+           FROM pipeline_runs AS run
+           JOIN pipelines AS pipeline ON pipeline.id = run.pipeline_id
+           LEFT JOIN run_snapshots AS snapshot ON snapshot.run_id = run.id""",
+    )
+    assert len(rows) == 10
+    for row in rows:
+        definition = json.loads(row["definition"])
+        assert definition == json.loads(row["saved"])
+        assert set(json.loads(row["block_versions"])) == {
+            block["id"] for block in definition["blocks"]
+        }
