@@ -435,6 +435,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             None,
             id="input_checksum_can_be_unknown",
         ),
+        pytest.param(
+            "UPDATE run_events SET block = NULL WHERE run_id = 'run'",
+            "SELECT block FROM run_events WHERE run_id = 'run'",
+            None,
+            id="event_can_belong_to_the_whole_run",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
