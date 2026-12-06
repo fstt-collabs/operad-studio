@@ -1,7 +1,7 @@
 import os
 import time
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import httpx
 import pytest
@@ -292,3 +292,62 @@ def test_delivery_reuse_requires_the_saved_model_artifact() -> None:
         )
         response_by_path["/api/runs/with-model/artifacts"] = []
         assert showcase.previous_run("train", "succeeded", artifact_kind="sklearn.model") is None
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--api-port", "9000"], "requires --serve"),
+        (["--serve", "--web-port", "70000"], "must be between 1 and 65535"),
+        (["--serve", "--api-port", "9000", "--web-port", "9000"], "different ports"),
+    ],
+)
+def test_showcase_rejects_invalid_server_arguments(
+    args: list[str], message: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    configure = Mock()
+    monkeypatch.setattr(seed_showcase, "configure_showcase", configure)
+    monkeypatch.setattr("sys.argv", ["seed_showcase.py", *args])
+    with pytest.raises(SystemExit) as exit_info:
+        seed_showcase.main()
+    assert exit_info.value.code == 2
+    assert message in capsys.readouterr().err
+    configure.assert_not_called()
+
+
+def test_showcase_passes_ports_to_dev_launcher(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "seed_showcase.py",
+            "--serve",
+            "--api-port",
+            "8001",
+            "--web-port",
+            "5174",
+        ],
+    )
+    monkeypatch.setattr(seed_showcase, "configure_showcase", lambda: tmp_path)
+    monkeypatch.setattr(seed_showcase, "TestClient", MagicMock())
+    monkeypatch.setattr("operad_studio.api.main.create_app", Mock())
+    monkeypatch.setattr("operad_studio.migrations.runner.migrate", Mock())
+    populate = Mock()
+    monkeypatch.setattr(seed_showcase, "seed", populate)
+
+    def launch(command: list[str]) -> int:
+        assert Path(command[1]).name == "dev.py"
+        assert command[2:] == ["dev", "--api-port", "8001", "--web-port", "5174"]
+        populate.assert_called_once()
+        with (
+            pytest.raises(SystemExit, match="already in use"),
+            seed_showcase.showcase_session(tmp_path),
+        ):
+            pytest.fail("The home should stay locked while serving")
+        return 0
+
+    monkeypatch.setattr(seed_showcase.subprocess, "call", launch)
+    with pytest.raises(SystemExit) as exit_info:
+        seed_showcase.main()
+    assert exit_info.value.code == 0
