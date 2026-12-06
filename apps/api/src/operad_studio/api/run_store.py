@@ -303,6 +303,15 @@ class RunStore:
             events = self._events(session, ids)
             return [_to_record(run, blocks.get(run.id, ()), events.get(run.id, ())) for run in runs]
 
+    def completed_ids(self, pipeline_id: str, status: RunStatus) -> list[str]:
+        """Return candidate run IDs without hydrating block output or event history."""
+        with self._sessions() as session:
+            return list(session.scalars(
+                select(PipelineRun.id)
+                .where(PipelineRun.pipeline_id == pipeline_id, PipelineRun.status == status)
+                .order_by(PipelineRun.created_at.asc().nulls_last(), PipelineRun.id)
+            ))
+
     def artifacts(self, run_id: str) -> list[ArtifactInfo] | None:
         with self._sessions() as session:
             if session.get(PipelineRun, run_id) is None:
