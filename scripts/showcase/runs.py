@@ -72,7 +72,9 @@ class ExampleRuns:
         self.store = supervisor.store
         self.artifacts = artifacts
 
-    def _matching_result(self, run: RunRecord, example: Example) -> CompletedExample | None:
+    def _matching_result(
+        self, run: RunRecord, example: Example
+    ) -> CompletedExample | None:
         if not _expected_outcome(run, example):
             return None
         if any(not (get_paths().outputs / name).is_file() for name in example.exports):
@@ -92,7 +94,6 @@ class ExampleRuns:
                 return None
             matched[output] = artifact_id
         return CompletedExample(run.id, matched)
-
 
     def _previous(
         self, saved: PipelineDetail, wired: WiredPipeline, example: Example
@@ -115,7 +116,6 @@ class ExampleRuns:
                     return result
         return None
 
-
     def complete(
         self, saved: PipelineDetail, wired: WiredPipeline, example: Example
     ) -> CompletedExample:
@@ -123,7 +123,10 @@ class ExampleRuns:
         if previous is not None:
             return previous
         run_id = self.supervisor.start(
-            wired, project_id=saved.project_id, pipeline_id=saved.id, definition=saved.definition
+            wired,
+            project_id=saved.project_id,
+            pipeline_id=saved.id,
+            definition=saved.definition,
         )
         run = _wait_for_run(self.store, run_id)
         result = self._matching_result(run, example)

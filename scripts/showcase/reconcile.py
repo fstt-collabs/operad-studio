@@ -14,7 +14,9 @@ from scripts.showcase.home import ShowcaseError
 
 
 class Records:
-    def __init__(self, projects: ProjectStore, files: DataFileStore, pipelines: PipelineStore):
+    def __init__(
+        self, projects: ProjectStore, files: DataFileStore, pipelines: PipelineStore
+    ):
         self.projects = projects
         self.files = files
         self.pipelines = pipelines
@@ -24,7 +26,6 @@ class Records:
         if name not in self.project_ids:
             self.project_ids[name] = self.projects.create(name).id
         return self.project_ids[name]
-
 
     def file(self, project_id: str, name: str, content: bytes) -> str:
         for file in self.files.list(project_id):
@@ -40,8 +41,9 @@ class Records:
             )
         return self.files.save(project_id, name, content).id
 
-
-    def pipeline(self, project_id: str, definition: PipelineDefinition) -> PipelineDetail:
+    def pipeline(
+        self, project_id: str, definition: PipelineDefinition
+    ) -> PipelineDetail:
         for pipeline in self.pipelines.list(project_id):
             if pipeline.name != definition.name:
                 continue
@@ -50,6 +52,8 @@ class Records:
                 return detail
             updated = self.pipelines.update(pipeline.id, definition.name, definition)
             if updated is None:
-                raise ShowcaseError(f"Showcase pipeline {definition.name!r} was removed during seeding")
+                raise ShowcaseError(
+                    f"Showcase pipeline {definition.name!r} was removed during seeding"
+                )
             return updated
         return self.pipelines.create(project_id, definition.name, definition)

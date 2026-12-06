@@ -9,7 +9,9 @@ from operad_studio.pipelines.models import (
 )
 
 
-def node(instance: str, block: str, column: int, row: int = 0, /, **config: object) -> BlockInstance:
+def node(
+    instance: str, block: str, column: int, row: int = 0, /, **config: object
+) -> BlockInstance:
     return BlockInstance(
         id=instance,
         block=block,

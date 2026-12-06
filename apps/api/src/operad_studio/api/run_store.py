@@ -295,8 +295,9 @@ class RunStore:
             if pipeline_id is not None:
                 statement = statement.where(PipelineRun.pipeline_id == pipeline_id)
             runs = session.scalars(
-                statement.order_by(PipelineRun.created_at.desc().nulls_last(), PipelineRun.id)
-                .limit(limit)
+                statement.order_by(
+                    PipelineRun.created_at.desc().nulls_last(), PipelineRun.id
+                ).limit(limit)
             ).all()
             ids = [run.id for run in runs]
             blocks = self._blocks(session, ids)
@@ -306,11 +307,13 @@ class RunStore:
     def completed_ids(self, pipeline_id: str, status: RunStatus) -> list[str]:
         """Return candidate run IDs without hydrating block output or event history."""
         with self._sessions() as session:
-            return list(session.scalars(
-                select(PipelineRun.id)
-                .where(PipelineRun.pipeline_id == pipeline_id, PipelineRun.status == status)
-                .order_by(PipelineRun.created_at.asc().nulls_last(), PipelineRun.id)
-            ))
+            return list(
+                session.scalars(
+                    select(PipelineRun.id)
+                    .where(PipelineRun.pipeline_id == pipeline_id, PipelineRun.status == status)
+                    .order_by(PipelineRun.created_at.asc().nulls_last(), PipelineRun.id)
+                )
+            )
 
     def artifacts(self, run_id: str) -> list[ArtifactInfo] | None:
         with self._sessions() as session:

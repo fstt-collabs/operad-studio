@@ -8,10 +8,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
 
+from operad_studio.paths import get_paths, load_env_files
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
-
-from operad_studio.paths import get_paths, load_env_files
 
 _MARKER = ".operad-showcase-owner"
 _SIGNATURE = b"Operad Studio development showcase v1\n"
@@ -103,7 +102,10 @@ def showcase_home(target: Path) -> Iterator[Path]:
 
 def configure_showcase(home: Path) -> None:
     """Point the seed process and subsequent dev server at the same local data."""
-    overrides = {f"OPERAD_STUDIO_{name.upper()}_DIR": str(home / name) for name in _APP_DIRECTORIES}
+    overrides = {
+        f"OPERAD_STUDIO_{name.upper()}_DIR": str(home / name)
+        for name in _APP_DIRECTORIES
+    }
     overrides.update(OPERAD_STUDIO_HOME=str(home), APP_ENV="development")
     controlled = {*overrides, "DATABASE_URL"}
     for key in tuple(os.environ):
@@ -111,7 +113,9 @@ def configure_showcase(home: Path) -> None:
             del os.environ[key]
     os.environ.update(overrides)
     paths = get_paths()
-    message = f"Cannot represent the showcase database path in a SQLite URL: {paths.db_file}"
+    message = (
+        f"Cannot represent the showcase database path in a SQLite URL: {paths.db_file}"
+    )
     try:
         database = make_url(paths.database_url)
     except ArgumentError as error:
