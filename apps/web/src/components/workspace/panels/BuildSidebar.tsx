@@ -1,6 +1,6 @@
 import { useCallback, type DragEvent } from 'react'
 import type { Edge } from '@xyflow/react'
-import { Boxes, Copy, CopyPlus, Link2, Trash2 } from 'lucide-react'
+import { Boxes, Copy, CopyPlus, Link2, LoaderCircle, Trash2 } from 'lucide-react'
 import type { ArtifactInfo, BlockDefinition, DataFileInfo, PipelineDefinition, ValidationIssue } from '@/api/types'
 import { PanelHeader } from '@/components/common/PanelHeader'
 import { Badge } from '@/components/ui/badge'
@@ -18,7 +18,8 @@ function handleDragStart(event: DragEvent<HTMLElement>, definition: BlockDefinit
 }
 
 /** Right panel: block library, block inspector or connection inspector. */
-export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selectedNode, draft, selectedEdge, selectedSlot, issues, issueFocus, onAddBlock, onUpdateConfig, onRemove, onCopy, onDuplicate, onBack, onClose }: {
+export function BuildSidebar({ pipelineReady, blocks, dataFiles, artifacts, selection, selectedNode, draft, selectedEdge, selectedSlot, issues, issueFocus, onAddBlock, onUpdateConfig, onRemove, onCopy, onDuplicate, onBack, onClose }: {
+  pipelineReady: boolean
   blocks: BlockDefinition[]
   dataFiles: DataFileInfo[]
   artifacts: ArtifactInfo[]
@@ -49,7 +50,8 @@ export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selected
   const title = selectedNode ? 'Block inspector' : selectedEdge ? 'Connection' : multiple ? 'Selection' : 'Build pipeline'
   return (
     <aside
-      className="flex w-(--ws-right) min-h-0 flex-none flex-col border-l border-border bg-card max-[1279px]:absolute max-[1279px]:inset-y-0 max-[1279px]:right-0 max-[1279px]:z-[5] max-[599px]:w-[min(90vw,340px)]!"
+      className="relative flex w-(--ws-right) min-h-0 flex-none flex-col border-l border-border bg-card max-[1279px]:absolute max-[1279px]:inset-y-0 max-[1279px]:right-0 max-[1279px]:z-[5] max-[599px]:w-[min(90vw,340px)]!"
+      inert={!pipelineReady}
       aria-label="Pipeline builder"
     >
       <PanelHeader
@@ -112,6 +114,14 @@ export function BuildSidebar({ blocks, dataFiles, artifacts, selection, selected
         </div>
       ) : (
         <BlockLibrary blocks={blocks} onAdd={onAddBlock} onDragStart={handleDragStart} />
+      )}
+      {!pipelineReady && (
+        <div className="absolute inset-0 z-10 grid place-items-center bg-card/75 backdrop-blur-[2px]" role="status">
+          <div className="flex items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-sm text-muted-foreground shadow-sm">
+            <LoaderCircle className="size-4 animate-spin text-primary" aria-hidden />
+            Opening pipeline…
+          </div>
+        </div>
       )}
     </aside>
   )

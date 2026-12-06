@@ -113,6 +113,7 @@ class PipelineRun(Base):
         ForeignKey("pipelines.id", ondelete="SET NULL"), index=True
     )
     status: Mapped[RunStatus] = mapped_column(RUN_STATUS, nullable=False)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

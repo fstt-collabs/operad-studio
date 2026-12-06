@@ -9,8 +9,8 @@ from operad_studio.migrations.runner import migrate
 from operad_studio.paths import get_paths
 
 DEFAULTS = {
-    "max_run_workers": 4,
-    "max_block_workers": 4,
+    "max_run_workers": 1,
+    "max_block_workers": 1,
     "theme": "system",
     "edge_style": "orthogonal",
     "pipeline_switch_view": "fit",

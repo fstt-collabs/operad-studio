@@ -21,7 +21,7 @@ function toneFor(status: RunStatus | null | undefined): Tone {
 /**
  * A slim progress bar for a run: finished blocks over total.
  *
- * While the run is active but no block has finished, the bar pulses so it
+ * While the run is running but no block has finished, the bar pulses so it
  * reads as working rather than stuck at zero.
  */
 export function RunProgress({ status, done, total, className }: {
@@ -31,8 +31,7 @@ export function RunProgress({ status, done, total, className }: {
   className?: string
 }) {
   const tone = toneFor(status)
-  const active = status === 'pending' || status === 'running'
-  const indeterminate = active && done === 0
+  const indeterminate = status === 'running' && done === 0
   const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0
   return (
     <div

@@ -69,6 +69,7 @@ def _summary(record: RunRecord) -> RunSummary:
         pipeline=record.pipeline,
         pipeline_id=record.pipeline_id,
         status=record.status,
+        created_at=record.created_at,
         started_at=record.started_at,
         finished_at=record.finished_at,
     )
@@ -80,6 +81,7 @@ def _detail(record: RunRecord, *, events: tuple[RunEvent, ...] = ()) -> RunDetai
         pipeline=record.pipeline,
         pipeline_id=record.pipeline_id,
         status=record.status,
+        created_at=record.created_at,
         started_at=record.started_at,
         finished_at=record.finished_at,
         issue=record.issue,
@@ -150,7 +152,7 @@ def list_runs(
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     pipeline_id: str | None = None,
 ) -> list[RunSummary]:
-    """List runs, most recently started first."""
+    """List runs, most recently submitted first."""
     return [
         _summary(record) for record in supervisor.store.list(limit=limit, pipeline_id=pipeline_id)
     ]

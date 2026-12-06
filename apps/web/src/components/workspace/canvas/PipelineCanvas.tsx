@@ -13,7 +13,7 @@ import {
   type OnNodesChange,
 } from '@xyflow/react'
 import { Copy, FileInput, PanelRight, Plus, Redo2, Trash2, Undo2, Workflow } from 'lucide-react'
-import type { BlockDefinition, ValidationReport } from '@/api/types'
+import type { BlockDefinition, RuntimeSettings, RunStatus, ValidationReport } from '@/api/types'
 import { EmptyState } from '@/components/common/EmptyState'
 import { Spinner } from '@/components/common/Spinner'
 import { Button } from '@/components/ui/button'
@@ -21,7 +21,6 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } 
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { isConnectionCompatible, type CanvasNode } from '@/lib/graph'
 import type { CanvasElement, PortFocus } from '@/components/workspace/types'
-import type { RuntimeSettings } from '@/api/types'
 import { RunProgress } from '@/components/workspace/run-output/RunProgress'
 import { BlockNode } from './BlockNode'
 import { CurvedPipelineEdge, OrthogonalPipelineEdge } from './PipelineEdge'
@@ -30,10 +29,11 @@ type Props = {
   nodes: CanvasNode[]
   edges: Edge[]
   validation: ValidationReport | null
-  running: boolean
+  runStatus: RunStatus | null
   progress: { done: number; total: number } | null
   graphResetId: number
   switchViewBehavior: RuntimeSettings['pipeline_switch_view']
+  contentReady: boolean
   portFocus: PortFocus
   issueFocus: { block: string } | null
   onNodesChange: OnNodesChange<CanvasNode>
@@ -68,13 +68,12 @@ export function PipelineCanvas(props: Props) {
   )
 }
 
-function Canvas({ nodes, edges, validation, running, progress, graphResetId, switchViewBehavior, portFocus, issueFocus, onNodesChange, onEdgesChange, onConnect, onMoveSlot, selection, onSelect, onCopy, onRemove, onAddBlockAt, onBrowse, onImport, onLayout, onUndo, onRedo, canUndo, canRedo, definitions }: Props) {
+function Canvas({ nodes, edges, validation, runStatus, progress, graphResetId, switchViewBehavior, contentReady, portFocus, issueFocus, onNodesChange, onEdgesChange, onConnect, onMoveSlot, selection, onSelect, onCopy, onRemove, onAddBlockAt, onBrowse, onImport, onLayout, onUndo, onRedo, canUndo, canRedo, definitions }: Props) {
   const [ready, setReady] = useState(false)
   const [dropActive, setDropActive] = useState(false)
   const [highlightedSlot, setHighlightedSlot] = useState<string | null>(null)
   const contextTarget = useRef<CanvasElement | null>(null)
-  const previousGraphResetId = useRef(graphResetId)
-  const previousNodeCount = useRef(nodes.length)
+  const previousGraphResetId = useRef<number | null>(null)
   const hasFitPipeline = useRef(false)
   const [menuTarget, setMenuTarget] = useState<CanvasElement | null>(null)
   const menuSelection = menuTarget && selection.some((target) => target.kind === menuTarget.kind && target.id === menuTarget.id)
@@ -137,16 +136,12 @@ function Canvas({ nodes, edges, validation, running, progress, graphResetId, swi
   }), [nodes, issueBlocks, portFocus, slotEdges, onMoveSlot, removeSlot, selectWithKeyboard])
 
   useEffect(() => {
-    const graphReset = previousGraphResetId.current !== graphResetId
-    const nodeCountChanged = previousNodeCount.current !== nodes.length
+    if (!ready || !contentReady || empty || previousGraphResetId.current === graphResetId) return
     previousGraphResetId.current = graphResetId
-    previousNodeCount.current = nodes.length
-    if (!ready || empty) return
-    const shouldRefit = switchViewBehavior === 'fit' && (graphReset || nodeCountChanged)
-    if (hasFitPipeline.current && !shouldRefit) return
-    void instance.fitView({ duration: 180, padding: '12%', maxZoom: 1 })
+    if (hasFitPipeline.current && switchViewBehavior === 'keep') return
+    void instance.fitView({ duration: 0, padding: '12%', maxZoom: 1 })
     hasFitPipeline.current = true
-  }, [ready, graphResetId, nodes.length, empty, switchViewBehavior, instance])
+  }, [ready, contentReady, graphResetId, empty, switchViewBehavior, instance])
 
   useEffect(() => {
     if (!ready || !issueFocus) return
@@ -207,7 +202,7 @@ function Canvas({ nodes, edges, validation, running, progress, graphResetId, swi
         onPaneClick={() => onSelect(null)}
         isValidConnection={(connection: Connection | Edge) => isConnectionCompatible(connection, nodes, definitions, edges)}
         minZoom={0.2}
-        fitView={!ready}
+        fitView={false}
         proOptions={{ hideAttribution: true }}
         selectionKeyCode={empty ? null : 'Shift'}
         multiSelectionKeyCode="Shift"
@@ -300,15 +295,15 @@ function Canvas({ nodes, edges, validation, running, progress, graphResetId, swi
           }
         />
       )}
-      {running && (
+      {(runStatus === 'pending' || runStatus === 'running') && (
         <div
           className="absolute top-2 right-2 flex items-center gap-2 rounded-full border border-border bg-card/95 px-2.5 py-1 text-xs"
           role="status"
           aria-live="polite"
         >
-          <Spinner />
-          <span className="font-medium">Running</span>
-          {progress && (
+          {runStatus === 'running' && <Spinner />}
+          <span className="font-medium">{runStatus === 'pending' ? 'Queued' : 'Running'}</span>
+          {runStatus === 'running' && progress && (
             <>
               <span className="text-muted-foreground tabular-nums">{progress.done}/{progress.total}</span>
               <RunProgress status="running" done={progress.done} total={progress.total} className="w-16" />

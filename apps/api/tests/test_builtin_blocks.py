@@ -4,9 +4,11 @@ from operad_studio.blocks.builtins import (
     SOURCE,
     TEST_COLLECT_NUMBERS,
     TEST_NUMBER,
+    TEST_SLEEP,
     TRANSFORM,
     run_test_collect_numbers,
     run_test_number,
+    run_test_sleep,
 )
 from operad_studio.blocks.types import DATASET
 
@@ -40,7 +42,14 @@ def test_config_schemas() -> None:
 
 
 def test_builtin_definitions_have_metadata() -> None:
-    assert BUILTIN_BLOCKS == (SOURCE, TRANSFORM, SINK, TEST_NUMBER, TEST_COLLECT_NUMBERS)
+    assert BUILTIN_BLOCKS == (
+        SOURCE,
+        TRANSFORM,
+        SINK,
+        TEST_NUMBER,
+        TEST_SLEEP,
+        TEST_COLLECT_NUMBERS,
+    )
     for block in BUILTIN_BLOCKS:
         assert block.id
         assert block.name
@@ -57,3 +66,9 @@ def test_number_blocks_expose_slot_order_and_optional_prefix() -> None:
     assert run_test_collect_numbers(config={}, inputs={"values": [first, second], "prefix": 0}) == {
         "numbers": [0, 3, 7]
     }
+
+
+def test_sleep_block_passes_values_through() -> None:
+    assert run_test_sleep(config={"seconds": 0}, inputs={}) == {"value": 0}
+    assert run_test_sleep(config={"seconds": 0}, inputs={"value": 5}) == {"value": 5}
+    assert [port.required for port in TEST_SLEEP.inputs] == [False]
