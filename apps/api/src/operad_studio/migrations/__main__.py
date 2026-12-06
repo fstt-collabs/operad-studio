@@ -5,7 +5,10 @@ This is an internal hook used by the installers and dev tooling, not an
 migrations automatically.
 """
 
-from operad_studio.migrations.runner import migrate
+from operad_studio.migrations.runner import MigrationError, migrate
 
 if __name__ == "__main__":
-    migrate()
+    try:
+        migrate()
+    except MigrationError as exc:
+        raise SystemExit(f"operad: {exc}") from None
