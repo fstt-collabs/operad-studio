@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, CircleX, Eye, ListOrdered, ScrollText, TriangleAlert, X, type LucideIcon } from 'lucide-react'
+import { ChevronDown, ChevronUp, CircleX, Eye, History, ListOrdered, RotateCcw, ScrollText, TriangleAlert, X, type LucideIcon } from 'lucide-react'
 import { ContentPreview } from '@/components/common/ContentPreview'
 import { CountPill } from '@/components/common/CountPill'
 import { EmptyState } from '@/components/common/EmptyState'
@@ -54,7 +54,7 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
       )}
       aria-label="Issues and run output"
     >
-      <div className="flex min-h-9 items-center justify-between gap-2 border-b border-border px-2 py-1">
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-border px-2 py-1">
         <TabsList variant="line" className="h-auto gap-0.5 p-0">
           {tabs.map(({ id, label, icon: Icon }) => (
             <TabsTrigger
@@ -84,7 +84,35 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
             </TabsTrigger>
           ))}
         </TabsList>
-        <div className="flex items-center gap-1">
+        <div className="ml-auto flex flex-wrap items-center gap-1">
+          {tab === 'logs' && run && (snapshotReady || snapshotLoadError) && (
+            <>
+              {snapshotLoadError && <span className="mr-1 text-xs text-destructive">Snapshot unavailable</span>}
+              <Button
+                size="xs"
+                variant="ghost"
+                aria-label="Reopen snapshot"
+                title="Reopen snapshot"
+                disabled={!snapshotReady}
+                onClick={onOpenSnapshot}
+              >
+                <History aria-hidden />
+                <span className="max-[599px]:sr-only">Reopen</span>
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                aria-label="Rerun snapshot"
+                title="Rerun snapshot"
+                disabled={!snapshotReady || running || rerunning}
+                onClick={onRerunSnapshot}
+              >
+                <RotateCcw aria-hidden />
+                <span className="max-[599px]:sr-only">{rerunning ? 'Starting…' : 'Rerun'}</span>
+              </Button>
+              <span aria-hidden className="mx-1 h-4 border-l border-border" />
+            </>
+          )}
           {run && (running || run.status === 'succeeded' || run.status === 'failed' || run.status === 'cancelled') && (
             <RunIndicator run={run} running={running} />
           )}
@@ -104,22 +132,7 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
             </ScrollArea>
           </TabsContent>
           <TabsContent value="logs" className="min-h-0 overflow-hidden">
-            <div className="flex h-full min-h-0 flex-col">
-              {run && (snapshotReady || snapshotLoadError) && (
-                <div className="flex flex-wrap items-center gap-1.5 pb-1">
-                  <Button size="xs" variant="outline" disabled={!snapshotReady} onClick={onOpenSnapshot}>
-                    Reopen snapshot
-                  </Button>
-                  <Button size="xs" variant="outline" disabled={!snapshotReady || running || rerunning} onClick={onRerunSnapshot}>
-                    {rerunning ? 'Starting…' : 'Rerun snapshot'}
-                  </Button>
-                  {snapshotLoadError && <span className="text-xs text-destructive">Could not load snapshot.</span>}
-                </div>
-              )}
-              <div className="min-h-0 flex-1">
-                <RunLog run={run} running={running} live={live} />
-              </div>
-            </div>
+            <RunLog run={run} running={running} live={live} />
           </TabsContent>
           <TabsContent value="timeline" className="min-h-0">
             <ScrollArea className="h-full">

@@ -128,11 +128,13 @@ export function uniquePipelineName(used: string[], base = 'New pipeline'): strin
   return `${base} ${index}`
 }
 
-export function nextBlockId(nodes: CanvasNode[]): string {
+export function nextBlockId(nodes: CanvasNode[], base = 'block'): string {
   const used = new Set(nodes.map((node) => node.id))
-  let index = nodes.length + 1
-  while (used.has(`block_${index}`)) index += 1
-  return `block_${index}`
+  const normalized = base.trim().replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'block'
+  if (!used.has(normalized)) return normalized
+  let index = 2
+  while (used.has(`${normalized}_${index}`)) index += 1
+  return `${normalized}_${index}`
 }
 
 export function layoutGraph(nodes: CanvasNode[], edges: Edge[]): Map<string, { x: number; y: number }> {

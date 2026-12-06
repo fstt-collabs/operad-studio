@@ -143,7 +143,7 @@ export function readColumnSchemas(plans: Map<string, SchemaPlan>, get: GetColumn
   const schemas = new Map<string, ColumnSchema>()
   for (const [port, plan] of plans) {
     const columns = plan.columns(get)
-    if (columns?.length) {
+    if (columns !== undefined) {
       schemas.set(port, { columns, sources: [...new Set(plan.sources.map(({ file }) => file.name))] })
     }
   }
