@@ -37,6 +37,8 @@ from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.supervised import (
     SUPERVISED_BLOCKS,
     SUPERVISED_RUNNERS,
+    RandomForestConfig,
+    SvmConfig,
     run_decision_tree,
     run_gradient_boosting,
     run_knn,
@@ -426,3 +428,20 @@ def test_supervised_pipeline_executes_end_to_end(tmp_path: Path) -> None:
         classifier.predict_proba(predictions.frame[["x1", "x2"]])
     )
     assert set(SUPERVISED_RUNNERS) == {block.id for block in SUPERVISED_BLOCKS}
+
+
+def test_knn_rejects_neighbors_beyond_the_training_rows(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="n_neighbors"):
+        run_knn(
+            config={"target": "y", "n_neighbors": 10},
+            inputs={"data": Dataset(_REGRESSION_DATA.head(3))},
+            context=_context(tmp_path),
+            log=lambda _: None,
+        )
+
+
+def test_supervised_config_rejects_invalid_gamma_and_seed() -> None:
+    with pytest.raises(ValidationError):
+        SvmConfig.model_validate({"target": "y", "gamma": -1.0})
+    with pytest.raises(ValidationError):
+        RandomForestConfig.model_validate({"target": "y", "random_state": -1})

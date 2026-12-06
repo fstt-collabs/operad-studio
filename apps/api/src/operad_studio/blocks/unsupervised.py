@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pickle
 from collections.abc import Callable, Mapping
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 import pandas as pd
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sklearn.cluster import DBSCAN, AgglomerativeClustering, KMeans
 from sklearn.decomposition import PCA, TruncatedSVD
 from sklearn.mixture import GaussianMixture
@@ -45,13 +45,16 @@ class KMeansConfig(_UnsupervisedTrainConfig):
     max_iter: int = Field(
         default=300, ge=1, description="Maximum number of iterations for a single run."
     )
-    random_state: int | None = Field(default=None, description="Random seed for reproducibility.")
+    random_state: int | None = Field(
+        default=None, ge=0, le=4294967295, description="Random seed for reproducibility."
+    )
 
 
 class DbscanConfig(_UnsupervisedTrainConfig):
     eps: float = Field(
         default=0.5,
         gt=0.0,
+        allow_inf_nan=False,
         description="Maximum distance between two samples for one to be considered a neighbor.",
     )
     min_samples: int = Field(
@@ -71,6 +74,12 @@ class AgglomerativeConfig(_UnsupervisedTrainConfig):
         default="euclidean", description="Metric used to compute the linkage."
     )
 
+    @model_validator(mode="after")
+    def _ward_metric(self) -> Self:
+        if self.linkage == "ward" and self.metric not in ("euclidean", "l2"):
+            raise ValueError("ward linkage requires the euclidean metric")
+        return self
+
 
 class GaussianMixtureConfig(_UnsupervisedTrainConfig):
     n_components: int = Field(default=1, ge=1, description="Number of mixture components.")
@@ -78,7 +87,9 @@ class GaussianMixtureConfig(_UnsupervisedTrainConfig):
         default="full", description="Type of covariance parameters to use."
     )
     max_iter: int = Field(default=100, ge=1, description="Number of EM iterations to perform.")
-    random_state: int | None = Field(default=None, description="Random seed for reproducibility.")
+    random_state: int | None = Field(
+        default=None, ge=0, le=4294967295, description="Random seed for reproducibility."
+    )
 
 
 class PcaConfig(_UnsupervisedTrainConfig):
@@ -88,7 +99,9 @@ class PcaConfig(_UnsupervisedTrainConfig):
     whiten: bool = Field(
         default=False, description="Scale components to unit variance after projection."
     )
-    random_state: int | None = Field(default=None, description="Random seed for reproducibility.")
+    random_state: int | None = Field(
+        default=None, ge=0, le=4294967295, description="Random seed for reproducibility."
+    )
 
 
 class TruncatedSvdConfig(_UnsupervisedTrainConfig):
@@ -96,7 +109,9 @@ class TruncatedSvdConfig(_UnsupervisedTrainConfig):
     n_iter: int = Field(
         default=5, ge=1, description="Number of iterations for randomized SVD solver."
     )
-    random_state: int | None = Field(default=None, description="Random seed for reproducibility.")
+    random_state: int | None = Field(
+        default=None, ge=0, le=4294967295, description="Random seed for reproducibility."
+    )
 
 
 KMEANS = BlockDefinition.from_config_model(
