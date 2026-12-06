@@ -272,6 +272,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             0,
             id="project_deletion_removes_pipelines",
         ),
+        pytest.param(
+            "DELETE FROM projects WHERE id = 'project'",
+            "SELECT COUNT(*) FROM data_files WHERE project_id = 'project'",
+            0,
+            id="project_deletion_removes_data_files",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
