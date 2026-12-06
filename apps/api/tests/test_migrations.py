@@ -368,6 +368,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             "FOREIGN KEY constraint failed",
             id="block_requires_an_existing_run",
         ),
+        pytest.param(
+            "UPDATE run_events SET run_id = 'missing' WHERE run_id = 'run'",
+            None,
+            "FOREIGN KEY constraint failed",
+            id="event_requires_an_existing_run",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
