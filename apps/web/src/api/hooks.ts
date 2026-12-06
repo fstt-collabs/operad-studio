@@ -1,7 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { isActiveStatus } from '@/lib/run'
 import { api, ApiError } from './client'
 import { queryKeys } from './keys'
 import type { CreateDataFileRequest, CreatePipelineRequest, PipelineDetail } from './types'
+
+// Keep rapid Run clicks ordered across pipeline navigation. The server queues
+// execution itself, but each POST should finish before the next is submitted.
+let runStartQueue: Promise<void> = Promise.resolve()
+
+function enqueueRunStart(data: Parameters<typeof api.runs.start>[0]) {
+  const started = runStartQueue.then(() => api.runs.start(data))
+  runStartQueue = started.then(() => undefined, () => undefined)
+  return started
+}
 
 export function useProjects() {
   return useQuery({
@@ -26,6 +37,8 @@ export function useProjectContext(projectId: string) {
     queryKey: queryKeys.projectContext(projectId),
     queryFn: () => api.projects.getContext(projectId),
     enabled: projectId.length > 0,
+    refetchInterval: (query) =>
+      query.state.data?.runs.some((run) => isActiveStatus(run.status)) ? 2_000 : false,
     meta: { errorMessage: 'Could not open this project.' },
   })
 }
@@ -97,7 +110,7 @@ export function useDeleteDataFile(projectId: string) {
 export function useStartRun(projectId: string) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: api.runs.start,
+    mutationFn: enqueueRunStart,
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: queryKeys.projectContext(projectId) })
     },

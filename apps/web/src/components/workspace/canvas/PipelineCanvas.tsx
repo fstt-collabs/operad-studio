@@ -13,7 +13,7 @@ import {
   type OnNodesChange,
 } from '@xyflow/react'
 import { Copy, FileInput, PanelRight, Plus, Redo2, Route, Spline, Trash2, Undo2, Workflow } from 'lucide-react'
-import type { BlockDefinition, ValidationReport } from '@/api/types'
+import type { BlockDefinition, RunStatus, ValidationReport } from '@/api/types'
 import { EmptyState } from '@/components/common/EmptyState'
 import { Spinner } from '@/components/common/Spinner'
 import { Button } from '@/components/ui/button'
@@ -29,9 +29,10 @@ type Props = {
   nodes: CanvasNode[]
   edges: Edge[]
   validation: ValidationReport | null
-  running: boolean
+  runStatus: RunStatus | null
   progress: { done: number; total: number } | null
-  resetKey: string
+  fitKey: string
+  contentReady: boolean
   portFocus: PortFocus
   issueFocus: { block: string } | null
   onNodesChange: OnNodesChange<CanvasNode>
@@ -68,7 +69,7 @@ export function PipelineCanvas(props: Props) {
   )
 }
 
-function Canvas({ nodes, edges, validation, running, progress, resetKey, portFocus, issueFocus, onNodesChange, onEdgesChange, onConnect, onMoveSlot, selection, onSelect, onCopy, onRemove, onAddBlockAt, onBrowse, onImport, onLayout, onUndo, onRedo, canUndo, canRedo, edgeStyle, onToggleEdgeStyle, definitions }: Props) {
+function Canvas({ nodes, edges, validation, runStatus, progress, fitKey, contentReady, portFocus, issueFocus, onNodesChange, onEdgesChange, onConnect, onMoveSlot, selection, onSelect, onCopy, onRemove, onAddBlockAt, onBrowse, onImport, onLayout, onUndo, onRedo, canUndo, canRedo, edgeStyle, onToggleEdgeStyle, definitions }: Props) {
   const [ready, setReady] = useState(false)
   const [dropActive, setDropActive] = useState(false)
   const [highlightedSlot, setHighlightedSlot] = useState<string | null>(null)
@@ -88,6 +89,7 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
     }
   }, [onSelect])
   const instance = useReactFlow<CanvasNode, Edge>()
+  const lastFittedKey = useRef<string | null>(null)
   const empty = nodes.length === 0
   // React Flow's `nokey` class lets Shift-click reach an element instead of starting a marquee.
   const displayEdges = useMemo(() => edges.map((edge) => ({
@@ -134,9 +136,10 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
   }), [nodes, issueBlocks, portFocus, slotEdges, onMoveSlot, removeSlot, selectWithKeyboard])
 
   useEffect(() => {
-    if (!ready || empty) return
-    void instance.fitView({ duration: 180, padding: '12%', maxZoom: 1 })
-  }, [ready, resetKey, nodes.length, empty, instance])
+    if (!ready || !contentReady || lastFittedKey.current === fitKey) return
+    lastFittedKey.current = fitKey
+    if (!empty) void instance.fitView({ duration: 0, padding: '12%', maxZoom: 1 })
+  }, [ready, contentReady, fitKey, empty, instance])
 
   useEffect(() => {
     if (!ready || !issueFocus) return
@@ -197,7 +200,7 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
         onPaneClick={() => onSelect(null)}
         isValidConnection={(connection: Connection | Edge) => isConnectionCompatible(connection, nodes, definitions, edges)}
         minZoom={0.2}
-        fitView={!ready}
+        fitView={false}
         proOptions={{ hideAttribution: true }}
         selectionKeyCode={empty ? null : 'Shift'}
         multiSelectionKeyCode="Shift"
@@ -298,15 +301,15 @@ function Canvas({ nodes, edges, validation, running, progress, resetKey, portFoc
           }
         />
       )}
-      {running && (
+      {(runStatus === 'pending' || runStatus === 'running') && (
         <div
           className="absolute top-2 right-2 flex items-center gap-2 rounded-full border border-border bg-card/95 px-2.5 py-1 text-xs"
           role="status"
           aria-live="polite"
         >
-          <Spinner />
-          <span className="font-medium">Running</span>
-          {progress && (
+          {runStatus === 'running' && <Spinner />}
+          <span className="font-medium">{runStatus === 'pending' ? 'Queued' : 'Running'}</span>
+          {runStatus === 'running' && progress && (
             <>
               <span className="text-muted-foreground tabular-nums">{progress.done}/{progress.total}</span>
               <RunProgress status="running" done={progress.done} total={progress.total} className="w-16" />
