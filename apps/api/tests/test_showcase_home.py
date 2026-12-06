@@ -6,10 +6,9 @@ import os
 from pathlib import Path
 
 import pytest
+from scripts.showcase.home import ShowcaseError, configure_showcase, showcase_home
 
 from operad_studio.paths import AppPaths, get_paths
-
-from scripts.showcase.home import ShowcaseError, configure_showcase, showcase_home
 
 
 def test_claim_reuses_a_previously_created_home(tmp_path: Path) -> None:
@@ -23,9 +22,12 @@ def test_claim_reuses_a_previously_created_home(tmp_path: Path) -> None:
 
 def test_lock_prevents_a_second_showcase_command(tmp_path: Path) -> None:
     target = tmp_path / "seed"
-    with showcase_home(target), pytest.raises(ShowcaseError, match="already in use"):
-        with showcase_home(target):
-            pytest.fail("Overlapping commands acquired the same home")
+    with (
+        showcase_home(target),
+        pytest.raises(ShowcaseError, match="already in use"),
+        showcase_home(target),
+    ):
+        pytest.fail("Overlapping commands acquired the same home")
 
 
 def test_lock_is_released_when_seeding_raises(tmp_path: Path) -> None:
@@ -162,7 +164,9 @@ def test_database_url_cannot_enable_sqlite_uri_options(
 ) -> None:
     monkeypatch.setattr(os, "environ", dict(os.environ))
     monkeypatch.setattr(
-        AppPaths, "database_url", property(lambda self: f"sqlite:///{self.db_file.as_posix()}?uri=true")
+        AppPaths,
+        "database_url",
+        property(lambda self: f"sqlite:///{self.db_file.as_posix()}?uri=true"),
     )
     with pytest.raises(ShowcaseError, match="SQLite URL"):
         configure_showcase(tmp_path)

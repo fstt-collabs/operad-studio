@@ -7,7 +7,6 @@ from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
-
 from scripts import seed_showcase
 from scripts.showcase.home import ShowcaseError, showcase_home
 
@@ -50,8 +49,14 @@ def test_cli_forwards_options_and_keeps_the_home_locked_while_serving(
         assert (cwd / "scripts" / "dev.py").is_file()
         assert check is False
         assert command[1:] == [
-            "scripts/dev.py", "dev", "--api-port", "9001", "--web-port", "9002",
-            "--host", "0.0.0.0",
+            "scripts/dev.py",
+            "dev",
+            "--api-port",
+            "9001",
+            "--web-port",
+            "9002",
+            "--host",
+            "0.0.0.0",
         ]
         assert os.environ["OPERAD_STUDIO_HOME"] == str(target)
         assert os.environ["OPERAD_STUDIO_SHOW_TEST_BLOCKS"] == "true"
@@ -60,9 +65,22 @@ def test_cli_forwards_options_and_keeps_the_home_locked_while_serving(
         return CompletedProcess(command, 4)
 
     monkeypatch.setattr(seed_showcase.subprocess, "run", serve)
-    assert seed_showcase.main([
-        "--home", str(target), "--serve", "--api-port", "9001", "--web-port", "9002",
-        "--host", "0.0.0.0", "--show-test-blocks",
-    ]) == 4
+    assert (
+        seed_showcase.main(
+            [
+                "--home",
+                str(target),
+                "--serve",
+                "--api-port",
+                "9001",
+                "--web-port",
+                "9002",
+                "--host",
+                "0.0.0.0",
+                "--show-test-blocks",
+            ]
+        )
+        == 4
+    )
     with showcase_home(target):
         pass
