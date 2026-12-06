@@ -11,6 +11,7 @@ from sklearn.datasets import make_classification, make_regression
 from sklearn.dummy import DummyRegressor
 from sklearn.exceptions import UndefinedMetricWarning
 from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.tree import DecisionTreeClassifier
 
@@ -493,3 +494,68 @@ def test_evaluation_pipeline_wiring() -> None:
     )
     assert len(pipeline.steps) == 3
     assert [step.id for step in pipeline.steps] == ["src", "model_train", "eval_block"]
+
+
+def test_regression_metrics_single_row_reports_r2_none() -> None:
+    df = pd.DataFrame({"x": [1.0, 2.0, 3.0], "target": [2.0, 4.0, 6.0]})
+    reg = LinearRegression().fit(df[["x"]], df["target"])
+
+    result = run_regression_metrics(
+        config={"target": "target"},
+        inputs={"model": Model(estimator=reg), "data": Dataset(frame=df.iloc[[0]])},
+        log=lambda _: None,
+    )
+
+    metrics = result["metrics"]
+    assert isinstance(metrics, Metrics)
+    assert metrics.values["r2"] is None
+    assert metrics.values["rmse"] is not None
+
+
+def test_classification_metrics_single_class_reports_roc_auc_none(
+    classification_data: Dataset,
+) -> None:
+    df = classification_data.frame
+    clf = LogisticRegression().fit(df.drop(columns=["target"]), df["target"])
+    single = df.loc[df["target"] == 0]
+
+    result = run_classification_metrics(
+        config={"target": "target"},
+        inputs={"model": Model(estimator=clf), "data": Dataset(frame=single)},
+        log=lambda _: None,
+    )
+
+    metrics = result["metrics"]
+    assert isinstance(metrics, Metrics)
+    assert metrics.values["roc_auc"] is None
+    assert metrics.values["accuracy"] is not None
+
+
+def test_classification_metrics_rejects_unseen_labels(classification_data: Dataset) -> None:
+    df = classification_data.frame
+    clf = LogisticRegression().fit(df.drop(columns=["target"]), df["target"])
+    shifted = df.head(4).copy()
+    shifted["target"] = [0, 5, 1, 5]
+
+    with pytest.raises(ValueError, match="not trained on"):
+        run_classification_metrics(
+            config={"target": "target"},
+            inputs={"model": Model(estimator=clf), "data": Dataset(frame=shifted)},
+            log=lambda _: None,
+        )
+
+
+def test_regression_metrics_does_not_mutate_the_dataset(regression_data: Dataset) -> None:
+    frame: pd.DataFrame = regression_data.frame.copy()
+    pipeline = Pipeline(
+        [("scaler", StandardScaler(copy=False)), ("model", LinearRegression())]
+    ).fit(frame.drop(columns=["target"]).copy(), frame["target"])
+    before = frame.copy(deep=True)
+
+    run_regression_metrics(
+        config={"target": "target"},
+        inputs={"model": Model(estimator=pipeline), "data": Dataset(frame=frame)},
+        log=lambda _: None,
+    )
+
+    pd.testing.assert_frame_equal(frame, before)
