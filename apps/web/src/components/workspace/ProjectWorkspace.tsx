@@ -132,8 +132,10 @@ function WorkspaceLayout() {
                   onEdgesChange={ws.onEdgesChange}
                   onConnect={ws.connect}
                   onMoveSlot={ws.moveSlot}
+                  selection={ws.selection}
                   onSelect={ws.select}
-                  onRemove={ws.removeCanvasElement}
+                  onCopy={ws.copyCanvasElements}
+                  onRemove={ws.removeCanvasElements}
                   onAddBlockAt={ws.addBlock}
                   onBrowse={ws.browseBlocks}
                   onImport={ws.openImportDialog}
@@ -201,6 +203,7 @@ function WorkspaceLayout() {
                   onAddBlock={ws.addBlock}
                   onUpdateConfig={ws.updateConfig}
                   onRemove={ws.removeSelection}
+                  onCopy={() => ws.copyCanvasElements(ws.selection)}
                   onDuplicate={ws.duplicateSelection}
                   onBack={ws.clearSelection}
                   onClose={() => ws.setRightOpen(false)}
