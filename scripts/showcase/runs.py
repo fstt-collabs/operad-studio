@@ -97,16 +97,19 @@ class ExampleRuns:
     def _previous(
         self, saved: PipelineDetail, wired: WiredPipeline, example: Example
     ) -> CompletedExample | None:
+        if example.status is None:
+            raise ShowcaseError(f"{saved.name}: no seed run was requested")
         versions = {step.id: step.definition.version for step in wired.steps}
-        for run in self.store.list(pipeline_id=saved.id):
-            if run.status != example.status:
-                continue
-            snapshot = self.store.get_snapshot(run.id)
+        for run_id in self.store.completed_ids(saved.id, example.status):
+            snapshot = self.store.get_snapshot(run_id)
             if (
                 snapshot is not None
                 and snapshot.definition == saved.definition
                 and snapshot.block_versions == versions
             ):
+                run = self.store.get(run_id)
+                if run is None:
+                    continue
                 result = self._matching_result(run, example)
                 if result is not None:
                     return result
