@@ -47,3 +47,15 @@ def unknown_target(file_id: str) -> Example:
         status=RunStatus.FAILED,
         error_contains="missing_target",
     )
+
+
+def unknown_column(file_id: str) -> Example:
+    return Example(
+        pipeline(
+            "Unknown chart column",
+            (csv_source(file_id), node("histogram", "viz.histogram", 1, column="missing_column")),
+            wire("source.data", "histogram.data"),
+        ),
+        status=RunStatus.FAILED,
+        error_contains="missing_column",
+    )
