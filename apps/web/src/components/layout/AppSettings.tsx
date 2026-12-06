@@ -89,7 +89,6 @@ function SettingsForm({ settings, saving, error, onSave }: SettingsFormProps) {
   const changed = Number(runWorkers) !== settings.max_run_workers ||
     Number(blockWorkers) !== settings.max_block_workers ||
     draft.theme !== settings.theme ||
-    draft.edge_style !== settings.edge_style ||
     draft.pipeline_switch_view !== settings.pipeline_switch_view
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -122,21 +121,6 @@ function SettingsForm({ settings, saving, error, onSave }: SettingsFormProps) {
         </fieldset>
         <fieldset disabled={saving} className="mt-5 space-y-3">
           <legend className="mb-3 text-xs font-semibold text-muted-foreground">Canvas</legend>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label htmlFor="settings-edges" className="font-medium">Connection style</label>
-            <Select
-              value={draft.edge_style}
-              disabled={saving}
-              onValueChange={(edge_style) => { if (edge_style) setDraft({ ...draft, edge_style }) }}
-              items={{ orthogonal: 'Right angles', bezier: 'Curved' }}
-            >
-              <SelectTrigger id="settings-edges" className="w-44"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="orthogonal">Right angles</SelectItem>
-                <SelectItem value="bezier">Curved</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label htmlFor="settings-viewport" className="font-medium">When switching pipelines</label>
             <Select
