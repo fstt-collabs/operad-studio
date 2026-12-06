@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.migration import MigrationContext
+from alembic.util.exc import CommandError
 from sqlalchemy import Engine, create_engine, inspect, text
 
 from operad_studio.api.config import Settings
@@ -88,3 +89,13 @@ def test_unversioned_database_is_preserved(database: Engine) -> None:
     with database.connect() as connection:
         assert inspect(connection).get_table_names() == ["projects"]
         assert connection.exec_driver_sql("SELECT id FROM projects").scalar_one() == "existing"
+
+
+def test_unknown_revision_is_preserved(database: Engine) -> None:
+    with database.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE alembic_version (version_num VARCHAR(32))")
+        connection.exec_driver_sql("INSERT INTO alembic_version VALUES ('other_revision')")
+    with pytest.raises(CommandError, match="other_revision"):
+        runner.migrate()
+    with database.connect() as connection:
+        assert MigrationContext.configure(connection).get_current_heads() == ("other_revision",)
