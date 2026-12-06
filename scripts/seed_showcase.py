@@ -8,6 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from operad_studio.migrations.runner import MigrationError
 from operad_studio.paths import find_repo_root
 
 from scripts.showcase.home import ShowcaseError, configure_showcase, showcase_home
@@ -58,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
                     if value is not None:
                         command.extend((flag, value))
                 return subprocess.run(command, cwd=root, check=False).returncode
-    except (ShowcaseError, OSError) as error:
+    except (MigrationError, ShowcaseError, OSError) as error:
         print(f"seed-showcase: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
