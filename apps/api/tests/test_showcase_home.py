@@ -26,3 +26,11 @@ def test_lock_prevents_a_second_showcase_command(tmp_path: Path) -> None:
     with showcase_home(target), pytest.raises(ShowcaseError, match="already in use"):
         with showcase_home(target):
             pytest.fail("Overlapping commands acquired the same home")
+
+
+def test_lock_is_released_when_seeding_raises(tmp_path: Path) -> None:
+    target = tmp_path / "seed"
+    with pytest.raises(RuntimeError, match="induced error"), showcase_home(target):
+        raise RuntimeError("induced error")
+    with showcase_home(target) as home:
+        assert home == target
