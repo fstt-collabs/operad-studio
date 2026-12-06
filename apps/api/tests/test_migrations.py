@@ -6,7 +6,6 @@ from unittest.mock import Mock
 import pytest
 from alembic import command
 from alembic.migration import MigrationContext
-from alembic.util.exc import CommandError
 from sqlalchemy import Connection, Engine, create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
@@ -88,8 +87,10 @@ def test_unversioned_database_is_preserved(database: Engine) -> None:
     with database.begin() as connection:
         connection.exec_driver_sql("CREATE TABLE projects (id TEXT PRIMARY KEY)")
         connection.exec_driver_sql("INSERT INTO projects VALUES ('existing')")
-    with pytest.raises(RuntimeError, match="no Alembic revision"):
+    with pytest.raises(runner.MigrationError, match="no Alembic revision") as failure:
         runner.migrate()
+    assert str(database.url.database) in str(failure.value)
+    assert "choose a separate app home" in str(failure.value)
     with database.connect() as connection:
         assert inspect(connection).get_table_names() == ["projects"]
         assert connection.exec_driver_sql("SELECT id FROM projects").scalar_one() == "existing"
@@ -99,8 +100,10 @@ def test_unknown_revision_is_preserved(database: Engine) -> None:
     with database.begin() as connection:
         connection.exec_driver_sql("CREATE TABLE alembic_version (version_num VARCHAR(32))")
         connection.exec_driver_sql("INSERT INTO alembic_version VALUES ('other_revision')")
-    with pytest.raises(CommandError, match="other_revision"):
+    with pytest.raises(runner.MigrationError, match="other_revision") as failure:
         runner.migrate()
+    assert str(database.url.database) in str(failure.value)
+    assert "version of Operad Studio that last migrated it" in str(failure.value)
     with database.connect() as connection:
         assert MigrationContext.configure(connection).get_current_heads() == ("other_revision",)
 

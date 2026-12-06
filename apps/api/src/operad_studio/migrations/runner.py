@@ -18,6 +18,10 @@ _BASELINE = "0010_baseline"
 _LEGACY_HEAD = "0010_normalize_pipeline_fk"
 
 
+class MigrationError(RuntimeError):
+    """A database state that requires the user to choose a recovery path."""
+
+
 def migration_config(connection: Connection, *, legacy: bool = False) -> Config:
     config = Config(attributes={"connection": connection})
     config.set_main_option("script_location", str(_DIRECTORY).replace("%", "%%"))
@@ -46,6 +50,7 @@ def migrate() -> None:
                 connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
                 # SQLite otherwise may execute DDL outside the transaction.
                 connection.exec_driver_sql("BEGIN IMMEDIATE")
+            config = migration_config(connection)
             legacy_config = migration_config(connection, legacy=True)
             legacy_revisions = {
                 revision.revision
@@ -54,11 +59,29 @@ def migrate() -> None:
             heads = MigrationContext.configure(connection).get_current_heads()
             if len(heads) == 1 and heads[0] in legacy_revisions:
                 _adopt_legacy_schema(connection, legacy_config)
-            elif not heads and set(inspect(connection).get_table_names()) - {"alembic_version"}:
-                raise RuntimeError(
-                    "The database contains tables but has no Alembic revision. "
-                    "Restore a valid backup or select a fresh app home."
-                )
-            command.upgrade(migration_config(connection), "head")
+            else:
+                database = "The configured database"
+                if connection.dialect.name == "sqlite" and engine.url.database:
+                    database = f'SQLite database "{engine.url.database}"'
+                if heads:
+                    active_revisions = {
+                        revision.revision
+                        for revision in ScriptDirectory.from_config(config).walk_revisions()
+                    }
+                    unsupported = sorted(set(heads) - active_revisions)
+                    if unsupported:
+                        revisions = ", ".join(repr(revision) for revision in unsupported)
+                        raise MigrationError(
+                            f"{database} has unsupported Alembic revision(s) {revisions}. "
+                            "Open it with the version of Operad Studio that last migrated it, "
+                            "or restore a compatible backup before retrying."
+                        )
+                elif set(inspect(connection).get_table_names()) - {"alembic_version"}:
+                    raise MigrationError(
+                        f"{database} contains tables but has no Alembic revision. "
+                        "Restore a backup with its migration history, or choose a separate "
+                        "app home to start fresh."
+                    )
+            command.upgrade(config, "head")
     finally:
         engine.dispose()
