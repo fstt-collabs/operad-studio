@@ -245,6 +245,13 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             "UNIQUE constraint failed",
             id="file_names_are_unique_within_a_project",
         ),
+        pytest.param(
+            "INSERT INTO data_files VALUES ('duplicate', 'other', 'input.csv', 'other.csv', "
+            "4, 'sum', '2026-11-22')",
+            "SELECT COUNT(*) FROM data_files WHERE name = 'input.csv'",
+            2,
+            id="file_names_can_repeat_across_projects",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
