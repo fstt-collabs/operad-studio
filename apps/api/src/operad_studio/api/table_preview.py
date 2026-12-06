@@ -57,5 +57,10 @@ def table_preview(file: TextIO, format: TableFormat) -> JSONResponse:
         raise HTTPException(status_code=422, detail=f"Could not preview table: {error}") from error
 
     return JSONResponse(
-        {"columns": columns, "columnCount": column_count, "rows": head + list(tail), "rowCount": row_count},
+        {
+            "columns": columns,
+            "columnCount": column_count,
+            "rows": head + list(tail),
+            "rowCount": row_count,
+        },
     )
