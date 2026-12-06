@@ -1,0 +1,64 @@
+"""Populate the showcase using the same stores and execution services as the API."""
+
+from contextlib import contextmanager
+from collections.abc import Iterator
+
+from operad_studio.api.data_file_store import DataFileStore
+from operad_studio.api.db import SessionLocal
+from operad_studio.api.pipeline_store import PipelineStore
+from operad_studio.api.project_store import ProjectStore
+from operad_studio.api.run_store import RunStore
+from operad_studio.artifacts.store import ArtifactStore
+from operad_studio.blocks import builtin_registry, builtin_runner_registry
+from operad_studio.blocks.context import BlockContext
+from operad_studio.pipelines import PipelineExecutor, PipelineManager
+from operad_studio.runs.supervisor import RunSupervisor
+
+from scripts.showcase import defective, delivery, empty, energy, test_blocks
+from scripts.showcase.examples import Example
+from scripts.showcase.home import ShowcaseError
+from scripts.showcase.reconcile import Records
+from scripts.showcase.runs import CompletedExample, ExampleRuns, validate
+
+
+class Showcase:
+    def __init__(self, records: Records, manager: PipelineManager, runs: ExampleRuns) -> None:
+        self.records = records
+        self.manager = manager
+        self.runs = runs
+
+    def save(self, project_id: str, example: Example) -> CompletedExample | None:
+        wired = validate(example, self.manager)
+        saved = self.records.pipeline(project_id, example.definition)
+        if wired is None:
+            print(f"  {saved.name}: invalid draft")
+        elif example.status is None:
+            print(f"  {saved.name}: ready to run")
+        else:
+            result = self.runs.complete(saved, wired, example)
+            print(f"  {saved.name}: {example.status}")
+            return result
+        return None
+
+
+@contextmanager
+def _showcase() -> Iterator[Showcase]:
+    data_files = DataFileStore()
+    artifacts = ArtifactStore(session_factory=SessionLocal)
+    projects = ProjectStore(data_files=data_files, artifacts=artifacts)
+    executor = PipelineExecutor(builtin_runner_registry(), max_block_workers=1)
+    supervisor = RunSupervisor(
+        executor=executor,
+        store=RunStore(),
+        context=BlockContext(run_id="", data_files=data_files, artifacts=artifacts),
+        isolate=False,
+    )
+    try:
+        yield Showcase(
+            Records(projects, data_files, PipelineStore()),
+            PipelineManager(builtin_registry()),
+            ExampleRuns(supervisor, artifacts),
+        )
+    finally:
+        supervisor.shutdown(wait=True)
+        executor.close()
