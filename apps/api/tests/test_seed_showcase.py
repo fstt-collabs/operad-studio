@@ -210,3 +210,8 @@ def block_record(home: Path, pipeline: str, block: str) -> sqlite3.Row:
 def test_repeatable_port_results_follow_slot_order_and_prefix(seeded_home: Path) -> None:
     collector = block_record(seeded_home, "Collect ordered numbers", "collector")
     assert json.loads(collector["outputs"]) == {"numbers": [100, 7, 2]}
+
+
+def test_short_timer_preserves_its_input(seeded_home: Path) -> None:
+    timer = block_record(seeded_home, "Quick pass-through timer", "timer")
+    assert json.loads(timer["outputs"]) == {"value": 42}
