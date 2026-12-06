@@ -161,7 +161,7 @@ class RunSupervisor:
                 run_id,
                 pipeline.name,
                 (step.id for step in pipeline.steps),
-                project_id=project_id,
+                project_id=project,
                 pipeline_id=pipeline_id,
                 snapshot=snapshot,
             )
@@ -244,7 +244,7 @@ class RunSupervisor:
             self._executor.run(
                 pipeline, recorder=recorder, should_cancel=cancel.is_set, context=context
             )
-        except Exception as error:
+        except BaseException as error:
             self._record_worker_failure(recorder.run_id, error)
 
     def _launch_and_watch(self, spec: PipelineProcessSpec) -> None:
@@ -277,7 +277,7 @@ class RunSupervisor:
             call.queue.close()
             remove_pid(run_id)
 
-    def _record_worker_failure(self, run_id: str, error: Exception) -> None:
+    def _record_worker_failure(self, run_id: str, error: BaseException) -> None:
         if isinstance(error, PipelineWorkerError):
             details = error.traceback_text
         else:

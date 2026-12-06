@@ -2,6 +2,7 @@ import os
 import time
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import Future
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -9,7 +10,13 @@ import pytest
 from sqlalchemy import delete
 
 from operad_studio.api.db import SessionLocal
-from operad_studio.api.models import ArtifactMetadataRecord, BlockRun, PipelineRun, RunEventRecord
+from operad_studio.api.models import (
+    ArtifactMetadataRecord,
+    BlockRun,
+    PipelineRun,
+    Project,
+    RunEventRecord,
+)
 from operad_studio.api.run_store import RunStore
 from operad_studio.artifacts.errors import ArtifactNotFoundError
 from operad_studio.artifacts.store import ArtifactStore
@@ -627,3 +634,31 @@ def test_shutdown_discards_only_runs_it_finalizes(
     supervisor.shutdown(wait=False)
 
     assert discarded == ["claimed"]
+
+
+def test_start_links_run_to_the_context_project() -> None:
+    with SessionLocal() as session:
+        session.add(Project(id="ctx-project", name="Context", created_at=datetime.now(UTC)))
+        session.commit()
+    pipeline = _pipeline(
+        _registry(_definition("local", outputs=(Port(name="value", data_type=ANY),))),
+        "local",
+        [{"id": "only", "block": "local"}],
+        [],
+    )
+    runners = BlockRunnerRegistry()
+    runners.register("local", lambda *, config, inputs: {"value": 7})
+    supervisor = _supervisor(
+        runners,
+        isolate=False,
+        context=BlockContext(run_id="", project_id="ctx-project"),
+    )
+    try:
+        run_id = supervisor.start(pipeline)
+
+        record = _wait_for(supervisor, run_id, _finished)
+
+        assert record.project_id == "ctx-project"
+        assert [s.id for s in supervisor.store.list_summaries(project_id="ctx-project")] == [run_id]
+    finally:
+        supervisor.shutdown(wait=True)
