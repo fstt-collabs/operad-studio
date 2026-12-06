@@ -13,37 +13,44 @@ just db-migrate  # migrations only
 
 `db-migrate` is a dev task, not an `operad` command; installers apply migrations through the private `python -m operad_studio.migrations` hook. In the container, use `just setup-docker` or `docker compose run --rm dev uv run --project apps/api python scripts/dev.py migrate`.
 
-## Wiping the database
+## Upgrading existing databases
 
-`db-wipe` is a development-only task, not an `operad` command. Stop the app first, then remove the database and re-create it from migrations:
+Fresh databases start at the `0010_baseline` revision. The migration runner also supports databases at any of the nine original revisions, `0001_initial` through `0009_run_created_at`. It applies any missing legacy migrations in place, marks the result at the baseline, then applies subsequent revisions. The historical scripts are bundled for this path. Rows, uploads, and artifacts stay in the existing app home.
+
+Back up the app home before upgrading and stop running instances first. If the database contains unversioned tables or reports an unknown revision, migration stops. Keep the database and use a valid backup or the version of Operad Studio that last wrote it to resolve the mismatch.
+
+## Resetting a development database
+
+Set `OPERAD_STUDIO_HOME` to the checkout's `.operad-dev` directory and leave `DATABASE_URL` and `OPERAD_STUDIO_DATA_DIR` unset to use the default path inside that home. For example, from the checkout root:
 
 ```bash
-just db-wipe                # confirms before deleting
-just db-wipe -- --yes       # skips the confirmation
+export OPERAD_STUDIO_HOME="$PWD/.operad-dev"
 just db-migrate
 ```
 
-It calls `scripts/db_wipe.py`, deletes `app.db` and its `-wal`/`-shm` files, and only works with a file-backed SQLite database. It does not touch artifacts (`<home>/data/artifacts`), projects, models, outputs, or logs; remove those directories yourself for a full reset. To find them, run `operad paths`.
+In PowerShell, use `$env:OPERAD_STUDIO_HOME = Join-Path $PWD.Path '.operad-dev'`.
 
-Tests use the throwaway home and database set up in `apps/api/tests/conftest.py`, never the developer's real data.
+To reset that database, stop the app and run `just db-wipe`, followed by `just db-migrate`. The wipe requires confirmation unless called as `just db-wipe -- --yes`. It only deletes the configured checkout-local database and SQLite sidecars. Files and artifacts remain in the development home.
+
+Tests use a temporary home and database.
 
 ## Project schema
 
-Revision `0003_project_schema` adds the `projects` table: a random 128-bit id, a unique name, and a creation timestamp. `operad_studio.api.project_store.ProjectStore` is the writer, exposed as `POST /api/projects` and `GET /api/projects`. Names are trimmed and a duplicate name returns `409`; the list is ordered oldest first. A project is a database row for now — the `<home>/projects` directory from `operad paths` is not created or used yet. See [projects](projects.md).
+The `projects` table stores a random 128-bit id, a unique name, and a creation timestamp. `operad_studio.api.project_store.ProjectStore` is the writer, exposed as `POST /api/projects` and `GET /api/projects`. Names are trimmed and a duplicate name returns `409`; the list is ordered oldest first. A project is a database row for now — the `<home>/projects` directory from `operad paths` is not created or used yet. See [projects](projects.md).
 
 ## Pipeline schema
 
-Revision `0004_pipeline_schema` adds `pipelines`: a random 128-bit id, a `project_id` foreign key, a name, the definition as JSON, and creation/update timestamps. `operad_studio.api.pipeline_store.PipelineStore` parses the JSON back into a `PipelineDefinition` on read. Names are unique within a project; pipelines cascade when their project is deleted.
+The `pipelines` table stores a random 128-bit id, a `project_id` foreign key, a name, the definition as JSON, and creation/update timestamps. `operad_studio.api.pipeline_store.PipelineStore` parses the JSON back into a `PipelineDefinition` on read. Names are unique within a project; pipelines cascade when their project is deleted.
 
 `POST /api/projects/{project_id}/pipelines` stores a definition, `GET /api/projects/{project_id}/pipelines` lists a project's pipelines, and `GET /api/pipelines/{pipeline_id}` returns one with its definition. Unknown projects and pipelines return `404`; duplicate names return `409`. See [pipeline definitions](pipelines.md#persistence).
 
 ## Data file schema
 
-Revision `0005_data_file_schema` adds `data_files`: a random 128-bit id, a `project_id` foreign key, a name, a path relative to `<home>/data/files`, size, checksum, and a creation timestamp. Names are unique within a project, and rows cascade when their project is deleted. `operad_studio.api.data_file_store.DataFileStore` writes the bytes under `<home>/data/files/<project_id>/<id>` and records the metadata in SQLite, so the database is not the file store. See [data files](data-files.md).
+The `data_files` table stores a random 128-bit id, a `project_id` foreign key, a name, a path relative to `<home>/data/files`, size, checksum, and a creation timestamp. Names are unique within a project, and rows cascade when their project is deleted. `operad_studio.api.data_file_store.DataFileStore` writes the bytes under `<home>/data/files/<project_id>/<id>` and records the metadata in SQLite, so the database is not the file store. See [data files](data-files.md).
 
 ## Run and artifact schema
 
-Revision `0002_run_schema` adds four tables to the same `app.db`, and `0006_run_project_schema` later links runs to projects. They are defined on `operad_studio.api.db.Base` in `operad_studio.api.models`, which Alembic imports through `env.py` so autogenerate sees them.
+Run and artifact tables live in the same `app.db` and are defined on `operad_studio.api.db.Base` in `operad_studio.api.models`, which Alembic imports through `env.py` so autogenerate sees them.
 
 | Table | Holds |
 | --- | --- |
@@ -54,7 +61,7 @@ Revision `0002_run_schema` adds four tables to the same `app.db`, and `0006_run_
 
 `block_runs` and `run_events` cascade when their run is deleted. Runs cascade when their project is deleted. An artifact outlives its run: its metadata row stays and `run_id` becomes null. Statuses are stored as `RunStatus` strings such as `succeeded`. Artifact metadata may also have no run at all, for artifacts written before any run is persisted. A run's `project_id` is nullable so standalone runs stay valid; runs started through `POST /api/runs` get it from the stored pipeline's project.
 
-The columns mirror the in-memory [run records](observability.md) and [artifact metadata](artifacts.md). `0001_initial` stays empty on purpose, so a fresh database applies every revision in order.
+The columns mirror the in-memory [run records](observability.md) and [artifact metadata](artifacts.md).
 
 ## Writing run records
 
