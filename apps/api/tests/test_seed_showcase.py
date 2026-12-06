@@ -169,6 +169,7 @@ def test_pipeline_run_history(seeded_home: Path, pipeline: str, statuses: list[s
     [
         ("Energy overview", "scatter", "plot"),
         ("Energy overview", "histogram", "plot"),
+        ("Evaluate an energy predictor", "fit", "sklearn.model"),
     ],
 )
 def test_run_artifact_has_matching_bytes(
