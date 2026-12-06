@@ -8,6 +8,7 @@ _tmpdir = Path(tempfile.mkdtemp(prefix="operad-studio-tests-"))
 os.environ["OPERAD_STUDIO_HOME"] = str(_tmpdir / "home")
 os.environ["DATABASE_URL"] = f"sqlite:///{_tmpdir / 'home' / 'data' / 'app.db'}"
 os.environ["APP_ENV"] = "test"
+os.environ["OPERAD_STUDIO_SHOW_TEST_BLOCKS"] = "false"
 os.environ.pop("STATIC_DIR", None)
 os.environ.pop("OPERAD_STUDIO_STATIC_DIR", None)
 
