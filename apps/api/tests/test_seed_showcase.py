@@ -104,3 +104,25 @@ def test_nonempty_unowned_home_is_untouched(tmp_path: Path) -> None:
     assert "empty showcase directory" in result.stderr
     assert list(tmp_path.iterdir()) == [original]
     assert original.read_text(encoding="utf-8") == "private data"
+
+
+def test_home_environment_points_at_the_target_instead_of_real_data(tmp_path: Path) -> None:
+    original = tmp_path / "private-home"
+    private_file = original / "data" / "app.db"
+    private_file.parent.mkdir(parents=True)
+    private_file.write_bytes(b"private database")
+    outside = tmp_path / "outside"
+    env = {
+        **os.environ,
+        "OPERAD_STUDIO_HOME": str(original),
+        "DATABASE_URL": f"sqlite:///{private_file.as_posix()}",
+        "OPERAD_STUDIO_DATA_DIR": str(outside / "data"),
+        "OPERAD_STUDIO_OUTPUTS_DIR": str(outside / "outputs"),
+        "OPERAD_STUDIO_CONFIG_DIR": str(outside / "config"),
+    }
+    target = tmp_path / "showcase"
+    result = seed_command(target, env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert private_file.read_bytes() == b"private database"
+    assert not outside.exists()
+    assert query(target, "SELECT COUNT(*) FROM projects")[0][0] == 20
