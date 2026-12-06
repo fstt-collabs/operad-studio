@@ -45,6 +45,18 @@ def _lock(handle: BinaryIO) -> None:
         raise ShowcaseError("This showcase home is already in use") from error
 
 
+def _check_contents(home: Path) -> None:
+    for directory, subdirs, files in home.walk():
+        for name in (*subdirs, *files):
+            child = directory / name
+            if child.is_symlink() or child.is_junction():
+                raise ShowcaseError(f"Showcase files must stay within the showcase home: {child}")
+        for name in files:
+            child = directory / name
+            if child.stat().st_nlink > 1:
+                raise ShowcaseError(f"Showcase files must not be hard links: {child}")
+
+
 @contextmanager
 def showcase_home(target: Path) -> Iterator[Path]:
     """Reserve a showcase home while it is being seeded."""
@@ -54,4 +66,5 @@ def showcase_home(target: Path) -> Iterator[Path]:
     marker = _claim(absolute)
     with marker.open("r+b") as handle:
         _lock(handle)
+        _check_contents(absolute)
         yield absolute
