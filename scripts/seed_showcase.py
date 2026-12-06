@@ -27,16 +27,6 @@ def _seed() -> None:
     seed()
 
 
-def _port(value: str) -> int:
-    try:
-        port = int(value)
-    except ValueError as error:
-        raise argparse.ArgumentTypeError("port must be an integer") from error
-    if not 1 <= port <= 65535:
-        raise argparse.ArgumentTypeError("port must be between 1 and 65535")
-    return port
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=Path, help="Empty or previously seeded app home")
@@ -46,18 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--serve", action="store_true", help="Launch the seeded Vite and API servers"
     )
-    parser.add_argument(
-        "--api-port", type=_port, help="API port when serving (defaults to 8000)"
-    )
-    parser.add_argument(
-        "--web-port", type=_port, help="Vite port when serving (defaults to 5173)"
-    )
-    parser.add_argument(
-        "--host", help="Bind address when serving (defaults to 127.0.0.1)"
-    )
     args = parser.parse_args(argv)
-    if not args.serve and any((args.api_port, args.web_port, args.host)):
-        parser.error("--api-port, --web-port and --host require --serve")
     root = find_repo_root()
     if root is None:
         parser.error("Run this command from an Operad Studio source checkout")
@@ -70,15 +49,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Showcase home: {home}", flush=True)
             _seed()
             if args.serve:
-                command = [sys.executable, "scripts/dev.py", "dev"]
-                for flag, value in (
-                    ("--api-port", args.api_port),
-                    ("--web-port", args.web_port),
-                    ("--host", args.host),
-                ):
-                    if value is not None:
-                        command.extend((flag, str(value)))
-                return subprocess.run(command, cwd=root, check=False).returncode
+                return subprocess.run(
+                    [sys.executable, "scripts/dev.py", "dev"], cwd=root, check=False
+                ).returncode
     except (MigrationError, ShowcaseError, OSError) as error:
         print(f"seed-showcase: {error}", file=sys.stderr)
         return 1
