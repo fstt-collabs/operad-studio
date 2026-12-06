@@ -1,6 +1,10 @@
 """Reconcile showcase records with the application's own persistence stores."""
 
-from operad_studio.api.data_file_store import DataFileStore
+from operad_studio.api.data_file_store import (
+    DataFileIntegrityError,
+    DataFileNotFoundError,
+    DataFileStore,
+)
 from operad_studio.api.pipeline_store import PipelineStore
 from operad_studio.api.project_store import ProjectStore
 from operad_studio.api.schemas import PipelineDetail
@@ -20,3 +24,18 @@ class Records:
         if name not in self.project_ids:
             self.project_ids[name] = self.projects.create(name).id
         return self.project_ids[name]
+
+
+    def file(self, project_id: str, name: str, content: bytes) -> str:
+        for file in self.files.list(project_id):
+            if file.name != name:
+                continue
+            try:
+                if self.files.read(file.id) == content:
+                    return file.id
+            except (DataFileIntegrityError, DataFileNotFoundError):
+                pass
+            raise ShowcaseError(
+                f"Showcase fixture {name!r} has changed. Restore it or choose a fresh home."
+            )
+        return self.files.save(project_id, name, content).id
