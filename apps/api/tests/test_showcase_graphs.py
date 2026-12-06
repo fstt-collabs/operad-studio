@@ -34,3 +34,24 @@ def test_invalid_example_has_the_intended_editor_diagnostic(example, issue: str)
     assert error.value.issue.code == issue
     assert error.value.issue.block == "fit"
     assert error.value.issue.port == "data"
+
+
+@pytest.fixture
+def catalog_client(client: TestClient) -> TestClient:
+    migrate()
+    return client
+
+
+@pytest.mark.parametrize(
+    "example",
+    [
+        test_blocks.ordered_numbers(),
+    ],
+    ids=lambda example: example.definition.name,
+)
+def test_hidden_test_graph_still_validates(catalog_client: TestClient, example) -> None:
+    catalog = catalog_client.get("/api/blocks").json()
+    assert "Test" not in {block["category"] for block in catalog}
+    response = catalog_client.post("/api/pipelines/validate", json=example.definition.model_dump(mode="json"))
+    assert response.status_code == 200
+    assert not response.json()["issues"]
