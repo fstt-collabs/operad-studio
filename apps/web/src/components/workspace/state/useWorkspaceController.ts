@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { addEdge, type Connection, type Edge, type OnEdgesChange } from '@xyflow/react'
+import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/api/client'
 import { checkRun, INVALID_BLOCK_CONFIG } from '@/lib/validation'
@@ -30,7 +31,8 @@ import type {
 } from '@/api/types'
 import type { CanvasElement, DialogState, PortFocus, PreviewTarget, ResourceSection, BottomTab } from '@/components/workspace/types'
 import { usePanelSize } from './usePanelSize'
-import { useAppSettings } from '@/lib/preferences'
+import { settingsQueryKey, useAppSettings } from '@/lib/preferences'
+import type { EdgeStyle } from '@/lib/graph'
 import { useCanvasHistory } from './useCanvasHistory'
 import { defaultConfig, getConfigSchema } from '@/lib/blocks'
 import { errorMessage } from '@/lib/errors'
@@ -246,6 +248,18 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     if (tone === 'error') toast.error(text, options)
     else toast.success(text, options)
   }, [])
+  const queryClient = useQueryClient()
+  const toggleEdgeStyle = useCallback(() => {
+    if (!appSettings) return
+    const previous = appSettings
+    const edge_style: EdgeStyle = previous.edge_style === 'bezier' ? 'orthogonal' : 'bezier'
+    const next = { ...previous, edge_style }
+    queryClient.setQueryData(settingsQueryKey, next)
+    void api.settings.update(next).catch((error: unknown) => {
+      queryClient.setQueryData(settingsQueryKey, previous)
+      showNotice('error', errorMessage(error, 'Could not save connection style.'), 'connection-style')
+    })
+  }, [appSettings, queryClient, showNotice])
 
   useEffect(() => {
     if (!dirty) return
@@ -1006,6 +1020,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     bottomCollapsed,
     activeBottomTab,
     canvasSwitchBehavior,
+    edgeStyle,
+    toggleEdgeStyle,
     graphResetId,
     canUndo,
     canRedo,
