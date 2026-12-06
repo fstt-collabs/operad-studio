@@ -42,3 +42,12 @@ def test_forged_marker_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(ShowcaseError, match="ownership marker is invalid"), showcase_home(tmp_path):
         pytest.fail("Invalid marker authorized writing")
     assert marker.read_bytes() == b"not the showcase format"
+
+
+def test_configured_main_home_is_protected_even_when_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPERAD_STUDIO_HOME", str(tmp_path))
+    with pytest.raises(ShowcaseError, match="outside your app home"), showcase_home(tmp_path):
+        pytest.fail("The real application home was accepted")
+    assert not list(tmp_path.iterdir())
