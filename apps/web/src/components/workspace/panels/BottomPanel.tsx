@@ -68,13 +68,13 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
                 <span className="ml-0.5 inline-flex items-center gap-0.5">
                   {errors > 0 && (
                     <CountPill tone="error" title={`${errors} errors`}>
-                      <CircleX aria-hidden className="size-3 icon-align-tight" />
+                      <CircleX aria-hidden className="size-3 shrink-0" />
                       {errors}
                     </CountPill>
                   )}
                   {warnings > 0 && (
                     <CountPill tone="warning" title={`${warnings} warnings`}>
-                      <TriangleAlert aria-hidden className="size-3 icon-align-tight" />
+                      <TriangleAlert aria-hidden className="size-3 shrink-0" />
                       {warnings}
                     </CountPill>
                   )}

@@ -82,6 +82,7 @@ class PipelineProcessSpec:
     data_root: Path | None = None
     artifact_root: Path | None = None
     registry_factory: Callable[[], BlockRunnerRegistry] = builtin_runner_registry
+    max_block_workers: int = 4
     record_inputs: bool = False
     expected_inputs: tuple[RunInput, ...] | None = None
 
@@ -117,7 +118,10 @@ def _run_pipeline(queue: Queue[dict[str, Any]], spec: PipelineProcessSpec) -> No
         store = RunStore()
         recorder = RunRecorder(run_id=spec.run_id)
         recorder.subscribe(store.observer(recorder))
-        result = PipelineExecutor(spec.registry_factory()).run(
+        result = PipelineExecutor(
+            spec.registry_factory(),
+            max_block_workers=spec.max_block_workers,
+        ).run(
             spec.pipeline, recorder=recorder, context=spec.context(store)
         )
         queue.put({"status": result.status.value})

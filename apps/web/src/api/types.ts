@@ -7,6 +7,14 @@ export type Health = {
   database: string
 }
 
+export type RuntimeSettings = {
+  max_run_workers: number
+  max_block_workers: number
+  theme: 'system' | 'light' | 'dark'
+  edge_style: 'orthogonal' | 'bezier'
+  pipeline_switch_view: 'fit' | 'keep'
+}
+
 export type ProjectInfo = {
   id: string
   name: string

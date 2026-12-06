@@ -2,8 +2,8 @@ import type { ReactNode } from 'react'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { AppInfo } from './AppInfo'
+import { AppSettings } from './AppSettings'
 import { BrandMark } from './BrandMark'
-import { ThemeToggle } from './ThemeToggle'
 
 export function AppRail({ projectsPage = false, children, utilities }: {
   projectsPage?: boolean
@@ -31,9 +31,9 @@ export function AppRail({ projectsPage = false, children, utilities }: {
         {children}
       </div>
       <div className="mt-auto flex flex-col items-center gap-1 max-[599px]:mt-0 max-[599px]:ml-auto max-[599px]:flex-row">
+        <AppSettings />
         {utilities}
         <AppInfo />
-        <ThemeToggle />
       </div>
     </nav>
   )

@@ -14,6 +14,7 @@ import type {
   RunDetail,
   RunSnapshot,
   RunSummary,
+  RuntimeSettings,
   StartedRun,
   StartRunRequest,
   ValidatePipelineRequest,
@@ -101,6 +102,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   health: () => request<Health>('/health'),
+  settings: {
+    get: () => request<RuntimeSettings>('/settings'),
+    update: (data: RuntimeSettings) =>
+      request<RuntimeSettings>('/settings', {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }),
+  },
 
   projects: {
     list: () => request<ProjectSummary[]>('/projects'),
