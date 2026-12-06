@@ -136,6 +136,10 @@ export type PortDefinition = {
   repeatable?: boolean
 }
 
+export type CatalogBlock = BlockDefinition & {
+  hidden_from_library: boolean
+}
+
 export type BlockDefinition = {
   id: string
   name: string
