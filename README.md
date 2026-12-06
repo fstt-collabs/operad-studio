@@ -164,13 +164,13 @@ just seed-showcase --serve
 
 Omit `--serve` to seed the database and exit. The default home is `.operad-showcase` in the checkout. Pass `--home <directory>` to use a separate empty directory or reopen one created by this command. The showcase has its own database, files, outputs, and settings. Reruns reuse matching records and run history. Stop the showcase server before discarding its home.
 
-The seed creates 20 projects:
+The seed creates 15 projects:
 
 - **Seed: Energy analysis** has six pipelines for charting, filtering and sampling, regression evaluation, model reuse, and residual analysis.
 - **Seed: Delivery analysis** has eight pipelines for feature scaling and encoding, classification, route aggregation, visualization, and export. It includes scikit-learn's bundled 150-row Iris dataset for real classification and exploration examples.
 - **Seed: Pipeline errors** has six pipelines covering invalid drafts and distinct runtime failures.
 - **Seed: Test blocks** has six pipelines for mock ETL, repeatable inputs, and timer composition, including a 30-second timer to start or cancel manually.
-- **Seed: Empty 01–16** fill the rest of the first projects page and continue onto the second.
+- **Seed: Empty 01–11** fill the rest of the first projects page (12 projects per page in the 3-column grid) and continue onto the second.
 
 The Test category is hidden from the block library and quick commands by default. Saved pipelines using Test blocks can still open and run. For local development or browser tests, set `OPERAD_STUDIO_SHOW_TEST_BLOCKS=true` before starting the API. Use `just seed-showcase --serve --show-test-blocks` to expose them in the launched showcase.
 
