@@ -98,3 +98,17 @@ def test_reject_nested_directory_link(tmp_path: Path) -> None:
     with pytest.raises(ShowcaseError, match="within the showcase home"), showcase_home(target):
         pytest.fail("An external data directory was accepted")
     assert not list(outside.iterdir())
+
+
+def test_reject_hardlinked_files(tmp_path: Path) -> None:
+    outside = tmp_path / "original.txt"
+    outside.write_bytes(b"original")
+    target = tmp_path / "seed"
+    with showcase_home(target) as home:
+        try:
+            (home / "linked.txt").hardlink_to(outside)
+        except (NotImplementedError, OSError):
+            pytest.skip("This filesystem cannot create file hard links")
+    with pytest.raises(ShowcaseError, match="hard links"), showcase_home(target):
+        pytest.fail("An external hard link was accepted")
+    assert outside.read_bytes() == b"original"
