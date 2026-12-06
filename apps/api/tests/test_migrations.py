@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.migration import MigrationContext
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, text
 
 from operad_studio.api.config import Settings
 from operad_studio.migrations import runner
@@ -43,3 +43,37 @@ def test_fresh_install_matches_models(database: Engine) -> None:
     runner.migrate()
     runner.migrate()
     assert_schema(database)
+
+
+@pytest.mark.parametrize("revision", LEGACY_REVISIONS)
+def test_upgrade_legacy_database_preserves_rows(database: Engine, revision: str) -> None:
+    with database.begin() as connection:
+        command.upgrade(runner.migration_config(connection, legacy=True), revision)
+        if revision != "0001_initial":
+            connection.execute(
+                text(
+                    "INSERT INTO pipeline_runs (id, pipeline, status, started_at) "
+                    "VALUES ('run', 'example', 'succeeded', '2026-11-22 10:00:00')"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO block_runs (run_id, block, position, status, outputs) "
+                    "VALUES ('run', 'source', 0, 'succeeded', '{}')"
+                )
+            )
+
+    runner.migrate()
+    runner.migrate()
+    assert_schema(database)
+    with database.connect() as connection:
+        if revision != "0001_initial":
+            assert connection.execute(text("SELECT pipeline FROM pipeline_runs")).scalar_one() == (
+                "example"
+            )
+            assert connection.execute(text("SELECT block FROM block_runs")).scalar_one() == "source"
+        if "0002" <= revision < "0009":
+            assert (
+                connection.execute(text("SELECT created_at FROM pipeline_runs")).scalar_one()
+                == "2026-11-22 10:00:00"
+            )
