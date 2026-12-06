@@ -441,6 +441,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             None,
             id="event_can_belong_to_the_whole_run",
         ),
+        pytest.param(
+            "UPDATE pipeline_runs SET started_at = NULL WHERE id = 'run'",
+            "SELECT started_at FROM pipeline_runs WHERE id = 'run'",
+            None,
+            id="queued_run_can_have_no_start_time",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
