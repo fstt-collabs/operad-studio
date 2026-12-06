@@ -32,6 +32,7 @@ export function RunLog({ run, running, live }: { run: RunDetail | null; running:
   }, [run?.events.length])
 
   if (!run) return <EmptyState variant="inline" description="No run selected. Start a run to see its events here." />
+  if (run.status === 'pending') return <EmptyState variant="inline" description="Queued. Waiting for a run slot." />
   if (run.events.length === 0) {
     return (
       <EmptyState

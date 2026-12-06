@@ -142,20 +142,24 @@ def test_events_are_restored_as_typed_events() -> None:
     assert isinstance(events[-1], RunFinished) and events[-1].status is RunStatus.CANCELLED
 
 
-def test_list_returns_runs_newest_first() -> None:
+def test_list_returns_runs_newest_submission_first_even_when_queued() -> None:
     store = RunStore()
     store.create_run("older", "demo", [])
     store.create_run("newer", "demo", [])
     with SessionLocal() as session:
         run = _record(session, "older")
         assert run is not None
-        run.started_at = datetime(2026, 1, 1, tzinfo=UTC)
+        run.created_at = datetime(2026, 1, 1, tzinfo=UTC)
+        run.started_at = datetime(2026, 1, 2, tzinfo=UTC)
         run = _record(session, "newer")
         assert run is not None
-        run.started_at = datetime(2026, 2, 1, tzinfo=UTC)
+        run.created_at = datetime(2026, 2, 1, tzinfo=UTC)
         session.commit()
 
-    assert [record.id for record in store.list()] == ["newer", "older"]
+    runs = store.list()
+    assert [record.id for record in runs] == ["newer", "older"]
+    assert runs[0].started_at is None
+    assert runs[0].created_at == datetime(2026, 2, 1, tzinfo=UTC)
 
 
 def test_runs_can_be_scoped_to_a_project() -> None:

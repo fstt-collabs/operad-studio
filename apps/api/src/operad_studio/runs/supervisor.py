@@ -41,7 +41,7 @@ from operad_studio.runs.snapshots import RunInput, RunSnapshot
 from operad_studio.status import RunStatus
 
 
-@dataclass(frozen=True)
+@dataclass
 class _ActiveRun:
     """The handles needed to cancel and reap one in-flight run."""
 
@@ -65,8 +65,8 @@ class RunSupervisor:
         executor: PipelineExecutor,
         store: RunStore,
         context: BlockContext | None = None,
-        max_workers: int = 4,
-        max_block_workers: int = 4,
+        max_workers: int = 1,
+        max_block_workers: int = 1,
         isolate: bool = True,
         registry_factory: Callable[[], BlockRunnerRegistry] = builtin_runner_registry,
     ) -> None:
@@ -77,8 +77,10 @@ class RunSupervisor:
         self._isolate = isolate
         self._registry_factory = registry_factory
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="run-worker")
-        self._lock = threading.Lock()
+        # Cancelling a queued future can invoke its done callback inline.
+        self._lock = threading.RLock()
         self._active: dict[str, _ActiveRun] = {}
+        self._closed = False
 
     @property
     def store(self) -> RunStore:
@@ -108,14 +110,6 @@ class RunSupervisor:
                 block_versions={step.id: step.definition.version for step in pipeline.steps},
             )
         )
-        self._store.create_run(
-            run_id,
-            pipeline.name,
-            (step.id for step in pipeline.steps),
-            project_id=project_id,
-            pipeline_id=pipeline_id,
-            snapshot=snapshot,
-        )
         project = project_id or (self._context.project_id if self._context is not None else None)
 
         if self._isolate:
@@ -138,16 +132,7 @@ class RunSupervisor:
                 record_inputs=snapshot is not None,
                 expected_inputs=expected_inputs,
             )
-            try:
-                call = start_pipeline(spec)
-            except Exception as error:
-                self._record_worker_failure(run_id, error)
-                return run_id
-            write_pid(run_id, call.pid)
-            future = self._pool.submit(self._watch, run_id, call)
-            active = _ActiveRun(future=future, call=call)
         else:
-            cancel = threading.Event()
             recorder = RunRecorder(run_id=run_id)
             recorder.subscribe(self._store.observer(recorder))
             context = (
@@ -164,11 +149,23 @@ class RunSupervisor:
                 if self._context is not None
                 else None
             )
-            future = self._pool.submit(self._execute, pipeline, recorder, cancel, context)
-            active = _ActiveRun(future=future, cancel=cancel)
 
         with self._lock:
-            self._active[run_id] = active
+            if self._closed:
+                raise RuntimeError("Run supervisor is shut down")
+            self._store.create_run(
+                run_id,
+                pipeline.name,
+                (step.id for step in pipeline.steps),
+                project_id=project_id,
+                pipeline_id=pipeline_id,
+                snapshot=snapshot,
+            )
+            if self._isolate:
+                future = self._pool.submit(self._launch_and_watch, spec)
+            else:
+                future = self._pool.submit(self._execute, pipeline, recorder, context)
+            self._active[run_id] = _ActiveRun(future=future)
         future.add_done_callback(lambda _: self._forget(run_id))
         return run_id
 
@@ -183,27 +180,35 @@ class RunSupervisor:
             active = self._active.get(run_id)
             if active is None or active.future.done():
                 return False
-        record = self._store.get(run_id)
-        if record is not None and record.status not in (RunStatus.PENDING, RunStatus.RUNNING):
-            return False
+            record = self._store.get(run_id)
+            if record is not None and record.status not in (RunStatus.PENDING, RunStatus.RUNNING):
+                return False
+            return self._cancel(run_id, active)
 
+    def _cancel(self, run_id: str, active: _ActiveRun) -> bool:
+        """Cancel under the lock so queued work cannot start during cancellation."""
         if active.call is not None:
             cancelled_here = active.call.cancel()
             remove_pid(run_id)
-            # The watcher may finalize the killed run first. That still counts
-            # as our cancellation if we requested the kill; a run that finished
-            # on its own does not.
-            finalized = self._store.finalize_cancelled(run_id)
-            if finalized:
+            if self._store.finalize_cancelled(run_id):
                 self._discard_artifacts(run_id)
                 return True
-            if not cancelled_here:
+            if cancelled_here:
+                record = self._store.get(run_id)
+                return record is not None and record.status is RunStatus.CANCELLED
+            return False
+        if active.cancel is not None:
+            if active.cancel.is_set():
                 return False
-            record = self._store.get(run_id)
-            return record is not None and record.status is RunStatus.CANCELLED
-        elif active.cancel is not None:
             active.cancel.set()
-        return True
+            return True
+
+        # The future may already be waiting for the lock. Removing the entry
+        # prevents it from starting even if Future.cancel() cannot stop it.
+        finalized = self._store.finalize_cancelled(run_id)
+        self._active.pop(run_id)
+        active.future.cancel()
+        return finalized
 
     def get(self, run_id: str) -> RunRecord | None:
         """Return the stored record for one run, if it exists."""
@@ -212,24 +217,23 @@ class RunSupervisor:
     def shutdown(self, *, wait: bool = False) -> None:
         """Kill all active runs, finalize them, and stop accepting new ones."""
         with self._lock:
-            actives = tuple(self._active.values())
-        for active in actives:
-            if active.call is not None:
-                active.call.cancel()
-                remove_pid(active.call.run_id)
-                if self._store.finalize_cancelled(active.call.run_id):
-                    self._discard_artifacts(active.call.run_id)
-            elif active.cancel is not None:
-                active.cancel.set()
+            self._closed = True
+            for run_id, active in tuple(self._active.items()):
+                if not active.future.done():
+                    self._cancel(run_id, active)
         self._pool.shutdown(wait=wait)
 
     def _execute(
         self,
         pipeline: WiredPipeline,
         recorder: RunRecorder,
-        cancel: threading.Event,
         context: BlockContext | None,
     ) -> None:
+        with self._lock:
+            active = self._active.get(recorder.run_id)
+            if active is None:
+                return
+            cancel = active.cancel = threading.Event()
         try:
             self._executor.run(
                 pipeline, recorder=recorder, should_cancel=cancel.is_set, context=context
@@ -237,16 +241,34 @@ class RunSupervisor:
         except Exception as error:
             self._record_worker_failure(recorder.run_id, error)
 
-    def _watch(self, run_id: str, call: PipelineProcessCall) -> None:
-        """Wait for one worker and finalize the rows if it cannot do so itself."""
+    def _launch_and_watch(self, spec: PipelineProcessSpec) -> None:
+        """Own the pool slot from process launch through exit and cleanup."""
+        run_id = spec.run_id
+        with self._lock:
+            active = self._active.get(run_id)
+            if active is None:
+                return
+            try:
+                call = start_pipeline(spec)
+                try:
+                    write_pid(run_id, call.pid)
+                except Exception:
+                    call.cancel()
+                    call.queue.close()
+                    raise
+            except Exception as error:
+                self._record_worker_failure(run_id, error)
+                return
+            active.call = call
         try:
             call.result()
         except PipelineCancelled:
-            self._store.finalize_cancelled(run_id)
-            self._discard_artifacts(run_id)
+            # The cancellation caller owns finalization and artifact cleanup.
+            pass
         except Exception as error:
             self._record_worker_failure(run_id, error)
         finally:
+            call.queue.close()
             remove_pid(run_id)
 
     def _record_worker_failure(self, run_id: str, error: Exception) -> None:

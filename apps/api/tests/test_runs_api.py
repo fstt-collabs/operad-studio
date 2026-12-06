@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import json
+import os
 import time
 import uuid
 from collections.abc import Iterator, Mapping
@@ -594,6 +595,29 @@ class _ApiRunnerFactory:
         return registry
 
 
+def _timed_probe_runner(
+    *, config: Mapping[str, Any], inputs: Mapping[str, Any]
+) -> Mapping[str, Any]:
+    """Record a start/finish interval in a spawned worker, then return."""
+    marker = Path(config["marker"])
+    started = time.monotonic()
+    marker.write_text(json.dumps({"started": started, "pid": os.getpid()}))
+    time.sleep(float(config["seconds"]))
+    marker.write_text(
+        json.dumps({"started": started, "finished": time.monotonic(), "pid": os.getpid()})
+    )
+    return {"value": 1}
+
+
+class _TimedProbeRunnerFactory:
+    """Picklable registry factory for the resource-limit project test."""
+
+    def __call__(self) -> BlockRunnerRegistry:
+        registry = BlockRunnerRegistry()
+        registry.register("probe.hold", _timed_probe_runner)
+        return registry
+
+
 def test_cancel_route_stops_an_active_run(client: TestClient, tmp_path: Path) -> None:
     definition = BlockDefinition(
         id="hold",
@@ -644,6 +668,125 @@ def test_cancel_route_stops_an_active_run(client: TestClient, tmp_path: Path) ->
     finally:
         supervisor.shutdown(wait=True)
         app.state.supervisor = original
+
+
+def test_project_resource_limits_queue_long_custom_pipelines(
+    client: TestClient, tmp_path: Path
+) -> None:
+    definition = BlockDefinition(
+        id="probe.hold",
+        name="Probe Hold",
+        version="1.0.0",
+        outputs=(Port(name="value", data_type=ANY),),
+    )
+    registry = app.state.block_registry
+    registry.register(definition)
+    supervisor = RunSupervisor(
+        executor=PipelineExecutor(BlockRunnerRegistry()),
+        store=RunStore(),
+        max_workers=1,
+        registry_factory=_TimedProbeRunnerFactory(),
+    )
+    original_supervisor = app.state.supervisor
+    app.state.supervisor = supervisor
+
+    def detail(run_id: str) -> dict[str, Any]:
+        response = client.get(f"/api/runs/{run_id}")
+        assert response.status_code == 200
+        return response.json()
+
+    def block(run_id: str, block_id: str) -> dict[str, Any]:
+        return next(item for item in detail(run_id)["blocks"] if item["block"] == block_id)
+
+    def wait_for_running_block(run_id: str, block_id: str) -> None:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if block(run_id, block_id)["status"] == "running":
+                return
+            time.sleep(0.01)
+        raise AssertionError(f"block {block_id!r} of run {run_id} did not start")
+
+    try:
+        project_response = client.post(
+            "/api/projects", json={"name": f"Resource limits {uuid.uuid4().hex}"}
+        )
+        assert project_response.status_code == 201
+        project_id = project_response.json()["id"]
+
+        def store_pipeline(name: str, blocks: list[dict[str, Any]]) -> str:
+            response = client.post(
+                f"/api/projects/{project_id}/pipelines",
+                json={
+                    "name": name,
+                    "definition": {"name": name, "blocks": blocks, "links": []},
+                },
+            )
+            assert response.status_code == 201
+            return response.json()["id"]
+
+        def probe_block(block_id: str, marker: Path, seconds: float) -> dict[str, Any]:
+            return {
+                "id": block_id,
+                "block": "probe.hold",
+                "config": {"marker": str(marker), "seconds": seconds},
+            }
+
+        first_marker = tmp_path / "first.json"
+        second_marker = tmp_path / "second.json"
+        queued_marker = tmp_path / "queued.json"
+        next_marker = tmp_path / "next.json"
+        first_pipeline = store_pipeline(
+            "Sequential long pipeline",
+            [
+                probe_block("first", first_marker, 2.0),
+                probe_block("second", second_marker, 2.0),
+            ],
+        )
+        queued_pipeline = store_pipeline(
+            "Queued long pipeline", [probe_block("only", queued_marker, 2.0)]
+        )
+        next_pipeline = store_pipeline(
+            "Next long pipeline", [probe_block("only", next_marker, 1.0)]
+        )
+
+        def start(pipeline_id: str) -> str:
+            response = client.post("/api/runs", json={"pipeline_id": pipeline_id})
+            assert response.status_code == 202
+            return response.json()["run_id"]
+
+        first_run = start(first_pipeline)
+        wait_for_running_block(first_run, "first")
+        queued_run = start(queued_pipeline)
+        next_run = start(next_pipeline)
+
+        assert detail(first_run)["status"] == "running"
+        assert block(first_run, "second")["status"] == "pending"
+        queued_detail = detail(queued_run)
+        assert queued_detail["status"] == "pending"
+        assert queued_detail["started_at"] is None
+        assert queued_detail["blocks"][0]["status"] == "pending"
+        assert detail(next_run)["status"] == "pending"
+
+        assert client.post(f"/api/runs/{queued_run}/cancel").status_code == 202
+        cancelled = _wait_detail(client, queued_run)
+        assert cancelled["status"] == "cancelled"
+        assert cancelled["started_at"] is None
+        assert cancelled["blocks"][0]["status"] == "skipped"
+        assert not queued_marker.exists()
+
+        assert _wait_detail(client, first_run)["status"] == "succeeded"
+        first_interval = json.loads(first_marker.read_text())
+        second_interval = json.loads(second_marker.read_text())
+        assert first_interval["finished"] <= second_interval["started"]
+
+        assert _wait_detail(client, next_run)["status"] == "succeeded"
+        next_interval = json.loads(next_marker.read_text())
+        assert second_interval["finished"] <= next_interval["started"]
+        assert not queued_marker.exists()
+    finally:
+        supervisor.shutdown(wait=True)
+        app.state.supervisor = original_supervisor
+        registry._blocks.pop(definition.id, None)
 
 
 def test_cancel_route_rejects_unknown_and_finished_runs(client: TestClient) -> None:

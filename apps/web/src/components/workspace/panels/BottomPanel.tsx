@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, CircleX, Eye, History, ListOrdered, RotateCcw, ScrollText, TriangleAlert, X, type LucideIcon } from 'lucide-react'
+import { ChevronDown, ChevronUp, CircleX, Eye, History, ListOrdered, RotateCcw, ScrollText, Square, TriangleAlert, X, type LucideIcon } from 'lucide-react'
 import { ContentPreview } from '@/components/common/ContentPreview'
 import { CountPill } from '@/components/common/CountPill'
 import { EmptyState } from '@/components/common/EmptyState'
@@ -15,11 +15,13 @@ import { RunLog } from '@/components/workspace/run-output/RunLog'
 import { RunProgress } from '@/components/workspace/run-output/RunProgress'
 import { RunTimeline } from '@/components/workspace/run-output/RunTimeline'
 
-export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, running, live, preview, issues, validating, validationError, collapsed, onToggle, onClose, onFocusIssue, canFocusRunBlock, snapshotReady, snapshotLoadError, rerunning, onOpenSnapshot, onRerunSnapshot }: {
+export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, running, cancelling, onCancelRun, live, preview, issues, validating, validationError, collapsed, onToggle, onClose, onFocusIssue, canFocusRunBlock, snapshotReady, snapshotLoadError, rerunning, onOpenSnapshot, onRerunSnapshot }: {
   tab: BottomTab
   onTabChange: (tab: BottomTab) => void
   run: RunDetail | null
   running: boolean
+  cancelling: boolean
+  onCancelRun: () => void
   live: boolean
   preview: PreviewTarget
   issues: ValidationIssue[]
@@ -116,6 +118,12 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
           {run && (running || run.status === 'succeeded' || run.status === 'failed' || run.status === 'cancelled') && (
             <RunIndicator run={run} running={running} />
           )}
+          {run && running && (
+            <Button key={run.id} size="xs" variant="outline" onClick={onCancelRun} disabled={cancelling} aria-busy={cancelling}>
+              <Square aria-hidden />
+              {cancelling ? 'Cancelling…' : 'Cancel run'}
+            </Button>
+          )}
           <Button size="icon-xs" variant="ghost" onClick={onToggle} aria-label={collapsed ? 'Expand output' : 'Collapse output'}>
             {collapsed ? <ChevronUp /> : <ChevronDown />}
           </Button>
@@ -155,9 +163,11 @@ function RunIndicator({ run, running }: { run: RunDetail; running: boolean }) {
   const total = run.blocks.length
   return (
     <span className="flex items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-[.65rem] leading-none tracking-wide uppercase">
-      <StatusText status={run.status} className="text-[.65rem] uppercase" />
-      <span className="tabular-nums text-muted-foreground">{done}/{total}</span>
-      {running && <RunProgress status={run.status} done={done} total={total} className="ml-0.5 w-12" />}
+      <StatusText status={run.status} className="text-[.65rem] uppercase">
+        {run.status === 'pending' ? 'queued' : run.status}
+      </StatusText>
+      {run.status !== 'pending' && <span className="tabular-nums text-muted-foreground">{done}/{total}</span>}
+      {running && run.status === 'running' && <RunProgress status={run.status} done={done} total={total} className="ml-0.5 w-12" />}
     </span>
   )
 }
