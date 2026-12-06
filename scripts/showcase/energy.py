@@ -43,7 +43,9 @@ def evaluate(file_id: str) -> Example:
             "Evaluate an energy predictor",
             (
                 csv_source(file_id),
-                node("split", "data.train_test_split", 1, random_state=13, test_size=0.33),
+                node(
+                    "split", "data.train_test_split", 1, random_state=13, test_size=0.33
+                ),
                 node("fit", "model.train", 2, target="energy"),
                 node("metrics", "eval.regression_metrics", 3, target="energy"),
             ),
@@ -67,7 +69,9 @@ def predict(file_id: str, model_id: str) -> Example:
                 csv_source(file_id, row=1),
                 node("artifact", "artifact.load", 0, artifact_id=model_id),
                 node("model", "model.load", 1),
-                node("predict", "model.predict", 2, prediction_column="estimated_energy"),
+                node(
+                    "predict", "model.predict", 2, prediction_column="estimated_energy"
+                ),
                 node("export", "export.dataset", 3, name=EXPORT_NAME),
             ),
             wire("artifact.artifact", "model.artifact"),
