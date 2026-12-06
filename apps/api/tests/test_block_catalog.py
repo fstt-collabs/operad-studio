@@ -96,14 +96,15 @@ def registry(client: TestClient) -> Iterator[BlockRegistry]:
 
 
 def test_catalog_lists_registered_blocks_sorted_by_id(client: TestClient) -> None:
-    response = client.get("/api/blocks")
+    response = client.get("/api/blocks", params={"include_hidden": True})
 
     assert response.status_code == 200
     assert [block["id"] for block in response.json()] == _BUILTIN_IDS
 
 
 def test_catalog_entry_describes_ports_and_config(client: TestClient) -> None:
-    source = next(block for block in client.get("/api/blocks").json() if block["id"] == "source")
+    blocks = client.get("/api/blocks", params={"include_hidden": True}).json()
+    source = next(block for block in blocks if block["id"] == "source")
 
     assert source["name"] == "Source"
     assert source["version"] == "0.1.0"
@@ -142,7 +143,10 @@ def test_catalog_reads_the_shared_registry(registry: BlockRegistry, client: Test
         )
     )
 
-    ids = [block["id"] for block in client.get("/api/blocks").json()]
+    ids = [
+        block["id"]
+        for block in client.get("/api/blocks", params={"include_hidden": True}).json()
+    ]
     assert ids == sorted(["custom", *_BUILTIN_IDS])
     custom = client.get("/api/blocks/custom").json()
     assert custom["name"] == "Custom"
