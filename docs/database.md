@@ -19,6 +19,12 @@ Run `just db-status` before setup or migration to see the configured SQLite file
 
 The command opens an existing database read-only and leaves an absent app home or database absent. It supports file-backed SQLite URLs without URI options and honors `DATABASE_URL` when set.
 
+## Backing up the SQLite database
+
+Run `just db-backup "/path/to/backups"` before upgrading. The command reads the configured SQLite database and saves a consistent copy in a new timestamped directory under the destination. It prints the full path to the snapshot. The snapshot includes committed changes still in SQLite's write-ahead log.
+
+The command copies the database only. For a full app-home backup, stop the app and copy the uploaded files and artifacts as well. Use `operad paths` to locate the app home.
+
 ## Upgrading existing databases
 
 Fresh databases start at the `0010_baseline` revision. The migration runner also supports databases at any of the nine original revisions, `0001_initial` through `0009_run_created_at`. It applies any missing legacy migrations in place, marks the result at the baseline, then applies subsequent revisions. The historical scripts are bundled for this path. Rows, uploads, and artifacts stay in the existing app home.
