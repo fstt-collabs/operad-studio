@@ -356,6 +356,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             "FOREIGN KEY constraint failed",
             id="run_rejects_a_missing_project",
         ),
+        pytest.param(
+            "UPDATE pipeline_runs SET pipeline_id = 'missing' WHERE id = 'run'",
+            None,
+            "FOREIGN KEY constraint failed",
+            id="run_rejects_a_missing_pipeline",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
