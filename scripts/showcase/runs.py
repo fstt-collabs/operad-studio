@@ -42,3 +42,21 @@ def _wait_for_run(store: RunStore, run_id: str) -> RunRecord:
             return run
         sleep(0.05)
     raise ShowcaseError(f"Run {run_id} timed out")
+
+
+def _expected_outcome(run: RunRecord, example: Example) -> bool:
+    if run.status != example.status:
+        return False
+    if example.error_contains is None:
+        return True
+    return any(
+        example.error_contains in (block.error or "")
+        for block in run.blocks
+        if block.status == RunStatus.FAILED
+    )
+
+
+@dataclass(frozen=True)
+class CompletedExample:
+    run_id: str
+    artifacts: dict[ArtifactOutput, str]
