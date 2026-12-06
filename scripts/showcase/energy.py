@@ -54,3 +54,26 @@ def evaluate(file_id: str) -> Example:
         ),
         artifacts=(("fit", "sklearn.model"),),
     )
+
+
+EXPORT_NAME = "showcase-energy-predictions.csv"
+
+
+def predict(file_id: str, model_id: str) -> Example:
+    return Example(
+        pipeline(
+            "Reuse the energy predictor",
+            (
+                csv_source(file_id, row=1),
+                node("artifact", "artifact.load", 0, artifact_id=model_id),
+                node("model", "model.load", 1),
+                node("predict", "model.predict", 2, prediction_column="estimated_energy"),
+                node("export", "export.dataset", 3, name=EXPORT_NAME),
+            ),
+            wire("artifact.artifact", "model.artifact"),
+            wire("model.model", "predict.model"),
+            wire("source.data", "predict.data"),
+            wire("predict.data", "export.data"),
+        ),
+        exports=(EXPORT_NAME,),
+    )
