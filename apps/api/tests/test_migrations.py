@@ -374,6 +374,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             "FOREIGN KEY constraint failed",
             id="event_requires_an_existing_run",
         ),
+        pytest.param(
+            "INSERT INTO run_snapshots VALUES ('missing', '{}', '{}')",
+            None,
+            "FOREIGN KEY constraint failed",
+            id="snapshot_requires_an_existing_run",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
