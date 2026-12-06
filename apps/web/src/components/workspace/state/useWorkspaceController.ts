@@ -583,9 +583,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   async function cancelActive() {
     if (!runId) return
     try {
-      await cancelRun.mutateAsync(runId)
+      const cancelledRun = await cancelRun.mutateAsync(runId)
       setCancelRequestedFor(runId)
-      showNotice('success', 'Run cancelled.')
+      showNotice('success', cancelledRun.status === 'cancelled' ? 'Run cancelled.' : 'Cancellation requested.')
     } catch (err) {
       setCancelRequestedFor(null)
       showNotice('error', errorMessage(err, 'Could not cancel the run'), 'cancel-run')
@@ -938,7 +938,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     saving: checkingSave || savePipeline.isPending,
     starting: checkingDraftRun || startRun.isPending,
     startingAction,
-    cancelling: cancelRun.isPending || cancelRequestedFor === runId,
+    cancelling: cancelRun.isPending || (runId !== null && cancelRequestedFor === runId),
     leftPanel,
     rightPanel,
     bottomPanel,

@@ -18,7 +18,7 @@ export function BlockIdentity({ definition, nodeId }: {
         <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] leading-4 text-muted-foreground">
           {nodeId !== undefined && (
             <>
-              <span className="rounded bg-muted px-1.5 py-0.5 font-mono leading-none text-foreground/80">{nodeId}</span>
+              <span className="max-w-full rounded bg-muted px-1.5 py-0.5 font-mono leading-none text-foreground/80 wrap-anywhere">{nodeId}</span>
               <span aria-hidden className="text-border">·</span>
             </>
           )}
