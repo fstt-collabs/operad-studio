@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from operad_studio.api.pipeline_store import (
     DuplicatePipelineNameError,
+    InvalidStoredDefinitionError,
     PipelineStore,
     UnknownProjectError,
 )
@@ -72,7 +73,12 @@ def validate_pipeline(
 @router.get("/pipelines/{pipeline_id}")
 def get_pipeline(pipeline_id: str, store: PipelineStoreDep) -> PipelineDetail:
     """Return one stored pipeline and its definition."""
-    pipeline = store.get(pipeline_id)
+    try:
+        pipeline = store.get(pipeline_id)
+    except InvalidStoredDefinitionError as error:
+        raise HTTPException(
+            status_code=500, detail=f"stored pipeline {pipeline_id!r} is invalid"
+        ) from error
     if pipeline is None:
         raise HTTPException(status_code=404, detail=f"unknown pipeline {pipeline_id!r}")
     return pipeline

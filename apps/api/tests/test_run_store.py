@@ -321,3 +321,35 @@ def test_concurrent_finalizers_agree_on_one_outcome() -> None:
     record = store.get("raced")
     assert record is not None and record.status in (RunStatus.CANCELLED, RunStatus.FAILED)
     assert [event.kind for event in store.events("raced")].count("run_finished") == 1
+
+
+def test_persisted_timestamps_are_utc_aware() -> None:
+    store = RunStore()
+    recorder = RunRecorder(run_id="run-timestamps")
+    recorder.subscribe(store.observer(recorder))
+    store.create_run(recorder.run_id, "demo", ["first", "second"])
+
+    _record_run(recorder, store)
+
+    record = store.get(recorder.run_id)
+    assert record is not None
+    stamps = [record.created_at, record.started_at, record.finished_at]
+    stamps += [record.block("first").started_at, record.block("first").finished_at]
+    assert all(stamp is not None and stamp.tzinfo == UTC for stamp in stamps)
+
+
+def test_list_summaries_never_parses_event_history() -> None:
+    store = RunStore()
+    recorder = RunRecorder(run_id="run-summaries")
+    store.create_run(recorder.run_id, "demo", ["first"])
+    with SessionLocal() as session:
+        session.add(
+            RunEventRecord(run_id=recorder.run_id, at=datetime.now(UTC), kind="bogus", payload={})
+        )
+        session.commit()
+
+    summaries = store.list_summaries()
+
+    assert [summary.id for summary in summaries] == ["run-summaries"]
+    assert summaries[0].blocks == ()
+    assert summaries[0].logs == ()

@@ -30,7 +30,11 @@ from operad_studio.api.routers import (
 from operad_studio.api.run_store import RunStore
 from operad_studio.api.schemas import RuntimeSettings
 from operad_studio.api.settings_store import SettingsStore
-from operad_studio.artifacts.cleanup import clean_artifact_rows, clean_orphans
+from operad_studio.artifacts.cleanup import (
+    clean_artifact_rows,
+    clean_orphans,
+    discard_run_artifacts,
+)
 from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.blocks import builtin_registry, builtin_runner_registry
 from operad_studio.blocks.context import BlockContext
@@ -53,7 +57,10 @@ def create_app() -> FastAPI:
         clean_orphans(get_paths().artifacts)
         clean_artifact_rows(get_paths().artifacts, SessionLocal)
         store = RunStore()
-        store.recover_interrupted()
+        for recovered_run_id in store.recover_interrupted():
+            # Interrupted runs are aborted: their artifacts feed no later
+            # block, matching the worker-crash and cancel cleanup paths.
+            discard_run_artifacts(get_paths().artifacts, SessionLocal, recovered_run_id)
         settings_store = SettingsStore(RuntimeSettings(max_run_workers=settings.max_run_workers))
         runtime_settings = settings_store.load()
         registry = builtin_registry()

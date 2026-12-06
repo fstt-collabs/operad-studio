@@ -1,5 +1,8 @@
 from pathlib import Path
 
+from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
+
 from operad_studio.paths import get_paths, sqlite_url
 
 
@@ -60,3 +63,15 @@ def test_explicit_overrides(monkeypatch, tmp_path: Path) -> None:
     assert paths.data == tmp_path / "database"
     assert paths.projects == tmp_path / "workspaces"
     assert paths.db_file == tmp_path / "database" / "app.db"
+
+
+def test_sqlite_url_quotes_special_characters(tmp_path: Path) -> None:
+    path = tmp_path / "a#b?c" / "app.db"
+    path.parent.mkdir()
+
+    assert make_url(sqlite_url(path)).database == str(path.resolve())
+
+    engine = create_engine(sqlite_url(path))
+    with engine.connect():
+        pass
+    assert path.is_file()

@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -29,6 +29,7 @@ from operad_studio.api.models import (
     RunInputRow,
     RunSnapshotRow,
 )
+from operad_studio.api.pipeline_store import InvalidStoredDefinitionError
 from operad_studio.api.schemas import ArtifactInfo
 from operad_studio.api.timestamps import as_utc
 from operad_studio.issues import ValidationIssue
@@ -96,15 +97,15 @@ def _to_record(
         project_id=run.project_id,
         status=run.status,
         created_at=as_utc(run.created_at) if run.created_at else None,
-        started_at=run.started_at,
-        finished_at=run.finished_at,
+        started_at=as_utc(run.started_at) if run.started_at else None,
+        finished_at=as_utc(run.finished_at) if run.finished_at else None,
         issue=run_issue,
         blocks=tuple(
             BlockRunRecord(
                 block=row.block,
                 status=row.status,
-                started_at=row.started_at,
-                finished_at=row.finished_at,
+                started_at=as_utc(row.started_at) if row.started_at else None,
+                finished_at=as_utc(row.finished_at) if row.finished_at else None,
                 outputs=row.outputs,
                 error=row.error,
                 issue=block_issues.get(row.block),
@@ -179,20 +180,23 @@ class RunStore:
                 .where(RunInputRow.run_id == run_id)
                 .order_by(RunInputRow.kind, RunInputRow.resource_id)
             )
-            return RunSnapshot(
-                definition=PipelineDefinition.model_validate(row.definition),
-                block_versions=row.block_versions,
-                inputs=tuple(
-                    RunInput.model_validate(
-                        {
-                            "kind": item.kind,
-                            "id": item.resource_id,
-                            "checksum": item.checksum,
-                        }
-                    )
-                    for item in inputs
-                ),
-            )
+            try:
+                return RunSnapshot(
+                    definition=PipelineDefinition.model_validate(row.definition),
+                    block_versions=row.block_versions,
+                    inputs=tuple(
+                        RunInput.model_validate(
+                            {
+                                "kind": item.kind,
+                                "id": item.resource_id,
+                                "checksum": item.checksum,
+                            }
+                        )
+                        for item in inputs
+                    ),
+                )
+            except ValidationError as error:
+                raise InvalidStoredDefinitionError(run_id) from error
 
     def input_recorder(
         self,
@@ -303,6 +307,40 @@ class RunStore:
             blocks = self._blocks(session, ids)
             events = self._events(session, ids)
             return [_to_record(run, blocks.get(run.id, ()), events.get(run.id, ())) for run in runs]
+
+    def list_summaries(
+        self, *, project_id: str | None = None, pipeline_id: str | None = None, limit: int = 100
+    ) -> list[RunRecord]:
+        """Return run summaries newest first, without blocks or event history.
+
+        Summary listings discard blocks, logs, and events, so they must not
+        load or parse them: a log-heavy run would otherwise be re-parsed on
+        every poll, and one corrupt event would break the whole listing.
+        """
+        with self._sessions() as session:
+            statement = select(PipelineRun)
+            if project_id is not None:
+                statement = statement.where(PipelineRun.project_id == project_id)
+            if pipeline_id is not None:
+                statement = statement.where(PipelineRun.pipeline_id == pipeline_id)
+            runs = session.scalars(
+                statement.order_by(
+                    PipelineRun.created_at.desc().nulls_last(), PipelineRun.id
+                ).limit(limit)
+            ).all()
+            return [
+                RunRecord(
+                    id=run.id,
+                    pipeline=run.pipeline,
+                    pipeline_id=run.pipeline_id,
+                    project_id=run.project_id,
+                    status=run.status,
+                    created_at=as_utc(run.created_at) if run.created_at else None,
+                    started_at=as_utc(run.started_at) if run.started_at else None,
+                    finished_at=as_utc(run.finished_at) if run.finished_at else None,
+                )
+                for run in runs
+            ]
 
     def completed_ids(self, pipeline_id: str, status: RunStatus) -> list[str]:
         """Return candidate run IDs without hydrating block output or event history."""
