@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
+from unittest.mock import Mock
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from scripts import seed_showcase
@@ -130,3 +132,59 @@ def test_showcase_contents_and_reruns(client: TestClient) -> None:
     finally:
         for project_id in projects().values():
             client.delete(f"/api/projects/{project_id}").raise_for_status()
+
+
+def test_showcase_lock_is_released_after_failure(tmp_path: Path) -> None:
+    home = tmp_path / "showcase"
+    with pytest.raises(RuntimeError, match="interrupted"), seed_showcase.showcase_session(home):
+        with (
+            pytest.raises(SystemExit, match="already in use"),
+            seed_showcase.showcase_session(home),
+        ):
+            pytest.fail("A second session acquired the same home")
+        raise RuntimeError("interrupted")
+
+    with seed_showcase.showcase_session(home):
+        assert (home / ".showcase-lock.sqlite").is_file()
+
+
+def test_reusing_a_run_skips_other_definitions_and_missing_snapshots() -> None:
+    current = {"name": "Current"}
+    responses = {
+        "/api/pipelines/p1": (200, {"definition": current}),
+        "/api/runs": (
+            200,
+            [
+                {"id": "missing", "status": "succeeded"},
+                {"id": "old", "status": "succeeded"},
+                {"id": "current", "status": "succeeded"},
+            ],
+        ),
+        "/api/runs/missing/snapshot": (404, {}),
+        "/api/runs/old/snapshot": (200, {"definition": {"name": "Old"}}),
+        "/api/runs/current/snapshot": (200, {"definition": current}),
+    }
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        status, body = responses[request.url.path]
+        return httpx.Response(status, json=body)
+
+    # The real transport supplies status handling and records the request URL.
+    with httpx.Client(base_url="http://test", transport=httpx.MockTransport(reply)) as transport:
+        client = Mock(spec=TestClient, wraps=transport)
+        assert Showcase(client).previous_run("p1", "succeeded") == "current"
+
+
+@pytest.mark.usefixtures("migrated_showcase_schema")
+def test_reusing_a_fixture_rejects_different_content(client: TestClient) -> None:
+    showcase = Showcase(client)
+    name = "same-name.csv"
+    project = showcase.project("Fixture integrity")
+    try:
+        original = showcase.file(project, name, "value\n1\n")
+        with pytest.raises(RuntimeError, match="no longer matches"):
+            showcase.file(project, name, "value\n2\n")
+        assert showcase.file(project, name, "value\n1\n") == original
+        assert client.get(f"/api/data-files/{original}/content").content == b"value\n1\n"
+    finally:
+        client.delete(f"/api/projects/{project}").raise_for_status()
