@@ -89,7 +89,7 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, saving
         </Button>
         <div className="flex items-center gap-1.5">
           {running ? (
-            <Button size="sm" variant="outline" className="w-[6.5rem] max-[419px]:w-auto" onClick={onCancel} disabled={cancelling} aria-busy={cancelling} title="Cancel the running pipeline">
+            <Button size="sm" variant="outline" className="w-[6.5rem] max-[419px]:w-auto" onClick={onCancel} disabled={cancelling} aria-busy={cancelling} title="Cancel run">
               <span className="inline-flex size-4 shrink-0 items-center justify-center">
                 {cancelling ? <Spinner /> : <Square className="icon-align" aria-hidden />}
               </span>

@@ -123,7 +123,7 @@ function WorkspaceLayout() {
                   nodes={ws.displayNodes}
                   edges={ws.edges}
                   validation={ws.validation}
-                  running={ws.running}
+                  runStatus={runInfo?.status ?? null}
                   progress={runInfo ? { done: runInfo.done, total: runInfo.total } : null}
                   resetKey={ws.pipelineId ?? 'new'}
                   portFocus={ws.portFocus}
