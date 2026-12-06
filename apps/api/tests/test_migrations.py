@@ -338,6 +338,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             1,
             id="snapshot_deletion_keeps_runs",
         ),
+        pytest.param(
+            "UPDATE pipelines SET project_id = 'missing' WHERE id = 'pipe'",
+            None,
+            "FOREIGN KEY constraint failed",
+            id="pipeline_requires_an_existing_project",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
