@@ -112,6 +112,7 @@ def test_builtin_registry_is_populated() -> None:
         "source",
         "test.collect_numbers",
         "test.number",
+        "test.sleep",
         "transform",
         "viz.bar",
         "viz.box",
@@ -218,8 +219,11 @@ def test_builtin_runner_registry_is_populated() -> None:
             "model.transform",
         )
     )
-    assert len(registry) == 67
-    assert "test.number" in registry and "test.collect_numbers" in registry
+    assert len(registry) == 68
+    assert all(
+        block_id in registry
+        for block_id in ("test.number", "test.sleep", "test.collect_numbers")
+    )
     assert not any(registry.accepts_log(block_id) for block_id in ("source", "transform", "sink"))
 
 
