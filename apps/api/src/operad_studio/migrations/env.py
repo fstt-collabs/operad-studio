@@ -39,7 +39,6 @@ def run_on_connection(connection: Connection) -> None:
         target_metadata=target_metadata,
         render_as_batch=settings.is_sqlite,
         compare_type=True,
-        compare_server_default=True,
     )
     with context.begin_transaction():
         context.run_migrations()
