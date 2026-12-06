@@ -23,6 +23,7 @@ apps/api/src/operad_studio/static/
 # User data (lives outside the checkout by default; keep strays out)
 data/
 .operad/
+.operad-dev/
 *.db
 *.db-journal
 *.db-wal
