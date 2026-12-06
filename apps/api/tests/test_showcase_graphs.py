@@ -1,3 +1,13 @@
+import pytest
+
+from fastapi.testclient import TestClient
+
+from operad_studio.blocks import builtin_registry
+from operad_studio.migrations.runner import migrate
+from operad_studio.pipelines import PipelineManager
+from operad_studio.pipelines.errors import PipelineDefinitionError
+
+from scripts.showcase import defective, test_blocks
 from scripts.showcase.graphs import node
 
 
@@ -7,3 +17,19 @@ def test_node_keeps_layout_parameters_out_of_block_config() -> None:
     assert histogram.position is not None
     assert histogram.position.x == 640
     assert histogram.position.y == 200
+
+
+@pytest.mark.parametrize(
+    ("example", "issue"),
+    [
+        (defective.missing_connection("fixture"), "missing_required_input"),
+    ],
+)
+def test_invalid_example_has_the_intended_editor_diagnostic(example, issue: str) -> None:
+    manager = PipelineManager(builtin_registry())
+    with pytest.raises(PipelineDefinitionError) as error:
+        manager.parse(example.definition.model_dump(mode="json"))
+    assert error.value.issue is not None
+    assert error.value.issue.code == issue
+    assert error.value.issue.block == "fit"
+    assert error.value.issue.port == "data"
