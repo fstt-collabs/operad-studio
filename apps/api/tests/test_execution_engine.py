@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from operad_studio.blocks import (
     ANY,
@@ -15,6 +16,7 @@ from operad_studio.blocks import (
     builtin_runner_registry,
 )
 from operad_studio.pipelines import PipelineExecutor, PipelineManager, RunStatus, WiredPipeline
+from operad_studio.pipelines.models import PipelineDefinition
 from operad_studio.runs.events import BlockFailed, RunEvent
 from operad_studio.runs.recorder import RunRecorder
 
@@ -571,3 +573,51 @@ def test_cancellation_wins_over_a_failure_in_an_inflight_block() -> None:
         RunStatus.SUCCEEDED,
         RunStatus.FAILED,
     ]
+
+
+def test_runner_system_exit_is_a_block_failure() -> None:
+    producer, _ = _value_blocks()
+
+    def explode(*, config: Mapping[str, Any], inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        raise SystemExit(3)
+
+    runners = BlockRunnerRegistry()
+    runners.register("producer", explode)
+    executor = PipelineExecutor(runners)
+    try:
+        run = executor.run(_wired(_registry(producer), [_instance("only", "producer")], []))
+    finally:
+        executor.close()
+
+    assert run.status is RunStatus.FAILED
+    assert run.results[0].status is RunStatus.FAILED
+    assert "SystemExit" in (run.results[0].error or "")
+
+
+def test_non_finite_outputs_are_recorded_as_null() -> None:
+    producer, _ = _value_blocks()
+    runners = BlockRunnerRegistry()
+    runners.register("producer", lambda *, config, inputs: {"value": float("nan")})
+    recorder = RunRecorder(run_id="nan-run")
+    executor = PipelineExecutor(runners)
+    try:
+        run = executor.run(
+            _wired(_registry(producer), [_instance("only", "producer")], []),
+            recorder=recorder,
+        )
+    finally:
+        executor.close()
+
+    assert run.status is RunStatus.SUCCEEDED
+    assert recorder.record.block("only").outputs == {"value": None}
+
+
+def test_non_finite_viewport_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        PipelineDefinition.model_validate(
+            {
+                "name": "test",
+                "blocks": [{"id": "only", "block": "source"}],
+                "viewport": {"x": 0, "y": 0, "zoom": float("inf")},
+            }
+        )
