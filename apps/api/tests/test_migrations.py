@@ -386,6 +386,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             "FOREIGN KEY constraint failed",
             id="input_requires_an_existing_snapshot",
         ),
+        pytest.param(
+            "UPDATE artifact_metadata SET run_id = 'missing' WHERE id = 'artifact'",
+            None,
+            "FOREIGN KEY constraint failed",
+            id="artifact_rejects_a_missing_run",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
