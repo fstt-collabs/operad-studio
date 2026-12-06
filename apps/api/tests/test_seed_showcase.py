@@ -1,4 +1,5 @@
 import os
+import time
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -8,6 +9,7 @@ from fastapi.testclient import TestClient
 from scripts import seed_showcase
 from scripts.seed_showcase import Showcase, seed
 
+from operad_studio.api.schemas import RuntimeSettings
 from operad_studio.migrations.runner import migrate
 from operad_studio.paths import get_paths, sqlite_url
 
@@ -40,6 +42,37 @@ def test_showcase_ignores_existing_home_and_overrides(
 @pytest.fixture(scope="module")
 def migrated_showcase_schema() -> None:
     migrate()
+
+
+def assert_timer_can_queue_and_cancel(showcase: Showcase, pipeline_id: str) -> None:
+    def start() -> str:
+        return showcase.api("POST", "/runs", {"pipeline_id": pipeline_id})["run_id"]
+
+    running = start()
+    run_ids = [running]
+    try:
+        deadline = time.monotonic() + 45
+        while True:
+            detail = showcase.api("GET", f"/runs/{running}")
+            if any(
+                item["block"] == "timer" and item["status"] == "running"
+                for item in detail["blocks"]
+            ):
+                break
+            assert detail["status"] in {"pending", "running"}, detail
+            assert time.monotonic() < deadline, detail
+            time.sleep(0.1)
+
+        queued = start()
+        run_ids.append(queued)
+        assert showcase.api("GET", f"/runs/{queued}")["status"] == "pending"
+        for run_id in (queued, running):
+            showcase.api("POST", f"/runs/{run_id}/cancel")
+            assert showcase.api("GET", f"/runs/{run_id}")["status"] == "cancelled"
+    finally:
+        for run_id in run_ids:
+            if showcase.api("GET", f"/runs/{run_id}")["status"] in {"pending", "running"}:
+                showcase.api("POST", f"/runs/{run_id}/cancel")
 
 
 @pytest.mark.usefixtures("migrated_showcase_schema")
@@ -134,6 +167,27 @@ def test_showcase_contents_and_reruns(client: TestClient) -> None:
     finally:
         for project_id in projects().values():
             client.delete(f"/api/projects/{project_id}").raise_for_status()
+
+
+@pytest.fixture
+def single_worker_showcase(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "operad_studio.api.main.SettingsStore.load",
+        lambda _store: RuntimeSettings(max_run_workers=1),
+    )
+
+
+@pytest.mark.usefixtures("migrated_showcase_schema", "single_worker_showcase")
+def test_seeded_timer_queues_and_cancels(client: TestClient) -> None:
+    showcase = Showcase(client)
+    project = showcase.project("Test blocks")
+    try:
+        seed_showcase.seed_test_blocks(showcase)
+        pipelines = showcase.api("GET", f"/projects/{project}/pipelines")
+        timer = next(p for p in pipelines if p["name"] == "30-second pass-through timer")
+        assert_timer_can_queue_and_cancel(showcase, timer["id"])
+    finally:
+        client.delete(f"/api/projects/{project}").raise_for_status()
 
 
 def test_showcase_lock_is_released_after_failure(tmp_path: Path) -> None:
