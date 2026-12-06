@@ -164,6 +164,14 @@ just seed-showcase --serve
 
 Omit `--serve` to seed the database and exit. The default home is `.operad-showcase` in the checkout. Pass `--home <directory>` to use a separate empty directory or reopen one created by this command. The showcase has its own database, files, outputs, and settings. Reruns reuse matching records and run history. Stop the showcase server before discarding its home.
 
+The showcase contains 20 projects:
+
+- **Seed: Energy analysis** explores charts, evaluates a regression model on a held-out set, and reuses the saved model to export predictions.
+- **Seed: Delivery analysis** scales features, evaluates a classifier, and includes a distance histogram.
+- **Seed: Pipeline errors** has two invalid drafts and two valid graphs with recorded runtime failures.
+- **Seed: Test blocks** has ordered repeatable inputs, a completed short timer, and a 30-second timer to start or cancel manually.
+- **Seed: Empty 01–16** fill the rest of the first projects page and continue onto the second.
+
 ### Checks
 
 ```bash
