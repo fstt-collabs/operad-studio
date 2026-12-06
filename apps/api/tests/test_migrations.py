@@ -296,6 +296,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             None,
             id="pipeline_deletion_keeps_run_history",
         ),
+        pytest.param(
+            "DELETE FROM pipeline_runs WHERE id = 'run'",
+            "SELECT COUNT(*) FROM block_runs WHERE run_id = 'run'",
+            0,
+            id="run_deletion_removes_block_records",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
