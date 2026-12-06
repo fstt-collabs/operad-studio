@@ -90,11 +90,13 @@ def test_showcase_contents_and_reruns(client: TestClient) -> None:
             for title, (detail, runs) in pipelines.items():
                 definition = detail["definition"]
                 report = showcase.api("POST", "/pipelines/validate", definition)
-                if title == "Missing connection":
+                draft_issue = {
+                    "Missing connection": "missing_required_input",
+                    "Chart connected to a dataset input": "incompatible_types",
+                }.get(title)
+                if draft_issue:
                     assert report["valid"] is False
-                    assert any(
-                        item["code"] == "missing_required_input" for item in report["issues"]
-                    )
+                    assert draft_issue in {issue["code"] for issue in report["issues"]}
                     assert not runs
                 elif title.endswith("pass-through timer"):
                     assert report["valid"] is True
