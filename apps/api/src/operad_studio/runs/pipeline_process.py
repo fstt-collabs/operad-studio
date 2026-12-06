@@ -47,9 +47,11 @@ if TYPE_CHECKING:
 
 _NATIVE_THREAD_VARS = (
     "OMP_NUM_THREADS",
+    "OMP_THREAD_LIMIT",
     "MKL_NUM_THREADS",
     "OPENBLAS_NUM_THREADS",
     "NUMEXPR_NUM_THREADS",
+    "NUMEXPR_MAX_THREADS",
     "VECLIB_MAXIMUM_THREADS",
 )
 
@@ -57,7 +59,7 @@ _NATIVE_THREAD_VARS = (
 def limit_native_threads() -> None:
     """Cap native thread pools before numerical libraries load in a worker."""
     for name in _NATIVE_THREAD_VARS:
-        os.environ.setdefault(name, "1")
+        os.environ[name] = "1"
 
 
 class PipelineCancelled(Exception):
@@ -112,14 +114,20 @@ def _run_pipeline(queue: Queue[dict[str, Any]], spec: PipelineProcessSpec) -> No
     """Child entry point: execute the run and report only its final status."""
     try:
         limit_native_threads()
+        import torch
+
         from operad_studio.api.run_store import RunStore
 
+        torch.set_num_threads(1)
+        torch.set_num_interop_threads(1)
         store = RunStore()
         recorder = RunRecorder(run_id=spec.run_id)
         recorder.subscribe(store.observer(recorder))
-        result = PipelineExecutor(spec.registry_factory()).run(
-            spec.pipeline, recorder=recorder, context=spec.context(store)
-        )
+        executor = PipelineExecutor(spec.registry_factory(), max_block_workers=1)
+        try:
+            result = executor.run(spec.pipeline, recorder=recorder, context=spec.context(store))
+        finally:
+            executor.close()
         queue.put({"status": result.status.value})
     except Exception as error:  # the parent finalizes a crashed run
         queue.put(
@@ -165,7 +173,7 @@ class PipelineProcessCall:
                     ) from None
         if self._cancelled or self._result is None:
             raise PipelineCancelled(self.run_id)
-        self.process.join(timeout=1)
+        self.process.join()
         if "error" in self._result:
             raise PipelineWorkerError(self._result["error"], self._result["traceback"])
         return RunStatus(self._result["status"])
@@ -183,7 +191,7 @@ class PipelineProcessCall:
             self.process.join(timeout=1)
             if self.process.is_alive():
                 self.process.kill()
-                self.process.join(timeout=1)
+                self.process.join()
         return True
 
 
@@ -233,6 +241,7 @@ def prime_worker_process() -> None:
     optimization: any failure is ignored rather than blocking startup.
     """
     try:
+        limit_native_threads()
         context = _worker_context()
         queue: Queue[Any] = context.Queue()
         process = context.Process(target=_prime_worker, name="pipeline-prime", daemon=True)
