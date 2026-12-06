@@ -8,8 +8,14 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 from operad_studio.paths import find_repo_root, get_paths, load_env_files, sqlite_url
+from operad_studio.pipelines.models import (
+    BlockInstance,
+    CanvasPosition,
+    Link,
+    PipelineDefinition,
+    PortRef,
+)
 
-PROJECTS = ("Showcase: Energy analysis", "Showcase: Pipeline errors")
 CSV = "temperature,hours,energy\n18,4,22\n21,5,28\n24,3,24\n26,6,38\n29,7,45\n32,8,54\n"
 
 
@@ -45,122 +51,144 @@ def configure_showcase() -> Path:
     return home
 
 
-def seed(client: TestClient) -> None:
-    def api(path: str, body: dict | None = None):
-        response = (
-            client.get(f"/api{path}")
-            if body is None
-            else client.post(f"/api{path}", json=body)
-        )
+class Showcase:
+    def __init__(self, client: TestClient):
+        self.client = client
+
+    def api(self, method: str, path: str, body: dict | None = None):
+        response = self.client.request(method, f"/api{path}", json=body)
         response.raise_for_status()
         return response.json()
 
-    def project_with_file(name: str) -> tuple[str, str]:
-        project_id = api("/projects", {"name": name})["id"]
-        file_id = api(
-            f"/projects/{project_id}/data-files",
-            {
-                "name": "energy.csv",
-                "content": base64.b64encode(CSV.encode()).decode(),
-            },
-        )["id"]
-        return project_id, file_id
+    def project(self, name: str) -> str:
+        path = "/projects"
+        name = f"Seed: {name}"
+        for record in self.api("GET", path):
+            if record["name"] == name:
+                return record["id"]
+        return self.api("POST", path, {"name": name})["id"]
 
-    def pipeline(
-        project_id: str,
-        file_id: str,
-        name: str,
-        outputs: list[tuple],
-        *,
-        wired: bool = True,
-    ):
-        blocks = [
-            {
-                "id": "source",
-                "block": "data.load_csv",
-                "config": {"file_id": file_id},
-                "position": {"x": 0, "y": 100},
-            }
-        ]
-        links = []
-        for index, (block_id, config) in enumerate(outputs, 1):
-            instance = f"output_{index}"
-            blocks.append(
-                {
-                    "id": instance,
-                    "block": block_id,
-                    "config": config,
-                    "position": {"x": 320, "y": (index - 1) * 180},
-                }
-            )
-            if wired:
-                links.append(
-                    {
-                        "source": {"block": "source", "port": "data"},
-                        "target": {"block": instance, "port": "data"},
-                    }
-                )
-        return api(
-            f"/projects/{project_id}/pipelines",
-            {
-                "name": name,
-                "definition": {"name": name, "blocks": blocks, "links": links},
-            },
+    def file(self, project: str, name: str, content: str) -> str:
+        path = f"/projects/{project}/data-files"
+        for record in self.api("GET", path):
+            if record["name"] == name:
+                return record["id"]
+        return self.api(
+            "POST",
+            path,
+            {"name": name, "content": base64.b64encode(content.encode()).decode()},
         )["id"]
 
-    duplicates = set(PROJECTS).intersection(
-        project["name"] for project in api("/projects")
-    )
-    if duplicates:
-        raise SystemExit(
-            f"Showcase project already exists: {', '.join(sorted(duplicates))}"
-        )
+    def pipeline(self, project: str, definition: PipelineDefinition) -> str:
+        path = f"/projects/{project}/pipelines"
+        body = {
+            "name": definition.name,
+            "definition": definition.model_dump(mode="json"),
+        }
+        for record in self.api("GET", path):
+            if record["name"] == definition.name:
+                pipeline_id = record["id"]
+                detail_path = f"/pipelines/{pipeline_id}"
+                if self.api("GET", detail_path)["definition"] != body["definition"]:
+                    self.api("PUT", detail_path, body)
+                return pipeline_id
+        return self.api("POST", path, body)["id"]
 
-    project_id, file_id = project_with_file(PROJECTS[0])
-    scatter = ("viz.scatter", {"x_col": "temperature", "y_col": "energy"})
-    histogram = ("viz.histogram", {"column": "energy", "bins": 5})
-    train = ("model.train", {"target": "energy"})
-    examples = [
-        ("Energy overview", [scatter, histogram]),
-        ("Train an energy predictor", [train]),
-        ("Correlation matrix", [("viz.correlation_heatmap", {})]),
-        ("Energy distribution", [histogram]),
-        ("Model and chart", [train, scatter]),
-    ]
-    runs = []
-    for index, (name, outputs) in enumerate(examples):
-        pipeline_id = pipeline(project_id, file_id, name, outputs)
-        for _ in range(2 if index == 0 else 1):
-            runs.append(
-                (
-                    name,
-                    api("/runs", {"pipeline_id": pipeline_id})["run_id"],
-                    "succeeded",
-                )
-            )
-
-    project_id, file_id = project_with_file(PROJECTS[1])
-    pipeline(project_id, file_id, "Missing connection", [train], wired=False)
-    for name, outputs in [
-        ("Unknown training target", [("model.train", {"target": "missing_target"})]),
-        ("Unknown chart column", [("viz.histogram", {"column": "missing_column"})]),
-    ]:
-        pipeline_id = pipeline(project_id, file_id, name, outputs)
-        runs.append(
-            (name, api("/runs", {"pipeline_id": pipeline_id})["run_id"], "failed")
-        )
-
-    for name, run_id, expected in runs:
+    def run(self, pipeline: str, expected: str = "succeeded") -> str:
+        for record in self.api("GET", f"/runs?pipeline_id={pipeline}&limit=500"):
+            if record["status"] == expected:
+                return record["id"]
+        run_id = self.api("POST", "/runs", {"pipeline_id": pipeline})["run_id"]
         deadline = time.monotonic() + 60
-        while (status := api(f"/runs/{run_id}")["status"]) in {"pending", "running"}:
+        while (record := self.api("GET", f"/runs/{run_id}"))["status"] in {
+            "pending",
+            "running",
+        }:
             if time.monotonic() >= deadline:
-                raise RuntimeError(f"{name}: run {run_id} did not finish")
-            time.sleep(0.25)
-        if status != expected:
-            raise RuntimeError(
-                f"{name}: run {run_id} ended as {status}, expected {expected}"
+                raise RuntimeError(f"Run {run_id} did not finish")
+            time.sleep(0.15)
+        if record["status"] != expected:
+            raise RuntimeError(f"Run {run_id} expected {expected}: {record}")
+        return run_id
+
+
+def block(instance: str, kind: str, x: int, y: int = 0, **config) -> BlockInstance:
+    return BlockInstance(
+        id=instance, block=kind, config=config, position=CanvasPosition(x=x, y=y)
+    )
+
+
+def link(
+    source: str, output: str, target: str, port: str, slot: str | None = None
+) -> Link:
+    return Link(
+        source=PortRef(block=source, port=output),
+        target=PortRef(block=target, port=port, slot=slot),
+    )
+
+
+def seed(client: TestClient) -> None:
+    showcase = Showcase(client)
+    energy = showcase.project("Energy analysis")
+    source = block(
+        "source", "data.load_csv", 0, file_id=showcase.file(energy, "energy.csv", CSV)
+    )
+    for name, output in (
+        (
+            "Energy overview",
+            block("chart", "viz.scatter", 320, x_col="temperature", y_col="energy"),
+        ),
+        (
+            "Energy distribution",
+            block("chart", "viz.histogram", 320, column="energy", bins=5),
+        ),
+        (
+            "Train an energy predictor",
+            block("train", "model.train", 320, target="energy"),
+        ),
+    ):
+        showcase.run(
+            showcase.pipeline(
+                energy,
+                PipelineDefinition(
+                    name=name,
+                    blocks=(source, output),
+                    links=(link("source", "data", output.id, "data"),),
+                ),
             )
-        print(f"{name}: {status}")
+        )
+
+    errors = showcase.project("Pipeline errors")
+    source = block(
+        "source", "data.load_csv", 0, file_id=showcase.file(errors, "energy.csv", CSV)
+    )
+    for name, output, wired in (
+        (
+            "Missing connection",
+            block("train", "model.train", 320, target="energy"),
+            False,
+        ),
+        (
+            "Unknown training target",
+            block("train", "model.train", 320, target="missing_target"),
+            True,
+        ),
+        (
+            "Unknown chart column",
+            block("chart", "viz.histogram", 320, column="missing_column"),
+            True,
+        ),
+    ):
+        pipeline = showcase.pipeline(
+            errors,
+            PipelineDefinition(
+                name=name,
+                blocks=(source, output),
+                links=(link("source", "data", output.id, "data"),) if wired else (),
+            ),
+        )
+        if wired:
+            showcase.run(pipeline, "failed")
 
 
 def main() -> None:
