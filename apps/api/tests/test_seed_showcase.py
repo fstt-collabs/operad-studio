@@ -46,3 +46,11 @@ def test_showcase_contains_twenty_labeled_projects(seeded_home: Path) -> None:
     names = [row["name"] for row in query(seeded_home, "SELECT name FROM projects")]
     assert len(names) == 20
     assert all(name.startswith("Seed: ") for name in names)
+
+
+def test_empty_projects_cover_the_second_projects_page(seeded_home: Path) -> None:
+    names = query(
+        seeded_home,
+        "SELECT name FROM projects WHERE name LIKE 'Seed: Empty %' ORDER BY name",
+    )
+    assert [row["name"] for row in names] == [f"Seed: Empty {n:02d}" for n in range(1, 17)]
