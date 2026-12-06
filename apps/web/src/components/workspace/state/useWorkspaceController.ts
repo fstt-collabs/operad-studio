@@ -28,7 +28,7 @@ import type {
   ValidationIssue,
   ValidationReport,
 } from '@/api/types'
-import type { CanvasSelection, DialogState, PortFocus, PreviewTarget, ResourceSection, BottomTab } from '@/components/workspace/types'
+import type { CanvasElement, DialogState, PortFocus, PreviewTarget, ResourceSection, BottomTab } from '@/components/workspace/types'
 import { usePanelSize } from './usePanelSize'
 import { useCanvasHistory } from './useCanvasHistory'
 import { defaultConfig, getConfigSchema } from '@/lib/blocks'
@@ -90,16 +90,37 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const [name, setName] = useState('New pipeline')
   const {
     nodes, edges, current: currentGraph, update: updateGraph, commit: commitGraph, reset: resetGraph,
-    changeNodes: onNodesChange, undo, redo, canUndo, canRedo,
+    changeNodes, undo, redo, canUndo, canRedo,
   } = useCanvasHistory()
+  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
+  const clipboard = useRef<{ definition: PipelineDefinition; offset: number } | null>(null)
+  const [portFocus, setPortFocus] = useState<PortFocus>(null)
+  const [issueFocus, setIssueFocus] = useState<{ block: string; field: string | null } | null>(null)
+  const clearIssueFocus = useCallback(() => {
+    setPortFocus(null)
+    setIssueFocus(null)
+  }, [])
+  const setSelection = useCallback((target: CanvasElement | null) => {
+    updateGraph((graph) => ({
+      nodes: graph.nodes.map((node) => {
+        const selected = target?.kind === 'node' && target.id === node.id
+        return Boolean(node.selected) === selected ? node : { ...node, selected }
+      }),
+      edges: graph.edges.map((edge) => {
+        const selected = target?.kind === 'edge' && target.id === edge.id
+        return Boolean(edge.selected) === selected ? edge : { ...edge, selected }
+      }),
+    }))
+  }, [updateGraph])
+  const onNodesChange: typeof changeNodes = useCallback((changes) => {
+    changeNodes(changes)
+    if (changes.getByType('select').length) clearIssueFocus()
+  }, [changeNodes, clearIssueFocus])
   const onEdgesChange: OnEdgesChange<Edge> = useCallback((changes) => {
     if (changes.isEmpty()) return
     updateGraph((graph) => ({ ...graph, edges: changes.applyTo(graph.edges) }))
-  }, [updateGraph])
-  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
-  const [selection, setSelection] = useState<CanvasSelection>(null)
-  const [portFocus, setPortFocus] = useState<PortFocus>(null)
-  const [issueFocus, setIssueFocus] = useState<{ block: string; field: string | null } | null>(null)
+    if (changes.getByType('select').length) clearIssueFocus()
+  }, [updateGraph, clearIssueFocus])
   const [section, setSection] = useState<ResourceSection>('pipelines')
   const [leftOpen, setLeftOpen] = useState(() => window.innerWidth >= 900)
   const [dialog, setDialog] = useState<DialogState>(null)
@@ -172,8 +193,18 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const visibleIssues = useMemo(() => visibleReport?.issues ?? [], [visibleReport])
 
   const displayNodes = useMemo(() => decorateNodes(nodes, runMatchesCanvas ? run?.blocks ?? [] : []), [nodes, run?.blocks, runMatchesCanvas])
-  const selectedNode = selection?.kind === 'node' ? displayNodes.find((node) => node.id === selection.id) ?? null : null
-  const selectedEdge = selection?.kind === 'edge' ? edges.find((edge) => edge.id === selection.id) ?? null : null
+  const selection = useMemo(() => [
+    ...nodes.filter((node) => node.selected).map((node): CanvasElement => ({ kind: 'node', id: node.id })),
+    ...edges.filter((edge) => edge.selected).map((edge): CanvasElement => ({ kind: 'edge', id: edge.id })),
+  ], [nodes, edges])
+  const selectedNodeIds = selection.filter((target) => target.kind === 'node')
+  const selectedEdgeIds = selection.filter((target) => target.kind === 'edge')
+  const selectedNode = selectedNodeIds.length === 1
+    ? displayNodes.find((node) => node.id === selectedNodeIds[0].id) ?? null
+    : null
+  const selectedEdge = selectedNodeIds.length === 0 && selectedEdgeIds.length === 1
+    ? edges.find((edge) => edge.id === selectedEdgeIds[0].id) ?? null
+    : null
   const selectedSlotGroup = selectedEdge && typeof selectedEdge.data?.slot === 'string'
     ? edges.filter((edge) => typeof edge.data?.slot === 'string'
       && edge.target === selectedEdge.target && edge.targetHandle === selectedEdge.targetHandle)
@@ -216,9 +247,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     if (target !== 'new' && (!detail || pipelineQuery.isLoading || blocks.length === 0)) return
     const apply = () => {
       loadedPipelineId.current = target
-      setSelection(null)
-      setPortFocus(null)
-      setIssueFocus(null)
+      clearIssueFocus()
       if (target === 'new' || !detail) {
         const initialName = uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? [])
         setName(initialName)
@@ -247,7 +276,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       return
     }
     apply()
-  }, [context, pipelineId, pipelineQuery.data, pipelineQuery.isLoading, blocks, dirty, runId, activeBottomTab, updateRoute, resetGraph])
+  }, [context, pipelineId, pipelineQuery.data, pipelineQuery.isLoading, blocks, dirty, runId, activeBottomTab, updateRoute, resetGraph, clearIssueFocus])
 
   useEffect(() => {
     let cancelled = false
@@ -316,9 +345,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       nodes: [...graph.nodes, createNode(instance, definition, graph.nodes.length, position)],
     }))
     setSelection({ kind: 'node', id })
-    setPortFocus(null)
+    clearIssueFocus()
     setRightOpen(true)
-  }, [commitGraph, currentGraph])
+  }, [commitGraph, currentGraph, setSelection, clearIssueFocus])
 
   const updateConfig = useCallback((nodeId: string, key: string, value: unknown) => {
     commitGraph((graph) => {
@@ -334,53 +363,77 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     })
   }, [commitGraph])
 
-  const removeCanvasElement = useCallback((target: NonNullable<CanvasSelection>) => {
-    if (target.kind === 'node') {
-      commitGraph((graph) => {
-        if (!graph.nodes.some((node) => node.id === target.id)) return graph
-        return {
-          nodes: graph.nodes.filter((node) => node.id !== target.id),
-          edges: graph.edges.filter((edge) => edge.source !== target.id && edge.target !== target.id),
-        }
-      })
-      setPortFocus((current) => current?.block === target.id ? null : current)
-      setIssueFocus((current) => current?.block === target.id ? null : current)
-    } else {
-      commitGraph((graph) => graph.edges.some((edge) => edge.id === target.id)
-        ? { ...graph, edges: graph.edges.filter((edge) => edge.id !== target.id) }
-        : graph)
-    }
-    const remaining = currentGraph.current
-    setSelection((current) => {
-      if (!current) return null
-      const elements = current.kind === 'node' ? remaining.nodes : remaining.edges
-      return elements.some((element) => element.id === current.id) ? current : null
+  const removeCanvasElements = useCallback((targets: readonly CanvasElement[]) => {
+    const nodeIds = new Set(targets.filter((target) => target.kind === 'node').map((target) => target.id))
+    const edgeIds = new Set(targets.filter((target) => target.kind === 'edge').map((target) => target.id))
+    commitGraph((graph) => {
+      const nodes = graph.nodes.filter((node) => !nodeIds.has(node.id))
+      const edges = graph.edges.filter((edge) =>
+        !edgeIds.has(edge.id) && !nodeIds.has(edge.source) && !nodeIds.has(edge.target))
+      return nodes.length === graph.nodes.length && edges.length === graph.edges.length ? graph : { nodes, edges }
     })
-  }, [commitGraph, currentGraph])
+    setPortFocus((current) => current && nodeIds.has(current.block) ? null : current)
+    setIssueFocus((current) => current && nodeIds.has(current.block) ? null : current)
+  }, [commitGraph])
 
   const removeSelection = useCallback(() => {
-    if (!selection) return
-    removeCanvasElement(selection)
-    setSelection(null)
-    setPortFocus(null)
-  }, [selection, removeCanvasElement])
+    removeCanvasElements(selection)
+  }, [selection, removeCanvasElements])
+
+  const getCopy = useCallback((targets: readonly CanvasElement[]) => {
+    const ids = new Set(targets.filter((target) => target.kind === 'node').map((target) => target.id))
+    const nodes = currentGraph.current.nodes.filter((node) => ids.has(node.id))
+    if (!nodes.length) return null
+    const edges = currentGraph.current.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target))
+    return graphToDefinition('', nodes, edges)
+  }, [currentGraph])
+
+  const insertCopy = useCallback((definition: PipelineDefinition, offset: number) => {
+    if (definition.blocks.some((block) => !definitions.has(block.block))) return
+    commitGraph((graph) => {
+      const used = graph.nodes.map(({ id }) => ({ id }))
+      const ids = new Map<string, string>()
+      const copies = definition.blocks.map((block) => {
+        const id = nextBlockId(used, block.id)
+        used.push({ id })
+        ids.set(block.id, id)
+        return {
+          ...block,
+          id,
+          config: structuredClone(block.config),
+          position: { x: (block.position?.x ?? 0) + offset, y: (block.position?.y ?? 0) + offset },
+        }
+      })
+      const links = definition.links.flatMap(({ source, target }) => {
+        const sourceId = ids.get(source.block)
+        const targetId = ids.get(target.block)
+        return sourceId && targetId
+          ? [{ source: { ...source, block: sourceId }, target: { ...target, block: targetId } }]
+          : []
+      })
+      const copy = definitionToGraph({ ...definition, blocks: copies, links }, blocks)
+      return {
+        nodes: [
+          ...graph.nodes.map((node) => node.selected ? { ...node, selected: false } : node),
+          ...copy.nodes.map((node) => ({ ...node, selected: true })),
+        ],
+        edges: [...graph.edges.map((edge) => edge.selected ? { ...edge, selected: false } : edge), ...copy.edges],
+      }
+    })
+    clearIssueFocus()
+  }, [blocks, definitions, commitGraph, clearIssueFocus])
+
+  const copyCanvasElements = useCallback((targets: readonly CanvasElement[]) => {
+    const definition = getCopy(targets)
+    if (!definition) return
+    clipboard.current = { definition: structuredClone(definition), offset: 40 }
+    showNotice('success', 'Copied to the canvas clipboard.', 'canvas-copy')
+  }, [getCopy, showNotice])
 
   const duplicateSelection = useCallback(() => {
-    const nodes = currentGraph.current.nodes
-    const selectedNode = selection?.kind === 'node' ? nodes.find((node) => node.id === selection.id) : undefined
-    if (!selectedNode) return
-    const id = nextBlockId(nodes, selectedNode.id)
-    const { definition, config } = selectedNode.data
-    const copy = createNode(
-      { id, block: definition.id, config: structuredClone(config) },
-      definition,
-      nodes.length,
-      { x: selectedNode.position.x + 40, y: selectedNode.position.y + 40 },
-    )
-    commitGraph((graph) => ({ ...graph, nodes: [...graph.nodes, copy] }))
-    setSelection({ kind: 'node', id })
-    setPortFocus(null)
-  }, [selection, commitGraph, currentGraph])
+    const definition = getCopy(selection)
+    if (definition) insertCopy(definition, 40)
+  }, [getCopy, insertCopy, selection])
 
   function applyLayout() {
     commitGraph((graph) => {
@@ -413,8 +466,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     )
     if (errors.length > 0) {
       setDialog({ kind: 'validation', issues: errors })
-      setSelection(null)
-      setPortFocus(null)
+      clearSelection()
       showBottom()
       updateRoute({ bottom: 'issues' })
       return null
@@ -525,8 +577,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
           if (activeDraftContext.current !== draftContext) return
         }
         setDialog({ kind: 'validation', issues: decision.issues })
-        setSelection(null)
-        setPortFocus(null)
+        clearSelection()
         showBottom()
         if (savedId && (!pipelineId || pipelineId === 'new')) {
           loadedPipelineId.current = savedId
@@ -803,7 +854,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     const field = issue.field_path?.[0]
     setIssueFocus({ block: issue.block, field: typeof field === 'string' ? field : null })
     setRightOpen(true)
-  }, [currentGraph])
+  }, [currentGraph, setSelection])
 
   function newPipeline(nextName: string) {
     switchPipeline('new', () => {
@@ -847,11 +898,10 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     })
   }, [commitGraph])
 
-  const select = useCallback((next: CanvasSelection) => {
+  const select = useCallback((next: CanvasElement | null) => {
     setSelection(next)
-    setPortFocus(null)
-    setIssueFocus(null)
-  }, [])
+    clearIssueFocus()
+  }, [setSelection, clearIssueFocus])
 
   function clearSelection() {
     select(null)
@@ -868,6 +918,26 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       if (target instanceof Element && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return
       const modifier = event.metaKey || event.ctrlKey
       const key = event.key.toLowerCase()
+      if (!dialog && modifier && !event.altKey && !event.shiftKey && !currentGraph.current.nodes.some((node) => node.dragging)) {
+        const hasBlocks = selection.some((element) => element.kind === 'node')
+        if (key === 'c' && hasBlocks && !window.getSelection()?.toString()) {
+          event.preventDefault()
+          copyCanvasElements(selection)
+          return
+        }
+        const copied = clipboard.current
+        if (key === 'v' && copied) {
+          event.preventDefault()
+          insertCopy(copied.definition, copied.offset)
+          copied.offset += 40
+          return
+        }
+        if (key === 'd' && hasBlocks) {
+          event.preventDefault()
+          duplicateSelection()
+          return
+        }
+      }
       if (modifier && key === 'k') { event.preventDefault(); setDialog({ kind: 'command' }); return }
       if (!dialog && modifier && !event.altKey && (key === 'z' || key === 'y')) {
         event.preventDefault()
@@ -882,11 +952,11 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       if (modifier && event.shiftKey && key === 'm') { event.preventDefault(); showBottom(); updateRoute({ bottom: 'issues' }); return }
       if (key === '?' && !modifier) { event.preventDefault(); setDialog({ kind: 'shortcuts' }); return }
       if (key === 'escape' && !modifier && !dialog) {
-        if (selection) { setSelection(null); setPortFocus(null) }
+        if (selection.length) clearSelection()
         else if (bottomOpen) setBottomOpen(false)
         return
       }
-      if ((key === 'delete' || key === 'backspace') && !modifier && selection && !dialog) {
+      if ((key === 'delete' || key === 'backspace') && !modifier && selection.length && !dialog && !currentGraph.current.nodes.some((node) => node.dragging)) {
         event.preventDefault()
         removeSelection()
       }
@@ -960,7 +1030,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     addBlock,
     updateConfig,
     removeSelection,
-    removeCanvasElement,
+    removeCanvasElements,
+    copyCanvasElements,
     duplicateSelection,
     applyLayout,
     undoCanvas: () => changeHistory('undo'),

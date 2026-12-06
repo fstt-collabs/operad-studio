@@ -20,7 +20,7 @@ export function BlockNode({ id, data, selected }: NodeProps<CanvasNode>) {
     <div
       className={cn(
         'w-56 rounded-xl border border-border bg-card shadow-sm transition-colors duration-150 hover:border-foreground/30',
-        selected && 'border-primary/60 hover:border-primary/60',
+        selected && 'border-primary ring-1 ring-primary/40 hover:border-primary',
       )}
     >
       <div className="flex h-13 items-center gap-2.5 px-3">
