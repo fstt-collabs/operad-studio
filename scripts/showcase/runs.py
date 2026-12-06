@@ -111,3 +111,23 @@ class ExampleRuns:
                 if result is not None:
                     return result
         return None
+
+
+    def complete(
+        self, saved: PipelineDetail, wired: WiredPipeline, example: Example
+    ) -> CompletedExample:
+        previous = self._previous(saved, wired, example)
+        if previous is not None:
+            return previous
+        run_id = self.supervisor.start(
+            wired, project_id=saved.project_id, pipeline_id=saved.id, definition=saved.definition
+        )
+        run = _wait_for_run(self.store, run_id)
+        result = self._matching_result(run, example)
+        if result is None:
+            errors = ", ".join(block.error for block in run.blocks if block.error)
+            raise ShowcaseError(
+                f"{saved.name}: run {run_id} ended as {run.status} "
+                f"without the expected {example.status} result. {errors}"
+            )
+        return result
