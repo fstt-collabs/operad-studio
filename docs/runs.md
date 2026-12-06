@@ -34,6 +34,8 @@ Routes read from the supervisor stored on `app.state`, so there is no global run
 
 By default the app runs one pipeline at a time, with one block executing at a time in that pipeline. `OPERAD_STUDIO_MAX_RUN_WORKERS` can raise the number of simultaneous pipelines. Each run occupies a supervisor pool slot from worker launch through process exit and cleanup. The API persists a run and returns its id without waiting for a slot. Runs awaiting capacity have status `pending` (shown as **Queued** in the workspace) and take no worker process. The pool takes runs from the queue in submission order as slots become available.
 
+Both execution limits can be changed in Settings and take effect after restarting the app. `OPERAD_STUDIO_MAX_RUN_WORKERS` supplies the default until a limit is saved. The dialog stores execution limits, theme, and canvas preferences in `<config>/settings.json`.
+
 ## Worker process
 
 `operad_studio.runs.pipeline_process.start_pipeline(spec)` starts a daemon process using `forkserver` where available and `spawn` otherwise. `PipelineProcessSpec` carries only picklable data — the run id, wired pipeline, project id, and store roots — and the child rebuilds its runner registry, `BlockContext`, and recorder from it, writing progress straight to SQLite. Runners loaded in that process must therefore be importable module-level callables; `RunSupervisor(isolate=False)` keeps the in-process path for custom runners that cannot be spawned, such as locally defined lambdas in tests.

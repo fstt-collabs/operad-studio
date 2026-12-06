@@ -1,3 +1,5 @@
+import { useLayoutEffect } from 'react'
+import { useAppSettings } from '@/lib/preferences'
 import { useRoute } from './router'
 import { LandingShell } from '../components/layout/LandingShell'
 import { ProjectsView } from '../components/projects/ProjectsView'
@@ -6,6 +8,18 @@ import { buttonVariants } from '../components/ui/button'
 
 export default function App() {
   const route = useRoute()
+  const theme = useAppSettings().data?.theme ?? 'system'
+
+  useLayoutEffect(() => {
+    const system = window.matchMedia('(prefers-color-scheme: dark)')
+    const applyTheme = () => {
+      document.documentElement.classList.toggle('dark', theme === 'system' ? system.matches : theme === 'dark')
+    }
+    applyTheme()
+    if (theme !== 'system') return
+    system.addEventListener('change', applyTheme)
+    return () => system.removeEventListener('change', applyTheme)
+  }, [theme])
 
   if (route.name === 'projects') {
     return <LandingShell><ProjectsView /></LandingShell>
