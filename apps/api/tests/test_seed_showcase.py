@@ -215,3 +215,11 @@ def test_repeatable_port_results_follow_slot_order_and_prefix(seeded_home: Path)
 def test_short_timer_preserves_its_input(seeded_home: Path) -> None:
     timer = block_record(seeded_home, "Quick pass-through timer", "timer")
     assert json.loads(timer["outputs"]) == {"value": 42}
+
+
+def test_prediction_export_keeps_inputs_and_adds_a_prediction(seeded_home: Path) -> None:
+    with (seeded_home / "outputs" / "showcase-energy-predictions.csv").open(newline="") as file:
+        predictions = list(csv.DictReader(file))
+    assert len(predictions) == 12
+    assert set(predictions[0]) == {"temperature", "hours", "energy", "estimated_energy"}
+    assert abs(float(predictions[0]["estimated_energy"]) - 22) < 6
