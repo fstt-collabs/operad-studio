@@ -429,6 +429,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             2,
             id="input_identity_includes_the_run",
         ),
+        pytest.param(
+            "UPDATE run_inputs SET checksum = NULL WHERE run_id = 'run'",
+            "SELECT checksum FROM run_inputs WHERE run_id = 'run'",
+            None,
+            id="input_checksum_can_be_unknown",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
