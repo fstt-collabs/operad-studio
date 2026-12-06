@@ -11,6 +11,8 @@ import sys
 from pathlib import Path
 
 from operad_studio.api.config import get_settings
+from operad_studio.paths import find_repo_root, get_paths
+from sqlalchemy.engine import make_url
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -20,17 +22,30 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    settings = get_settings()
-    if not settings.is_sqlite:
-        print("db-wipe only supports SQLite databases", file=sys.stderr)
-        return 1
-    raw = settings.database_url.removeprefix("sqlite:///")
-    if not raw or raw == ":memory:" or raw.startswith("file:"):
-        print("db-wipe needs a file-backed SQLite database", file=sys.stderr)
+    root = find_repo_root()
+    if root is None:
+        print("db-wipe requires a source checkout", file=sys.stderr)
         return 1
 
-    path = Path(raw).expanduser().resolve()
-    targets = [path, Path(f"{path}-wal"), Path(f"{path}-shm")]
+    dev_home = root / ".operad-dev"
+    path = dev_home / "data" / "app.db"
+    url = make_url(get_settings().database_url)
+    targets = [path, Path(f"{path}-wal"), Path(f"{path}-shm"), Path(f"{path}-journal")]
+    if (
+        get_paths().home != dev_home
+        or url.get_backend_name() != "sqlite"
+        or url.query
+        or not url.database
+        or Path(url.database).expanduser().resolve() != path
+        or any(target.resolve() != target for target in targets)
+    ):
+        print(
+            f"db-wipe requires an isolated development home at {dev_home} "
+            "with its default database path",
+            file=sys.stderr,
+        )
+        return 1
+
     existing = [target for target in targets if target.is_file()]
     if not existing:
         print(f"no database to wipe at {path}")
