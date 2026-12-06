@@ -54,3 +54,26 @@ def test_wipe_refuses_database_override(
 
     assert db_wipe.main(["--yes"]) == 1
     assert database.is_file()
+
+
+def test_wipe_requires_confirmation(
+    development_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = development_home / "data" / "app.db"
+    database.touch()
+    monkeypatch.setattr("builtins.input", lambda _: "no")
+
+    assert db_wipe.main([]) == 1
+    assert database.is_file()
+
+
+def test_wipe_missing_database_is_a_no_op(development_home: Path) -> None:
+    assert db_wipe.main(["--yes"]) == 0
+
+
+@pytest.mark.parametrize("url", ["postgresql://localhost/operad", "sqlite:///:memory:"])
+def test_wipe_refuses_non_file_urls(
+    development_home: Path, monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    monkeypatch.setattr(db_wipe, "get_settings", lambda: Settings(database_url=url))
+    assert db_wipe.main(["--yes"]) == 1
