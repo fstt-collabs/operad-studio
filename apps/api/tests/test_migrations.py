@@ -404,6 +404,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             "UNIQUE constraint failed",
             id="snapshot_is_unique_per_run",
         ),
+        pytest.param(
+            "INSERT INTO run_inputs VALUES ('run', 'file', 'file', 'second')",
+            None,
+            "UNIQUE constraint failed",
+            id="input_identity_is_unique_within_a_snapshot",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
