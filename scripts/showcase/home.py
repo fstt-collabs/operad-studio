@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
-from contextlib import contextmanager
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
 
@@ -12,7 +12,16 @@ from operad_studio.paths import get_paths, load_env_files
 
 _MARKER = ".operad-showcase-owner"
 _SIGNATURE = b"Operad Studio development showcase v1\n"
-_APP_DIRECTORIES = ("data", "projects", "models", "outputs", "cache", "logs", "config", "tools")
+_APP_DIRECTORIES = (
+    "data",
+    "projects",
+    "models",
+    "outputs",
+    "cache",
+    "logs",
+    "config",
+    "tools",
+)
 
 
 class ShowcaseError(RuntimeError):
@@ -29,7 +38,9 @@ def _claim(home: Path) -> Path:
         except FileExistsError:
             pass  # Another invocation is claiming the same home.
     if marker.is_symlink() or not marker.is_file() or marker.read_bytes() != _SIGNATURE:
-        raise ShowcaseError(f"Use an empty showcase directory or an existing showcase home: {home}")
+        raise ShowcaseError(
+            f"Use an empty showcase directory or an existing showcase home: {home}"
+        )
     return marker
 
 
@@ -53,7 +64,9 @@ def _check_contents(home: Path) -> None:
         for name in (*subdirs, *files):
             child = directory / name
             if child.is_symlink() or child.is_junction():
-                raise ShowcaseError(f"Showcase files must stay within the showcase home: {child}")
+                raise ShowcaseError(
+                    f"Showcase files must stay within the showcase home: {child}"
+                )
         for name in files:
             child = directory / name
             if child.stat().st_nlink > 1:
@@ -66,9 +79,13 @@ def showcase_home(target: Path) -> Iterator[Path]:
     absolute = Path(os.path.abspath(target.expanduser()))
     load_env_files()
     if get_paths().home == absolute and not (absolute / _MARKER).is_file():
-        raise ShowcaseError(f"Choose a separate showcase directory outside your app home: {absolute}")
+        raise ShowcaseError(
+            f"Choose a separate showcase directory outside your app home: {absolute}"
+        )
     if absolute.resolve() != absolute:
-        raise ShowcaseError(f"Showcase directory must not use a symbolic link: {absolute}")
+        raise ShowcaseError(
+            f"Showcase directory must not use a symbolic link: {absolute}"
+        )
     marker = _claim(absolute)
     with marker.open("r+b") as handle:
         _lock(handle)
