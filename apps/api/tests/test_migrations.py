@@ -320,6 +320,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             0,
             id="run_deletion_removes_input_records",
         ),
+        pytest.param(
+            "DELETE FROM pipeline_runs WHERE id = 'run'",
+            "SELECT run_id FROM artifact_metadata WHERE id = 'artifact'",
+            None,
+            id="run_deletion_preserves_artifacts",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
