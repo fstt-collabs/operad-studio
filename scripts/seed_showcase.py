@@ -195,6 +195,39 @@ def seed_delivery(showcase: Showcase) -> None:
     showcase.run(showcase.pipeline(project, scale))
 
 
+def seed_test_blocks(showcase: Showcase) -> None:
+    project = showcase.project("Test blocks")
+    ordered = PipelineDefinition(
+        name="Collect numbers with a prefix",
+        blocks=(
+            block("first", "test.number", 0, value=12),
+            block("second", "test.number", 0, 160, value=34),
+            block("prefix", "test.number", 0, 320, value=99),
+            block("collect", "test.collect_numbers", 320, 160),
+        ),
+        links=(
+            link("first", "value", "collect", "values", "first"),
+            link("second", "value", "collect", "values", "second"),
+            link("prefix", "value", "collect", "prefix"),
+        ),
+    )
+    showcase.run(showcase.pipeline(project, ordered))
+    for seconds in (5, 30):
+        timer = PipelineDefinition(
+            name=f"{seconds}-second pass-through timer",
+            blocks=(
+                block("number", "test.number", 0, value=42),
+                block("timer", "test.sleep", 320, seconds=seconds),
+                block("collect", "test.collect_numbers", 640),
+            ),
+            links=(
+                link("number", "value", "timer", "value"),
+                link("timer", "value", "collect", "values", "first"),
+            ),
+        )
+        showcase.pipeline(project, timer)
+
+
 def seed(client: TestClient) -> None:
     showcase = Showcase(client)
     energy = showcase.project("Energy analysis")
@@ -259,6 +292,10 @@ def seed(client: TestClient) -> None:
         )
         if wired:
             showcase.run(pipeline, "failed")
+
+    seed_test_blocks(showcase)
+    for index in range(1, 17):
+        showcase.project(f"Empty {index:02}")
 
 
 def main() -> None:
