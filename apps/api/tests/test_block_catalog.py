@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from operad_studio.api.config import get_settings
 from operad_studio.api.main import app
 from operad_studio.blocks import ANY, BlockDefinition, BlockRegistry, Port, builtin_registry
 from operad_studio.migrations.runner import migrate
@@ -100,6 +101,13 @@ def test_catalog_lists_registered_blocks_sorted_by_id(client: TestClient) -> Non
 
     assert response.status_code == 200
     assert [block["id"] for block in response.json()] == _BUILTIN_IDS
+
+
+def test_catalog_excludes_the_test_category_by_default(client: TestClient) -> None:
+    blocks = client.get("/api/blocks").json()
+    assert blocks
+    assert all(block["category"] != "Test" for block in blocks)
+    assert all(not block["hidden_from_library"] for block in blocks)
 
 
 def test_catalog_entry_describes_ports_and_config(client: TestClient) -> None:
