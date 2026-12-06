@@ -14,7 +14,7 @@ from operad_studio.blocks.context import BlockContext
 from operad_studio.pipelines import PipelineExecutor, PipelineManager
 from operad_studio.runs.supervisor import RunSupervisor
 
-from scripts.showcase import defective, delivery, empty, energy, test_blocks
+from scripts.showcase import defective, delivery, empty, energy, iris, test_blocks
 from scripts.showcase.examples import Example
 from scripts.showcase.home import ShowcaseError
 from scripts.showcase.reconcile import Records
@@ -77,16 +77,28 @@ def _energy_project(showcase: Showcase) -> None:
     showcase.save(
         project, energy.predict(data, fit.artifacts[("fit", "sklearn.model")])
     )
+    for example in (
+        energy.trends(data),
+        energy.high_consumption(data),
+        energy.cross_validated(data),
+    ):
+        showcase.save(project, example)
 
 
 def _delivery_project(showcase: Showcase) -> None:
     project = showcase.records.project(delivery.NAME)
     data = showcase.records.file(project, delivery.FILE_NAME, delivery.CSV)
+    iris_data = showcase.records.file(project, iris.FILE_NAME, iris.csv_bytes())
     print(delivery.NAME)
     for example in (
         delivery.prepare(data),
         delivery.classify(data),
         delivery.distribution(data),
+        delivery.route_summary(data),
+        delivery.tree_evaluation(data),
+        iris.classify(iris_data),
+        iris.visualize(iris_data),
+        iris.export_features(iris_data),
     ):
         showcase.save(project, example)
 
@@ -100,6 +112,8 @@ def _errors_project(showcase: Showcase) -> None:
         defective.incompatible_connection,
         defective.unknown_target,
         defective.unknown_column,
+        defective.unknown_filter_column,
+        defective.empty_chart,
     ):
         showcase.save(project, factory(data))
 
@@ -111,6 +125,9 @@ def _test_project(showcase: Showcase) -> None:
         test_blocks.ordered_numbers(),
         test_blocks.quick_timer(),
         test_blocks.manual_timer(),
+        test_blocks.mock_etl(),
+        test_blocks.batch_numbers(),
+        test_blocks.chained_timers(),
     ):
         showcase.save(project, example)
 

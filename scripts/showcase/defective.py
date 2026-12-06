@@ -68,3 +68,49 @@ def unknown_column(file_id: str) -> Example:
         status=RunStatus.FAILED,
         error_contains="missing_column",
     )
+
+
+def unknown_filter_column(file_id: str) -> Example:
+    return Example(
+        pipeline(
+            "Unknown filter column",
+            (
+                csv_source(file_id),
+                node(
+                    "filter",
+                    "data.filter_rows",
+                    1,
+                    column="missing_column",
+                    operation="eq",
+                    value=1,
+                ),
+            ),
+            wire("source.data", "filter.data"),
+        ),
+        status=RunStatus.FAILED,
+        error_contains="missing_column",
+    )
+
+
+def empty_chart(file_id: str) -> Example:
+    return Example(
+        pipeline(
+            "Chart an empty result",
+            (
+                csv_source(file_id),
+                node(
+                    "filter",
+                    "data.filter_rows",
+                    1,
+                    column="energy",
+                    operation="gt",
+                    value=1000,
+                ),
+                node("histogram", "viz.histogram", 2, column="energy"),
+            ),
+            wire("source.data", "filter.data"),
+            wire("filter.data", "histogram.data"),
+        ),
+        status=RunStatus.FAILED,
+        error_contains="empty dataset",
+    )

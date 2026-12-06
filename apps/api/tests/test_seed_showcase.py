@@ -73,10 +73,10 @@ def test_empty_projects_have_no_related_records(seeded_home: Path, table: str) -
 @pytest.mark.parametrize(
     ("project", "count"),
     [
-        ("Seed: Energy analysis", 3),
-        ("Seed: Delivery analysis", 3),
-        ("Seed: Pipeline errors", 4),
-        ("Seed: Test blocks", 3),
+        ("Seed: Energy analysis", 6),
+        ("Seed: Delivery analysis", 8),
+        ("Seed: Pipeline errors", 6),
+        ("Seed: Test blocks", 6),
     ],
 )
 def test_substantive_pipeline_counts(seeded_home: Path, project: str, count: int) -> None:
@@ -145,16 +145,29 @@ def test_home_environment_points_at_the_target_instead_of_real_data(
         ("Energy overview", ["succeeded"]),
         ("Evaluate an energy predictor", ["succeeded"]),
         ("Reuse the energy predictor", ["succeeded"]),
+        ("Energy trends and correlations", ["succeeded"]),
+        ("Inspect high-consumption readings", ["succeeded"]),
+        ("Cross-validate an energy model", ["succeeded"]),
         ("Scale delivery features", ["succeeded"]),
         ("Classify late deliveries", ["succeeded"]),
         ("Delivery distance distribution", ["succeeded"]),
+        ("Summarize delivery routes", ["succeeded"]),
+        ("Evaluate a delivery decision tree", ["succeeded"]),
+        ("Classify Iris species", ["succeeded"]),
+        ("Explore Iris measurements", ["succeeded"]),
+        ("Export selected Iris features", ["succeeded"]),
         ("Missing required connection", []),
         ("Incompatible connection", []),
         ("Unknown training target", ["failed"]),
         ("Unknown chart column", ["failed"]),
+        ("Unknown filter column", ["failed"]),
+        ("Chart an empty result", ["failed"]),
         ("Collect ordered numbers", ["succeeded"]),
         ("Quick pass-through timer", ["succeeded"]),
         ("Long timer for cancellation", []),
+        ("Mock source transform and sink", ["succeeded"]),
+        ("Collect a batch of measurements", ["succeeded"]),
+        ("Chain timer stages", ["succeeded"]),
     ],
 )
 def test_pipeline_run_history(seeded_home: Path, pipeline: str, statuses: list[str]) -> None:
@@ -178,6 +191,17 @@ def test_pipeline_run_history(seeded_home: Path, pipeline: str, statuses: list[s
         ("Classify late deliveries", "fit", "sklearn.model"),
         ("Classify late deliveries", "matrix", "plot"),
         ("Delivery distance distribution", "histogram", "plot"),
+        ("Energy trends and correlations", "line", "plot"),
+        ("Energy trends and correlations", "correlation", "plot"),
+        ("Inspect high-consumption readings", "box", "plot"),
+        ("Cross-validate an energy model", "fit", "sklearn.model"),
+        ("Cross-validate an energy model", "residuals", "plot"),
+        ("Summarize delivery routes", "chart", "plot"),
+        ("Evaluate a delivery decision tree", "fit", "sklearn.model"),
+        ("Evaluate a delivery decision tree", "importance", "plot"),
+        ("Classify Iris species", "forest", "sklearn.model"),
+        ("Classify Iris species", "matrix", "plot"),
+        ("Explore Iris measurements", "correlation", "plot"),
     ],
 )
 def test_run_artifact_has_matching_bytes(
@@ -242,6 +266,28 @@ def test_transform_export_changes_features_but_keeps_labels(seeded_home: Path) -
         assert abs(sum(float(row[column]) for row in rows)) < 1e-8
 
 
+def test_iris_export_contains_selected_real_dataset_features(seeded_home: Path) -> None:
+    with (seeded_home / "outputs" / "showcase-iris-features.csv").open(newline="") as file:
+        rows = list(csv.DictReader(file))
+    assert len(rows) == 150
+    assert set(rows[0]) == {"sepal length (cm)", "petal length (cm)", "target"}
+    assert rows[0] == {
+        "sepal length (cm)": "5.1",
+        "petal length (cm)": "1.4",
+        "target": "setosa",
+    }
+
+
+def test_iris_dataset_is_stored_in_the_delivery_project(seeded_home: Path) -> None:
+    rows = query(
+        seeded_home,
+        """SELECT file.name FROM data_files AS file
+           JOIN projects AS project ON project.id = file.project_id
+           WHERE project.name = 'Seed: Delivery analysis'""",
+    )
+    assert {row["name"] for row in rows} == {"deliveries.csv", "iris.csv"}
+
+
 def test_reused_model_is_recorded_as_a_run_input(seeded_home: Path) -> None:
     rows = query(
         seeded_home,
@@ -266,7 +312,7 @@ def test_seed_runs_store_their_graph_and_block_versions(seeded_home: Path) -> No
            JOIN pipelines AS pipeline ON pipeline.id = run.pipeline_id
            LEFT JOIN run_snapshots AS snapshot ON snapshot.run_id = run.id""",
     )
-    assert len(rows) == 10
+    assert len(rows) == 23
     for row in rows:
         definition = json.loads(row["definition"])
         assert definition == json.loads(row["saved"])

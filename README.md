@@ -164,19 +164,17 @@ just seed-showcase --serve
 
 Omit `--serve` to seed the database and exit. The default home is `.operad-showcase` in the checkout. Pass `--home <directory>` to use a separate empty directory or reopen one created by this command. The showcase has its own database, files, outputs, and settings. Reruns reuse matching records and run history. Stop the showcase server before discarding its home.
 
-The showcase contains 20 projects:
+The seed creates 20 projects:
 
-- **Seed: Energy analysis** explores charts, evaluates a regression model on a held-out set, and reuses the saved model to export predictions.
-- **Seed: Delivery analysis** scales features, evaluates a classifier, and includes a distance histogram.
-- **Seed: Pipeline errors** has two invalid drafts and two valid graphs with recorded runtime failures.
-- **Seed: Test blocks** has ordered repeatable inputs, a completed short timer, and a 30-second timer to start or cancel manually.
+- **Seed: Energy analysis** has six pipelines for charting, filtering and sampling, regression evaluation, model reuse, and residual analysis.
+- **Seed: Delivery analysis** has eight pipelines for feature scaling and encoding, classification, route aggregation, visualization, and export. It includes scikit-learn's bundled 150-row Iris dataset for real classification and exploration examples.
+- **Seed: Pipeline errors** has six pipelines covering invalid drafts and distinct runtime failures.
+- **Seed: Test blocks** has six pipelines for mock ETL, repeatable inputs, and timer composition, including a 30-second timer to start or cancel manually.
 - **Seed: Empty 01–16** fill the rest of the first projects page and continue onto the second.
 
-The Test category is hidden from the block library and quick commands by default. Saved pipelines using Test blocks can still open and run. For local development or browser tests, set `OPERAD_STUDIO_SHOW_TEST_BLOCKS=true` before starting the API. For the showcase, use `just seed-showcase --serve --show-test-blocks`.
+The Test category is hidden from the block library and quick commands by default. Saved pipelines using Test blocks can still open and run. For local development or browser tests, set `OPERAD_STUDIO_SHOW_TEST_BLOCKS=true` before starting the API. Use `just seed-showcase --serve --show-test-blocks` to expose them in the launched showcase.
 
-To try queueing and cancellation, start the 30-second timer on two copies of the pipeline with the default one-worker setting. Cancel the queued run or stop the running one to let the next run start.
-
-The equivalent command without Just is `uv run --project apps/api python -m scripts.seed_showcase --serve`. In Docker, run it from the dev service with `--host 0.0.0.0` instead of starting a second Vite or API process on the same ports. Use `--api-port` and `--web-port` to start a second native session on different ports.
+The equivalent command without Just is `uv run --project apps/api python -m scripts.seed_showcase --serve`.
 
 ### Checks
 
