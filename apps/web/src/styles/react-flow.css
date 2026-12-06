@@ -18,6 +18,8 @@
   --xy-edge-stroke: color-mix(in srgb, var(--muted-foreground) 65%, transparent);
   --xy-edge-stroke-width: 2;
   --xy-edge-stroke-selected: var(--primary);
+  --xy-selection-background-color: color-mix(in srgb, var(--primary) 10%, transparent);
+  --xy-selection-border: 1px solid color-mix(in srgb, var(--primary) 55%, transparent);
   --xy-connectionline-stroke: var(--primary);
   --xy-connectionline-stroke-width: 2;
   /* Flat theme: React Flow's controls and nodes rely on borders, not shadows. */
@@ -55,9 +57,22 @@
 }
 
 .react-flow__edge:hover .react-flow__edge-path,
+.react-flow__edge.selected .react-flow__edge-path,
 .react-flow__edge.slot-highlight .react-flow__edge-path {
   stroke: var(--primary);
   stroke-width: 3;
+}
+
+/* After marquee selection, show only the same item highlights as Shift-click. */
+.react-flow .react-flow__nodesselection-rect {
+  background: none;
+  border: 0;
+  pointer-events: none;
+}
+
+.react-flow .react-flow__pane.selection,
+.react-flow .react-flow__pane.selection::before {
+  cursor: crosshair;
 }
 
 @keyframes pipeline-dash-flow {
