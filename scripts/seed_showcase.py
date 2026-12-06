@@ -96,10 +96,25 @@ class Showcase:
                 return pipeline_id
         return self.api("POST", path, body)["id"]
 
-    def run(self, pipeline: str, expected: str = "succeeded") -> str:
+    def previous_run(self, pipeline: str, expected: str) -> str | None:
+        # User-created runs of edited drafts can also be linked to this pipeline.
+        definition = self.api("GET", f"/pipelines/{pipeline}")["definition"]
         for record in self.api("GET", f"/runs?pipeline_id={pipeline}&limit=500"):
-            if record["status"] == expected:
-                return record["id"]
+            if record["status"] != expected:
+                continue
+            run_id = record["id"]
+            response = self.client.get(f"/api/runs/{run_id}/snapshot")
+            if response.status_code == 404:
+                continue
+            response.raise_for_status()
+            if response.json()["definition"] == definition:
+                return run_id
+        return None
+
+    def run(self, pipeline: str, expected: str = "succeeded") -> str:
+        previous = self.previous_run(pipeline, expected)
+        if previous is not None:
+            return previous
         run_id = self.api("POST", "/runs", {"pipeline_id": pipeline})["run_id"]
         deadline = time.monotonic() + 60
         while (record := self.api("GET", f"/runs/{run_id}"))["status"] in {
