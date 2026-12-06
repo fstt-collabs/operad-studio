@@ -75,8 +75,10 @@ export function CommandDialog({ context, blocks, onOpenPipeline, onOpenFile, onO
 
   function choose(entry: CommandEntry | undefined) {
     if (!entry) return
-    entry.run()
+    // Close first: several commands open a dialog of their own, and closing
+    // afterwards would overwrite it.
     onClose()
+    entry.run()
   }
 
   const groups = entries.reduce<Map<string, Array<{ entry: CommandEntry; index: number }>>>((map, entry, index) => {
