@@ -164,9 +164,22 @@ uv run --project apps/api python scripts/seed_showcase.py
 
 This development-only command migrates and seeds the dedicated `.operad-dev/showcase` app home. It uses that home's own database, files, and artifacts even when your shell points Operad Studio at a different home. Add `--serve` to open the seeded dataset with the development API and frontend. Stop that showcase server before reseeding.
 
-The showcase contains 20 projects labelled `Seed:`. Energy analysis and Delivery time have successful runs with charts and models, including an example that reuses a saved model and exports predictions. Pipeline errors has a saved invalid draft and examples with failed runs. Test blocks includes ordered repeatable inputs and two pass-through timers you can start and cancel from the UI. The seeder saves the timers without starting them. The 16 empty projects fill out the projects list so it spans two pages.
+If the regular development server is already running on the default ports, start the showcase on another pair:
 
-Rerunning the command reuses the seeded records. To start over with a fresh showcase, stop its server and remove only the disposable `.operad-dev/showcase` directory.
+```bash
+uv run --project apps/api python scripts/seed_showcase.py --serve --api-port 8001 --web-port 5174
+```
+
+The project list has 20 entries labelled `Seed:`. The 16 empty projects leave four entries on page two. Use the substantive projects to exercise these flows:
+
+| Project | What to try |
+| --- | --- |
+| Energy analysis | Open the completed overview run and inspect the chart artifact. |
+| Delivery time | Open the training run for its evaluation metrics. The prediction pipeline loads the saved model and writes `delivery-predictions.csv` under the showcase's `outputs` directory. |
+| Pipeline errors | Open the missing-connection or incompatible-wiring draft to inspect validation issues. Open one of the failed runs to see which column the block expected. |
+| Test blocks | Inspect the collection run and its ordered result. With one run worker, start the 30-second timer twice to see a running job and a queued job, then cancel them. |
+
+The seeder saves the timers without starting them. Rerunning the command reuses the seeded records. If a showcase data file has changed and you want the original fixture back, stop the showcase server and remove only the disposable `.operad-dev/showcase` directory before reseeding.
 
 ### Checks
 
