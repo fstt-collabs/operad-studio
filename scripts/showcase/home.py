@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 from operad_studio.paths import get_paths, load_env_files
 
@@ -110,7 +111,11 @@ def configure_showcase(home: Path) -> None:
             del os.environ[key]
     os.environ.update(overrides)
     paths = get_paths()
-    database = make_url(paths.database_url)
+    message = f"Cannot represent the showcase database path in a SQLite URL: {paths.db_file}"
+    try:
+        database = make_url(paths.database_url)
+    except ArgumentError as error:
+        raise ShowcaseError(message) from error
     if database.query or database.database != paths.db_file.as_posix():
-        raise ShowcaseError(f"Cannot represent the showcase database path in a SQLite URL: {paths.db_file}")
+        raise ShowcaseError(message)
     os.environ["DATABASE_URL"] = paths.database_url
