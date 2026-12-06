@@ -1,0 +1,20 @@
+"""Drafts that fail to validate and valid graphs that fail at runtime."""
+
+from operad_studio.pipelines.errors import IncompatiblePortTypeError, MissingRequiredInputError
+from operad_studio.status import RunStatus
+
+from scripts.showcase.examples import Example
+from scripts.showcase.graphs import csv_source, node, pipeline, wire
+
+NAME = "Seed: Pipeline errors"
+
+
+def missing_connection(file_id: str) -> Example:
+    return Example(
+        pipeline(
+            "Missing required connection",
+            (csv_source(file_id), node("fit", "model.train", 1, target="energy")),
+        ),
+        status=None,
+        invalid=MissingRequiredInputError,
+    )
