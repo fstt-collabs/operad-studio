@@ -398,6 +398,12 @@ def populated_baseline(database: Engine, request: pytest.FixtureRequest):
             1,
             id="artifact_can_be_created_without_a_run",
         ),
+        pytest.param(
+            "INSERT INTO run_snapshots VALUES ('run', '{}', '{}')",
+            None,
+            "UNIQUE constraint failed",
+            id="snapshot_is_unique_per_run",
+        ),
     ],
 )
 def test_baseline_constraints_and_references(
