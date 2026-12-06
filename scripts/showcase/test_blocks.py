@@ -1,0 +1,23 @@
+"""Repeatable ports and cancellable timers for exercising the editor."""
+
+from scripts.showcase.examples import Example
+from scripts.showcase.graphs import node, pipeline, wire
+
+NAME = "Seed: Test blocks"
+
+
+def ordered_numbers() -> Example:
+    return Example(
+        pipeline(
+            "Collect ordered numbers",
+            (
+                node("first", "test.number", 0, value=2),
+                node("second", "test.number", 0, 1, value=7),
+                node("prefix", "test.number", 0, 2, value=100),
+                node("collector", "test.collect_numbers", 1, 1),
+            ),
+            wire("second.value", "collector.values", slot="slot_a"),
+            wire("first.value", "collector.values", slot="slot_b"),
+            wire("prefix.value", "collector.prefix"),
+        ),
+    )
