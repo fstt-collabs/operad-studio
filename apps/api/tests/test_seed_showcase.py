@@ -1,0 +1,132 @@
+import os
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from scripts import seed_showcase
+from scripts.seed_showcase import Showcase, seed
+
+from operad_studio.migrations.runner import migrate
+from operad_studio.paths import get_paths, sqlite_url
+
+
+def test_showcase_ignores_existing_home_and_overrides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user_home = tmp_path / "user"
+    user_home.mkdir()
+    user_db = user_home / "app.db"
+    user_db.write_bytes(b"existing database")
+    checkout = tmp_path / "checkout"
+    monkeypatch.setattr(seed_showcase, "find_repo_root", lambda: checkout)
+    monkeypatch.setenv("OPERAD_STUDIO_HOME", str(user_home))
+    monkeypatch.setenv("OPERAD_STUDIO_DATA_DIR", str(user_home))
+    monkeypatch.setenv("OPERAD_STUDIO_OUTPUTS_DIR", str(user_home))
+    monkeypatch.setenv("DATABASE_URL", sqlite_url(user_db))
+
+    home = seed_showcase.configure_showcase()
+    assert home == checkout / ".operad-dev" / "showcase"
+    paths = get_paths().ensure()
+    assert paths.home == home
+    assert paths.data == home / "data"
+    assert paths.outputs == home / "outputs"
+    assert os.environ["DATABASE_URL"] == sqlite_url(paths.db_file)
+    assert list(user_home.iterdir()) == [user_db]
+    assert user_db.read_bytes() == b"existing database"
+
+
+@pytest.fixture(scope="module")
+def migrated_showcase_schema() -> None:
+    migrate()
+
+
+@pytest.mark.usefixtures("migrated_showcase_schema")
+def test_showcase_contents_and_reruns(client: TestClient) -> None:
+    showcase = Showcase(client)
+
+    def projects():
+        return {
+            project["name"]: project["id"]
+            for project in showcase.api("GET", "/projects")
+            if project["name"].startswith("Seed: ")
+        }
+
+    try:
+        seed(client)
+        seeded = projects()
+        empty_names = {f"Seed: Empty {index:02}" for index in range(1, 17)}
+        working_names = {"Seed: Energy analysis", "Seed: Delivery time"}
+        assert set(seeded) == empty_names | working_names | {
+            "Seed: Pipeline errors",
+            "Seed: Test blocks",
+        }
+
+        def snapshot():
+            contents = {}
+            for name, project_id in seeded.items():
+                project_path = f"/projects/{project_id}"
+                pipelines = showcase.api("GET", f"{project_path}/pipelines")
+                files = showcase.api("GET", f"{project_path}/data-files")
+                contents[name] = (
+                    files,
+                    {
+                        pipeline["name"]: (
+                            showcase.api("GET", f"/pipelines/{pipeline['id']}"),
+                            showcase.api("GET", f"/runs?pipeline_id={pipeline['id']}"),
+                        )
+                        for pipeline in pipelines
+                    },
+                )
+            return contents
+
+        before = snapshot()
+        for name, (files, pipelines) in before.items():
+            if name in empty_names:
+                assert not files and not pipelines
+                continue
+            assert len(pipelines) >= 3
+            for title, (detail, runs) in pipelines.items():
+                definition = detail["definition"]
+                report = showcase.api("POST", "/pipelines/validate", definition)
+                if title == "Missing connection":
+                    assert report["valid"] is False
+                    assert any(
+                        item["code"] == "missing_required_input" for item in report["issues"]
+                    )
+                    assert not runs
+                elif title.endswith("pass-through timer"):
+                    assert report["valid"] is True
+                    assert not runs
+                else:
+                    assert report["valid"] is True
+                    expected = "failed" if name == "Seed: Pipeline errors" else "succeeded"
+                    assert [run["status"] for run in runs] == [expected]
+
+        export = get_paths().outputs / "delivery-predictions.csv"
+        assert export.read_text(encoding="utf-8").splitlines()[0] == (
+            "distance,stops,minutes,prediction"
+        )
+
+        delivery = before["Seed: Delivery time"][1]
+        train = delivery["Train and evaluate a delivery model"][1][0]
+        artifacts = showcase.api("GET", f"/runs/{train['id']}/artifacts")
+        models = {artifact["id"] for artifact in artifacts if artifact["kind"] == "sklearn.model"}
+        prediction = delivery["Predict with the saved delivery model"][0]["definition"]
+        assert (
+            next(b for b in prediction["blocks"] if b["block"] == "artifact.load")["config"][
+                "artifact_id"
+            ]
+            in models
+        )
+        repeatable = before["Seed: Test blocks"][1]["Collect numbers with a prefix"][0]
+        assert [
+            (edge["target"]["port"], edge["target"].get("slot"))
+            for edge in repeatable["definition"]["links"]
+        ] == [("values", "first"), ("values", "second"), ("prefix", None)]
+
+        seed(client)
+        assert projects() == seeded
+        assert snapshot() == before
+    finally:
+        for project_id in projects().values():
+            client.delete(f"/api/projects/{project_id}").raise_for_status()
