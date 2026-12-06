@@ -1,6 +1,6 @@
 # Data files
 
-A project can own data files: CSVs, models, or any other bytes a user wants to keep with their work. Revision `0005_data_file_schema` records each file in the `data_files` table, while the contents stay on disk at `<home>/data/files/<project_id>/<id>`. The implementation lives in `operad_studio.api.data_file_store`; see the [database schema](database.md#data-file-schema).
+A project can own data files: CSVs, models, or any other bytes a user wants to keep with their work. Operad Studio records each file in the `data_files` table, while the contents stay on disk at `<home>/data/files/<project_id>/<id>`. The implementation lives in `operad_studio.api.data_file_store`; see the [database schema](database.md#data-file-schema).
 
 ## Adding and reading
 
