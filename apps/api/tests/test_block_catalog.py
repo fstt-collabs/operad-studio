@@ -64,6 +64,7 @@ _BUILTIN_IDS = [
     "source",
     "test.collect_numbers",
     "test.number",
+    "test.sleep",
     "transform",
     "viz.bar",
     "viz.box",
