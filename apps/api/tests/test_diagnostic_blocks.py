@@ -374,3 +374,18 @@ def test_feature_importance_rejects_models_without_importances_or_coefficients(
         diagnostics.run_feature_importance(
             config={}, inputs={"model": Model(object())}, context=context, log=lambda _: None
         )
+
+
+def test_feature_importance_supports_pipeline_models(
+    context: BlockContext, plotted_axes: list[Axes]
+) -> None:
+    x = pd.DataFrame({"a": [0.0, 1.0, 2.0, 3.0], "b": [0.0, 1.0, 0.0, 1.0]})
+    pipeline = make_pipeline(StandardScaler(), LinearRegression()).fit(x, [0.0, 1.0, 2.0, 3.0])
+
+    diagnostics.run_feature_importance(
+        config={}, inputs={"model": Model(pipeline)}, context=context, log=lambda _: None
+    )
+
+    ax = plotted_axes[0]
+    assert len(ax.get_yticklabels()) == 2
+    assert ax.get_xlabel() == "Absolute coefficient"
