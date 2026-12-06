@@ -7,8 +7,8 @@ import type {
   PipelineDefinition,
   RunStatus,
 } from '../api/types'
-import { areTypesCompatible } from './blocks'
-import { stableJson } from './json'
+import { areTypesCompatible } from './blocks.ts'
+import { stableJson } from './json.ts'
 
 export type PipelineNodeData = {
   definition: BlockDefinition
@@ -57,26 +57,61 @@ export function createNode(
   }
 }
 
+/** Stand-in for a block the current catalog no longer contains.
+
+ * Kept on the canvas (with ports synthesized from its links) so its config
+ * and wiring survive a round-trip instead of being silently dropped. */
+function placeholderDefinition(instanceId: string, blockId: string, links: Link[]): BlockDefinition {
+  const ports = (pick: (link: Link) => { block: string; port: string; slot?: string | null }) => {
+    const byName = new Map<string, BlockDefinition['inputs'][number]>()
+    for (const link of links) {
+      const ref = pick(link)
+      if (ref.block !== instanceId || byName.has(ref.port)) continue
+      byName.set(ref.port, {
+        name: ref.port,
+        data_type: { kind: 'any' },
+        required: false,
+        ...(ref.slot ? { repeatable: true } : {}),
+      })
+    }
+    return [...byName.values()]
+  }
+  return {
+    id: blockId,
+    name: blockId,
+    version: 'unknown',
+    description: 'This block is not in the current catalog.',
+    category: 'Unknown',
+    inputs: ports((link) => link.target),
+    outputs: ports((link) => link.source),
+    config_schema: { type: 'object', properties: {} },
+  }
+}
+
 export function definitionToGraph(
   definition: PipelineDefinition,
   definitions: BlockDefinition[],
 ): { nodes: CanvasNode[]; edges: Edge[] } {
   const byId = new Map(definitions.map((item) => [item.id, item]))
   const positioned = definition.blocks.every((block) => block.position != null)
-  const nodes = definition.blocks.flatMap((block, index) => {
-    const found = byId.get(block.block)
-    return found ? [createNode(block, found, index)] : []
-  })
-  const edges: Edge[] = definition.links.map((link) => ({
-    id: link.target.slot
+  const nodes = definition.blocks.map((block, index) =>
+    createNode(block, byId.get(block.block) ?? placeholderDefinition(block.id, block.block, definition.links), index))
+  const seenEdgeIds = new Map<string, number>()
+  const edges: Edge[] = definition.links.map((link) => {
+    const baseId = link.target.slot
       ? `slot:${link.target.block}:${link.target.port}:${link.target.slot}`
-      : `${link.source.block}:${link.source.port}->${link.target.block}:${link.target.port}`,
-    source: link.source.block,
-    sourceHandle: `out:${link.source.port}`,
-    target: link.target.block,
-    targetHandle: `in:${link.target.port}`,
-    data: link.target.slot ? { slot: link.target.slot } : undefined,
-  }))
+      : `${link.source.block}:${link.source.port}->${link.target.block}:${link.target.port}`
+    const count = (seenEdgeIds.get(baseId) ?? 0) + 1
+    seenEdgeIds.set(baseId, count)
+    return {
+      id: count > 1 ? `${baseId}#${count}` : baseId,
+      source: link.source.block,
+      sourceHandle: `out:${link.source.port}`,
+      target: link.target.block,
+      targetHandle: `in:${link.target.port}`,
+      data: link.target.slot ? { slot: link.target.slot } : undefined,
+    }
+  })
   if (positioned) return { nodes, edges }
   const positions = layoutGraph(nodes, edges)
   return {
@@ -113,10 +148,24 @@ export function graphToDefinition(name: string, nodes: CanvasNode[], edges: Edge
 }
 
 export function samePipelineGraph(left: PipelineDefinition, right: PipelineDefinition): boolean {
-  const serialize = (definition: PipelineDefinition) => stableJson({
-    blocks: definition.blocks.map(({ id, block, config }) => ({ id, block, config })),
-    links: definition.links,
-  })
+  const serialize = (definition: PipelineDefinition) => {
+    const blocks = definition.blocks
+      .map(({ id, block, config }) => ({ id, block, config }))
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    // Link order is semantic only within a repeatable input, so stable-sort
+    // by target (and source for plain links) while keeping the relative
+    // order of repeatable links to the same target untouched.
+    const links = definition.links
+      .map((link) => ({
+        group: link.target.slot
+          ? `repeatable:${link.target.block}:${link.target.port}`
+          : `link:${link.target.block}:${link.target.port}:${link.source.block}:${link.source.port}`,
+        link,
+      }))
+      .sort((a, b) => (a.group < b.group ? -1 : a.group > b.group ? 1 : 0))
+      .map(({ link }) => link)
+    return stableJson({ blocks, links })
+  }
   return serialize(left) === serialize(right)
 }
 
