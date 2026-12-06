@@ -1,6 +1,9 @@
 """Drafts that fail to validate and valid graphs that fail at runtime."""
 
-from operad_studio.pipelines.errors import IncompatiblePortTypeError, MissingRequiredInputError
+from operad_studio.pipelines.errors import (
+    IncompatiblePortTypeError,
+    MissingRequiredInputError,
+)
 from operad_studio.status import RunStatus
 
 from scripts.showcase.examples import Example
@@ -41,7 +44,10 @@ def unknown_target(file_id: str) -> Example:
     return Example(
         pipeline(
             "Unknown training target",
-            (csv_source(file_id), node("fit", "model.train", 1, target="missing_target")),
+            (
+                csv_source(file_id),
+                node("fit", "model.train", 1, target="missing_target"),
+            ),
             wire("source.data", "fit.data"),
         ),
         status=RunStatus.FAILED,
@@ -53,7 +59,10 @@ def unknown_column(file_id: str) -> Example:
     return Example(
         pipeline(
             "Unknown chart column",
-            (csv_source(file_id), node("histogram", "viz.histogram", 1, column="missing_column")),
+            (
+                csv_source(file_id),
+                node("histogram", "viz.histogram", 1, column="missing_column"),
+            ),
             wire("source.data", "histogram.data"),
         ),
         status=RunStatus.FAILED,
