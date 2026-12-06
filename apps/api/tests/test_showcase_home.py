@@ -34,3 +34,11 @@ def test_lock_is_released_when_seeding_raises(tmp_path: Path) -> None:
         raise RuntimeError("induced error")
     with showcase_home(target) as home:
         assert home == target
+
+
+def test_forged_marker_is_rejected(tmp_path: Path) -> None:
+    marker = tmp_path / ".operad-showcase-owner"
+    marker.write_bytes(b"not the showcase format")
+    with pytest.raises(ShowcaseError, match="ownership marker is invalid"), showcase_home(tmp_path):
+        pytest.fail("Invalid marker authorized writing")
+    assert marker.read_bytes() == b"not the showcase format"
