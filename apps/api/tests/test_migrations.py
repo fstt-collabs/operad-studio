@@ -1,4 +1,5 @@
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from alembic import command
@@ -99,3 +100,22 @@ def test_unknown_revision_is_preserved(database: Engine) -> None:
         runner.migrate()
     with database.connect() as connection:
         assert MigrationContext.configure(connection).get_current_heads() == ("other_revision",)
+
+
+def test_failed_migration_rolls_back_schema(
+    database: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    upgrade = command.upgrade
+
+    def failing_upgrade(*args, **kwargs) -> None:
+        upgrade(*args, **kwargs)
+        raise RuntimeError("migration failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(command, "upgrade", Mock(side_effect=failing_upgrade))
+        with pytest.raises(RuntimeError, match="migration failed"):
+            runner.migrate()
+
+    assert inspect(database).get_table_names() == []
+    runner.migrate()
+    assert_schema(database)
