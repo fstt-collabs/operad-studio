@@ -126,6 +126,16 @@ def test_catalog_opt_in_includes_test_blocks(
     assert not any(block["hidden_from_library"] for block in blocks)
 
 
+def test_catalog_filter_uses_category_instead_of_ids(
+    registry: BlockRegistry, client: TestClient
+) -> None:
+    registry.register(BlockDefinition(id="plugin.hidden", name="Hidden", version="1", category="Test"))
+    registry.register(BlockDefinition(id="test.visible", name="Visible", version="1"))
+    ids = {block["id"] for block in client.get("/api/blocks").json()}
+    assert "plugin.hidden" not in ids
+    assert "test.visible" in ids
+
+
 def test_catalog_entry_describes_ports_and_config(client: TestClient) -> None:
     blocks = client.get("/api/blocks", params={"include_hidden": True}).json()
     source = next(block for block in blocks if block["id"] == "source")
