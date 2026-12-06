@@ -223,3 +223,12 @@ def test_prediction_export_keeps_inputs_and_adds_a_prediction(seeded_home: Path)
     assert len(predictions) == 12
     assert set(predictions[0]) == {"temperature", "hours", "energy", "estimated_energy"}
     assert abs(float(predictions[0]["estimated_energy"]) - 22) < 6
+
+
+def test_transform_export_changes_features_but_keeps_labels(seeded_home: Path) -> None:
+    with (seeded_home / "outputs" / "showcase-deliveries-scaled.csv").open(newline="") as file:
+        rows = list(csv.DictReader(file))
+    assert len(rows) == 12
+    assert {row["late"] for row in rows} == {"0", "1"}
+    for column in ("distance_km", "load_kg"):
+        assert abs(sum(float(row[column]) for row in rows)) < 1e-8
