@@ -117,6 +117,15 @@ def test_catalog_marks_hidden_definitions_for_graph_consumers(client: TestClient
     }
 
 
+def test_catalog_opt_in_includes_test_blocks(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "show_test_blocks", True)
+    blocks = client.get("/api/blocks").json()
+    assert [block["id"] for block in blocks] == _BUILTIN_IDS
+    assert not any(block["hidden_from_library"] for block in blocks)
+
+
 def test_catalog_entry_describes_ports_and_config(client: TestClient) -> None:
     blocks = client.get("/api/blocks", params={"include_hidden": True}).json()
     source = next(block for block in blocks if block["id"] == "source")
