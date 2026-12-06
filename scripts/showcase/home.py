@@ -78,7 +78,10 @@ def showcase_home(target: Path) -> Iterator[Path]:
     """Reserve a showcase home while it is being seeded."""
     absolute = Path(os.path.abspath(target.expanduser()))
     load_env_files()
-    if get_paths().home == absolute and not (absolute / _MARKER).is_file():
+    configured_home = get_paths().home.resolve()
+    if absolute.is_relative_to(configured_home) and (
+        absolute != configured_home or not (absolute / _MARKER).is_file()
+    ):
         raise ShowcaseError(
             f"Choose a separate showcase directory outside your app home: {absolute}"
         )
