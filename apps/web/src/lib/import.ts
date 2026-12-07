@@ -72,6 +72,7 @@ export function parsePipelineDefinition(text: string, blocks: BlockDefinition[])
     return { id, block, config, position }
   })
 
+  const byId = new Map(instances.map((instance) => [instance.id, instance]))
   const slots = new Set<string>()
   const seenLinks = new Set<string>()
   const occupiedInputs = new Set<string>()
@@ -88,8 +89,8 @@ export function parsePipelineDefinition(text: string, blocks: BlockDefinition[])
     if (link.source.block === link.target.block) {
       throw new Error(`${label} connects block "${link.source.block}" to itself.`)
     }
-    const source = instances.find((instance) => instance.id === link.source.block)
-    const target = instances.find((instance) => instance.id === link.target.block)
+    const source = byId.get(link.source.block)
+    const target = byId.get(link.target.block)
     const output = source && catalog.get(source.block)?.outputs.find((port) => port.name === link.source.port)
     if (!output) {
       throw new Error(`${label} references unknown output "${link.source.port}" on "${source?.block}".`)
@@ -130,18 +131,20 @@ export function parsePipelineDefinition(text: string, blocks: BlockDefinition[])
   })
 
   const successors = new Map<string, string[]>(instances.map((instance) => [instance.id, []]))
-  for (const link of links) successors.get(link.source.block)?.push(link.target.block)
-  const visiting = new Set<string>()
-  const visited = new Set<string>()
-  const visit = (id: string) => {
-    if (visited.has(id)) return
-    if (visiting.has(id)) throw new Error(`Links form a cycle involving block "${id}".`)
-    visiting.add(id)
-    for (const next of successors.get(id) ?? []) visit(next)
-    visiting.delete(id)
-    visited.add(id)
+  const incoming = new Map(instances.map(({ id }) => [id, 0]))
+  for (const { source, target } of links) {
+    successors.get(source.block)?.push(target.block)
+    incoming.set(target.block, (incoming.get(target.block) ?? 0) + 1)
   }
-  for (const id of successors.keys()) visit(id)
+  const ready = instances.filter(({ id }) => incoming.get(id) === 0).map(({ id }) => id)
+  for (const id of ready) {
+    for (const next of successors.get(id) ?? []) {
+      const remaining = (incoming.get(next) ?? 0) - 1
+      incoming.set(next, remaining)
+      if (remaining === 0) ready.push(next)
+    }
+  }
+  if (ready.length !== instances.length) throw new Error('Links form a cycle.')
 
   return { name, blocks: instances, links }
 }
