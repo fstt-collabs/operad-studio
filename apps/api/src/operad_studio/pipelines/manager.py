@@ -342,6 +342,21 @@ def _validate_config(
                 failure.issue = issue
                 raise failure from error
             issues.append(issue)
+        return
+    if issues is not None:
+        # Draft validation warns about misspelled keys that would otherwise
+        # be silently ignored; strict parsing stays tolerant so legacy
+        # definitions with retired keys still run.
+        for key in sorted(set(instance.config) - set(model.model_fields)):
+            issues.append(
+                ValidationIssue(
+                    code="unknown_block_config_key",
+                    message=f"unknown configuration key {key!r} will be ignored",
+                    severity="warning",
+                    block=instance.id,
+                    field_path=(key,),
+                )
+            )
 
 
 def _problem(

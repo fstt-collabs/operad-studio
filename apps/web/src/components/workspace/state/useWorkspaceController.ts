@@ -82,7 +82,11 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     ? contextQuery.data?.runs.filter((item) => item.pipeline_id === savedPipelineId) ?? []
     : [], [contextQuery.data?.runs, savedPipelineId])
   const rememberedRunId = rememberedRuns.get(JSON.stringify([projectId, savedPipelineId]))
-  const selectedRunId = runId ?? (savedPipelineId ? rememberedRunId : undefined)
+  // A ?run= parameter naming a run outside this pipeline (or unknown) must
+  // not blank the workspace; fall back to the remembered/latest run.
+  const urlRunCandidates = savedPipelineId ? pipelineRuns : contextQuery.data?.runs ?? []
+  const urlRunId = runId && urlRunCandidates.some((item) => item.id === runId) ? runId : undefined
+  const selectedRunId = urlRunId ?? (savedPipelineId ? rememberedRunId : undefined)
     ?? pipelineRuns.find((item) => isActiveStatus(item.status))?.id ?? pipelineRuns[0]?.id ?? null
   const live = useLiveRun(selectedRunId)
 
@@ -250,16 +254,24 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     else toast.success(text, options)
   }, [])
   const queryClient = useQueryClient()
+  const edgeStyleSaving = useRef(false)
   const toggleEdgeStyle = useCallback(() => {
-    if (!appSettings) return
+    // Serialize toggles: a late failure must not roll back over a newer,
+    // already-saved choice.
+    if (!appSettings || edgeStyleSaving.current) return
+    edgeStyleSaving.current = true
     const previous = appSettings
     const edge_style: EdgeStyle = previous.edge_style === 'bezier' ? 'orthogonal' : 'bezier'
     const next = { ...previous, edge_style }
     queryClient.setQueryData(settingsQueryKey, next)
-    void api.settings.update(next).catch((error: unknown) => {
-      queryClient.setQueryData(settingsQueryKey, previous)
-      showNotice('error', errorMessage(error, 'Could not save connection style.'), 'connection-style')
-    })
+    void api.settings.update(next)
+      .catch((error: unknown) => {
+        if (sameJsonValue(queryClient.getQueryData(settingsQueryKey), next)) {
+          queryClient.setQueryData(settingsQueryKey, previous)
+        }
+        showNotice('error', errorMessage(error, 'Could not save connection style.'), 'connection-style')
+      })
+      .finally(() => { edgeStyleSaving.current = false })
   }, [appSettings, queryClient, showNotice])
 
   useEffect(() => {
@@ -269,10 +281,18 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     return () => window.removeEventListener('beforeunload', handler)
   }, [dirty])
 
+  const recentlyDeletedPipeline = useRef<string | null>(null)
   useEffect(() => {
     if (!context || pipelineId) return
-    if (context.pipelines.length === 0) return
-    window.location.hash = workspaceHash(projectId, { pipeline: context.pipelines[0].id, run: runId, bottom: activeBottomTab })
+    const deletedId = recentlyDeletedPipeline.current
+    if (deletedId && !context.pipelines.some((item) => item.id === deletedId)) {
+      recentlyDeletedPipeline.current = null
+    }
+    // The context can still be the pre-delete cache; never auto-open the
+    // pipeline that was just deleted.
+    const next = context.pipelines.find((item) => item.id !== recentlyDeletedPipeline.current)
+    if (!next) return
+    window.location.hash = workspaceHash(projectId, { pipeline: next.id, run: runId, bottom: activeBottomTab })
   }, [context, pipelineId, projectId, runId, activeBottomTab])
 
   useLayoutEffect(() => {
@@ -511,7 +531,10 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       if (active.projectId === projectId && active.pipelineId === pipelineId &&
           loadedPipelineId.current === (pipelineId ?? 'new')) {
         setSavedSnapshot(JSON.stringify(payload.definition))
-        if (!currentId && redirect && active === draftContext) {
+        // Adopt the new ID even if the draft changed while saving: the
+        // saved snapshot above keeps those edits dirty, but staying on
+        // "new" would create a duplicate on the next save.
+        if (!currentId && redirect) {
           loadedPipelineId.current = saved.id
           updateRoute({ pipeline: saved.id })
         }
@@ -551,6 +574,16 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     }
   }
 
+  function adoptSavedDraft(savedId: string | null) {
+    if (!savedId || savedPipelineId || loadedPipelineId.current !== 'new') return
+    const [path, query] = window.location.hash.split('?')
+    const params = new URLSearchParams(query)
+    if (path !== workspaceHash(projectId, {}) || params.get('pipeline') !== (pipelineId ?? null)) return
+    loadedPipelineId.current = savedId
+    params.set('pipeline', savedId)
+    window.location.hash = `${path}?${params}`
+  }
+
   function reportRunStartFailure(error: unknown, isCurrent: boolean) {
     if (isCurrent && error instanceof ApiError && error.issues.length > 0) {
       setRunRejection({ draft: draftContext, report: { valid: false, issues: error.issues } })
@@ -562,10 +595,16 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }
 
   async function submitRun(saveFirst: boolean, isCurrent: () => boolean) {
+    let savedId: string | null = null
     try {
-      if (isCurrent()) setRunRejection(null)
-      const savedId = saveFirst ? await persistDraft(false, []) : null
+      if (!isCurrent()) return
+      setRunRejection(null)
+      savedId = saveFirst ? await persistDraft(false, []) : null
       if (saveFirst && !savedId) return
+      if (!isCurrent()) {
+        showNotice('error', 'The pipeline changed. Start the run again to check the current draft.')
+        return
+      }
       const started = await startRun.mutateAsync(savedId ? { pipeline_id: savedId } : {
         definition: draft,
         project_id: projectId,
@@ -574,6 +613,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       const destination = savedId ?? savedPipelineId
       if (destination) rememberRun(JSON.stringify([projectId, destination]), started.run_id)
       if (isCurrent()) {
+        // Adopt a just-created pipeline before routing to it, so the load
+        // effect does not treat it as fresh and wipe undo history/selection.
+        if (savedId) loadedPipelineId.current = savedId
         showBottom()
         updateRoute({ pipeline: savedId ?? undefined, run: started.run_id, bottom: 'logs' })
       } else {
@@ -581,6 +623,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       }
     } catch (err) {
       reportRunStartFailure(err, isCurrent())
+    } finally {
+      adoptSavedDraft(savedId)
     }
   }
 
@@ -596,8 +640,10 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
         saveFirst,
       )
       if (decision.kind === 'blocked') {
+        if (!isCurrent()) return
         const savedId = decision.saveDraft ? await persistDraft(false, decision.issues) : null
         if (!isCurrent()) {
+          adoptSavedDraft(savedId)
           showNotice('error', `Run blocked by validation: ${formatName(name)}`, `start-run-${actionKey}`)
           return
         }
@@ -633,7 +679,6 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
         })
         return
       }
-      // Navigation only changes where we show the result. Submit the draft captured at click time.
       await submitRun(saveFirst, isCurrent)
     } catch (err) {
       showNotice('error', `${formatName(name)}: ${errorMessage(err, 'Could not validate the pipeline')}`, `start-run-${actionKey}`)
@@ -674,6 +719,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       onConfirm: async () => {
         await deletePipeline(pipeline.id)
         if (pipeline.id === pipelineId) {
+          recentlyDeletedPipeline.current = pipeline.id
           loadedPipelineId.current = null
           setSavedSnapshot(null)
           updateRoute({ pipeline: null, run: null })
@@ -823,14 +869,15 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }, [pipelineId, projectId, rememberRun, showBottom, switchPipeline, updateRoute])
 
   async function renamePipeline(pipeline: PipelineInfo, nextName: string) {
-    if (pipeline.id === pipelineId) {
-      setName(nextName)
-      await savePipeline.mutateAsync({ id: pipeline.id, data: { name: nextName, definition: draft } })
-      setSavedSnapshot(JSON.stringify({ ...draft, name: nextName }))
-      return
-    }
+    // Always rename against the stored definition: renaming the open
+    // pipeline must not silently persist unsaved canvas edits, and the
+    // local name only changes once the save has succeeded.
     const detail = await api.pipelines.get(pipeline.id)
     await savePipeline.mutateAsync({ id: pipeline.id, data: { name: nextName, definition: detail.definition } })
+    if (pipeline.id === pipelineId) {
+      setName(nextName)
+      setSavedSnapshot(JSON.stringify({ ...detail.definition, name: nextName }))
+    }
   }
 
   const requestDeleteFile = useCallback((file: DataFileInfo) => {

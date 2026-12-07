@@ -8,9 +8,11 @@ from typing import Annotated, Any
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
+from sqlalchemy.exc import IntegrityError
 
 from operad_studio.api.data_file_store import DataFileIntegrityError, DataFileNotFoundError
-from operad_studio.api.pipeline_store import PipelineStore
+from operad_studio.api.pipeline_store import InvalidStoredDefinitionError, PipelineStore
+from operad_studio.api.project_store import ProjectStore
 from operad_studio.api.routers.artifacts import ArtifactStoreDep
 from operad_studio.api.routers.data_files import DataFileStoreDep
 from operad_studio.api.schemas import (
@@ -53,6 +55,11 @@ def _get_pipeline_store(request: Request) -> PipelineStore:
     return store
 
 
+def _get_project_store(request: Request) -> ProjectStore:
+    store: ProjectStore = request.app.state.project_store
+    return store
+
+
 def _get_block_registry(request: Request) -> BlockRegistry:
     registry: BlockRegistry = request.app.state.block_registry
     return registry
@@ -60,6 +67,7 @@ def _get_block_registry(request: Request) -> BlockRegistry:
 
 SupervisorDep = Annotated[RunSupervisor, Depends(_get_supervisor)]
 PipelineStoreDep = Annotated[PipelineStore, Depends(_get_pipeline_store)]
+ProjectStoreDep = Annotated[ProjectStore, Depends(_get_project_store)]
 BlockRegistryDep = Annotated[BlockRegistry, Depends(_get_block_registry)]
 
 
@@ -96,6 +104,7 @@ def start_run(
     body: StartRunRequest,
     supervisor: SupervisorDep,
     store: PipelineStoreDep,
+    projects: ProjectStoreDep,
     registry: BlockRegistryDep,
 ) -> StartedRun:
     """Validate a pipeline and start it in the background.
@@ -107,29 +116,45 @@ def start_run(
     """
     project_id: str | None = None
     pipeline_id = body.pipeline_id
-    if body.pipeline_id is not None:
-        stored = store.get(body.pipeline_id)
-        if stored is None:
-            raise HTTPException(status_code=404, detail=f"unknown pipeline {body.pipeline_id!r}")
-        definition = stored.definition
-        project_id = stored.project_id
-    else:
-        assert body.definition is not None
-        definition = body.definition
-        project_id = body.project_id
-        if body.draft_pipeline_id is not None:
-            stored = store.get(body.draft_pipeline_id)
-            if stored is None or (project_id is not None and project_id != stored.project_id):
-                raise HTTPException(status_code=404, detail="Draft pipeline not found in project")
-            pipeline_id = stored.id
+    try:
+        if body.pipeline_id is not None:
+            stored = store.get(body.pipeline_id)
+            if stored is None:
+                raise HTTPException(
+                    status_code=404, detail=f"unknown pipeline {body.pipeline_id!r}"
+                )
+            definition = stored.definition
             project_id = stored.project_id
+        else:
+            assert body.definition is not None
+            definition = body.definition
+            project_id = body.project_id
+            if body.draft_pipeline_id is not None:
+                stored = store.get(body.draft_pipeline_id)
+                if stored is None or (project_id is not None and project_id != stored.project_id):
+                    raise HTTPException(
+                        status_code=404, detail="Draft pipeline not found in project"
+                    )
+                pipeline_id = stored.id
+                project_id = stored.project_id
+            elif project_id is not None and projects.get(project_id) is None:
+                raise HTTPException(status_code=404, detail=f"unknown project {project_id!r}")
+    except InvalidStoredDefinitionError as error:
+        raise HTTPException(
+            status_code=409, detail="stored pipeline definition is invalid"
+        ) from error
     pipeline = _parse_definition(definition, registry)
-    return StartedRun(
-        run_id=supervisor.start(
+    try:
+        run_id = supervisor.start(
             pipeline, project_id=project_id, pipeline_id=pipeline_id, definition=definition
-        ),
-        status=RunStatus.PENDING,
-    )
+        )
+    except IntegrityError as error:
+        # The project or pipeline was deleted between the checks above and
+        # persisting the run row.
+        raise HTTPException(
+            status_code=404, detail="unknown project or pipeline for this run"
+        ) from error
+    return StartedRun(run_id=run_id, status=RunStatus.PENDING)
 
 
 def _parse_definition(definition: PipelineDefinition, registry: BlockRegistry) -> WiredPipeline:
@@ -154,7 +179,8 @@ def list_runs(
 ) -> list[RunSummary]:
     """List runs, most recently submitted first."""
     return [
-        _summary(record) for record in supervisor.store.list(limit=limit, pipeline_id=pipeline_id)
+        _summary(record)
+        for record in supervisor.store.list_summaries(limit=limit, pipeline_id=pipeline_id)
     ]
 
 
@@ -170,7 +196,10 @@ def get_run(run_id: str, supervisor: SupervisorDep) -> RunDetail:
 @router.get("/runs/{run_id}/snapshot")
 def get_run_snapshot(run_id: str, supervisor: SupervisorDep) -> RunSnapshot:
     """Return the recorded definition, versions, and external inputs."""
-    snapshot = supervisor.store.get_snapshot(run_id)
+    try:
+        snapshot = supervisor.store.get_snapshot(run_id)
+    except InvalidStoredDefinitionError as error:
+        raise HTTPException(status_code=409, detail="stored run snapshot is invalid") from error
     if snapshot is None:
         raise HTTPException(status_code=404, detail="No snapshot was saved for this run")
     return snapshot
@@ -268,7 +297,7 @@ async def stream_run(
     to see them; the polls here are short and indexed.
     """
     store = supervisor.store
-    if supervisor.get(run_id) is None:
+    if await anyio.to_thread.run_sync(supervisor.get, run_id) is None:
         raise HTTPException(status_code=404, detail=f"unknown run {run_id!r}")
     resume = after
     header = request.headers.get("last-event-id")
@@ -280,7 +309,7 @@ async def stream_run(
         last_snapshot: str | None = None
         yield _sse_message("run", {"run_id": run_id, "resumed_after": cursor})
         while True:
-            record = supervisor.get(run_id)
+            record = await anyio.to_thread.run_sync(supervisor.get, run_id)
             if record is None:
                 return
             batch = await anyio.to_thread.run_sync(store.events_after, run_id, cursor)
@@ -325,5 +354,6 @@ def cancel_run(run_id: str, supervisor: SupervisorDep) -> RunSummary:
             raise HTTPException(status_code=404, detail=f"unknown run {run_id!r}")
         raise HTTPException(status_code=409, detail="run is not active")
     record = supervisor.get(run_id)
-    assert record is not None
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"unknown run {run_id!r}")
     return _summary(record)

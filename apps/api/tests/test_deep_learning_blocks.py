@@ -83,6 +83,7 @@ def test_cnn_block_definition() -> None:
         "epochs",
         "learning_rate",
         "batch_size",
+        "random_state",
     }
 
 
@@ -171,6 +172,7 @@ def test_transformer_block_definition() -> None:
         "epochs",
         "learning_rate",
         "batch_size",
+        "random_state",
     }
 
 
@@ -407,3 +409,145 @@ def test_deep_learning_runners_registered() -> None:
     ):
         assert block_id in registry
         assert registry.accepts_log(block_id)
+
+
+def _dl_context(tmp_path: Path, block_id: str = "dl") -> BlockContext:
+    return BlockContext(
+        run_id="run-dl", block_id=block_id, artifacts=ArtifactStore(tmp_path / "artifacts")
+    )
+
+
+def test_cnn_rejects_non_finite_features(tmp_path: Path) -> None:
+    data = _synthetic_regression_data()
+    data.frame.loc[0, "f1"] = float("nan")
+
+    with pytest.raises(ValueError, match="non-finite"):
+        run_cnn_train(
+            config={"target": "y", "task": "regression", "epochs": 1},
+            inputs={"data": data},
+            context=_dl_context(tmp_path),
+            log=lambda _: None,
+        )
+
+
+def test_mlp_rejects_target_as_feature_and_single_class(tmp_path: Path) -> None:
+    data = _synthetic_classification_data()
+    with pytest.raises(ValueError, match="cannot also be a feature"):
+        run_mlp_train(
+            config={
+                "target": "label",
+                "task": "classification",
+                "features": ["f1", "label"],
+                "epochs": 1,
+            },
+            inputs={"data": data},
+            context=_dl_context(tmp_path),
+            log=lambda _: None,
+        )
+
+    single = _synthetic_classification_data()
+    single.frame["label"] = 1
+    with pytest.raises(ValueError, match="at least two classes"):
+        run_mlp_train(
+            config={"target": "label", "task": "classification", "epochs": 1},
+            inputs={"data": single},
+            context=_dl_context(tmp_path),
+            log=lambda _: None,
+        )
+
+
+def test_mlp_rejects_missing_classification_labels(tmp_path: Path) -> None:
+    data = _synthetic_classification_data()
+    data.frame.loc[0, "label"] = float("nan")
+
+    with pytest.raises(ValueError, match="missing values"):
+        run_mlp_train(
+            config={"target": "label", "task": "classification", "epochs": 1},
+            inputs={"data": data},
+            context=_dl_context(tmp_path),
+            log=lambda _: None,
+        )
+
+
+def test_transformer_config_requires_d_model_divisible_by_nhead() -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="divisible"):
+        TransformerTrainConfig.model_validate({"target": "y", "d_model": 65, "nhead": 4})
+
+
+def test_cnn_config_rejects_empty_or_non_positive_channels() -> None:
+    from pydantic import ValidationError
+
+    for channels in ([], [0], [-2]):
+        with pytest.raises(ValidationError):
+            CnnTrainConfig.model_validate({"target": "y", "channels": channels})
+
+
+@pytest.mark.parametrize(
+    ("train", "architecture"),
+    [
+        (run_mlp_train, {"hidden_layers": [8]}),
+        (run_transformer_train, {"d_model": 8, "nhead": 2, "num_layers": 1}),
+    ],
+)
+def test_training_is_reproducible_with_random_state(
+    tmp_path: Path, train: Any, architecture: dict[str, Any]
+) -> None:
+    def weights() -> list[torch.Tensor]:
+        result = train(
+            config={
+                "target": "y",
+                "task": "regression",
+                "epochs": 2,
+                "random_state": 7,
+                **architecture,
+            },
+            inputs={"data": _synthetic_regression_data()},
+            context=_dl_context(tmp_path),
+            log=lambda _: None,
+        )
+        model = result["model"]
+        assert isinstance(model, Model)
+        return [parameter.detach().clone() for parameter in model.estimator.parameters()]
+
+    assert all(torch.equal(left, right) for left, right in zip(weights(), weights(), strict=True))
+
+
+def test_mlp_predict_rejects_model_without_feature_metadata() -> None:
+    import torch.nn as nn
+
+    bare = nn.Sequential(nn.Linear(2, 1))
+    data = Dataset(pd.DataFrame({"f1": [1.0], "f2": [2.0], "y": [3.0]}))
+
+    with pytest.raises(ValueError, match="no training feature metadata"):
+        run_mlp_predict(
+            config={},
+            inputs={"model": Model(bare), "data": data},
+            log=lambda _: None,
+        )
+
+
+def test_mlp_rejects_non_primitive_class_labels(tmp_path: Path) -> None:
+    data = _synthetic_classification_data()
+    data.frame["label"] = pd.to_datetime(data.frame["label"], unit="s")
+
+    with pytest.raises(ValueError, match="unsupported class label"):
+        run_mlp_train(
+            config={"target": "label", "task": "classification", "epochs": 1},
+            inputs={"data": data},
+            context=_dl_context(tmp_path),
+            log=lambda _: None,
+        )
+
+
+def test_load_checkpoint_rejects_incomplete_state_dict(tmp_path: Path) -> None:
+    context = _dl_context(tmp_path)
+    buf = io.BytesIO()
+    torch.save({"state_dict": {}}, buf)
+    ref = context.emit_artifact(buf.getvalue(), kind="torch.checkpoint")
+
+    with pytest.raises(ValueError, match="not a valid deep learning checkpoint"):
+        run_load_checkpoint(
+            config={}, inputs={"checkpoint": ref}, context=context, log=lambda _: None
+        )

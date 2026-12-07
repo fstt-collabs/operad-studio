@@ -134,10 +134,13 @@ def _test_project(showcase: Showcase) -> None:
 
 def seed() -> None:
     with _showcase() as showcase:
+        # Empty projects first: the projects page sorts by recent activity,
+        # so they fill in after the named projects instead of pushing them
+        # onto the second page.
+        for name in empty.NAMES:
+            showcase.records.project(name)
+        print(f"Prepared {len(empty.NAMES)} empty projects")
         _energy_project(showcase)
         _delivery_project(showcase)
         _errors_project(showcase)
         _test_project(showcase)
-        for name in empty.NAMES:
-            showcase.records.project(name)
-        print(f"Prepared {len(empty.NAMES)} empty projects")

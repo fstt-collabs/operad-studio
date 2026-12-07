@@ -27,9 +27,19 @@ type NameDialogProps = {
 
 /** Single-name dialog shared by create/rename flows for projects and pipelines. */
 export function NameDialog(props: NameDialogProps) {
+  const [busy, setBusy] = useState(false)
   return (
-    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent>{props.open && <NameDialogForm {...props} />}</DialogContent>
+    <Dialog
+      open={props.open}
+      onOpenChange={(open) => {
+        // A submit in flight must not be orphaned by an apparent cancel.
+        if (!open && busy) return
+        props.onOpenChange(open)
+      }}
+    >
+      <DialogContent showCloseButton={!busy}>
+        {props.open && <NameDialogForm {...props} busy={busy} setBusy={setBusy} />}
+      </DialogContent>
     </Dialog>
   )
 }
@@ -49,10 +59,11 @@ function NameDialogForm({
   extraFooter,
   closeOnSubmit = true,
   onSubmit,
-}: NameDialogProps) {
+  busy,
+  setBusy,
+}: NameDialogProps & { busy: boolean; setBusy: (busy: boolean) => void }) {
   const id = `${idPrefix}-name`
   const [value, setValue] = useState(initialValue)
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   async function submit(event: FormEvent<HTMLFormElement>) {

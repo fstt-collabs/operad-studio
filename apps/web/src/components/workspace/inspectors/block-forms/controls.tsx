@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { SchemaValue } from '@/lib/blocks'
+import { sameJsonValue } from '@/lib/json'
 import { NONE_VALUE, asArray, asRecord, descriptionText, displayed, parseList, parseUnion, type FieldSpec } from './schema'
 
 export type ControlProps = {
@@ -106,6 +107,15 @@ export function EnumControl({ spec, value, onChange, describedBy }: ControlProps
 }
 
 export function NumberControl({ spec, value, onChange, describedBy }: ControlProps) {
+  // Keep the in-progress text locally so intermediate states like "1." are
+  // not reset by a rerender that commits the same numeric value.
+  const [text, setText] = useState(() => displayed(value))
+  const committed = useRef<unknown>(value)
+  useEffect(() => {
+    if (value === committed.current) return
+    committed.current = value
+    setText(displayed(value))
+  }, [value])
   return (
     <InputGroup>
       <InputGroupInput
@@ -115,13 +125,22 @@ export function NumberControl({ spec, value, onChange, describedBy }: ControlPro
         min={spec.min}
         max={spec.max}
         required={spec.required}
-        value={displayed(value)}
+        value={text}
         aria-describedby={describedBy}
         onChange={(event) => {
-          const text = event.target.value
-          if (text === '') { onChange(spec.nullable ? null : undefined); return }
-          const number = Number(text)
-          if (Number.isFinite(number)) onChange(number)
+          const next = event.target.value
+          setText(next)
+          if (next === '') {
+            const cleared = spec.nullable ? null : undefined
+            committed.current = cleared
+            onChange(cleared)
+            return
+          }
+          const number = Number(next)
+          if (Number.isFinite(number)) {
+            committed.current = number
+            onChange(number)
+          }
         }}
       />
     </InputGroup>
@@ -149,15 +168,28 @@ export function TextControl({ spec, value, onChange, describedBy }: ControlProps
 
 export function UnionControl({ spec, value, onChange, describedBy }: ControlProps) {
   const listId = `field-${spec.key}-options`
+  const [text, setText] = useState(() => displayed(value))
+  const committed = useRef<unknown>(value)
+  useEffect(() => {
+    if (value === committed.current) return
+    committed.current = value
+    setText(displayed(value))
+  }, [value])
   return (
     <>
       <InputGroup>
         <InputGroupInput
           id={`field-${spec.key}`}
           list={spec.choices?.length ? listId : undefined}
-          value={displayed(value)}
+          value={text}
           aria-describedby={describedBy}
-          onChange={(event) => onChange(parseUnion(event.target.value, spec))}
+          onChange={(event) => {
+            const next = event.target.value
+            setText(next)
+            const parsed = parseUnion(next, spec)
+            committed.current = parsed
+            onChange(parsed)
+          }}
         />
       </InputGroup>
       {spec.choices?.length ? (
@@ -206,7 +238,7 @@ function ListControl({ spec, value, onChange, describedBy }: ControlProps) {
       <InputGroupTextarea
         id={`field-${spec.key}`}
         rows={2}
-        value={draft && draft.value === value ? draft.text : asArray(value).join(', ')}
+        value={draft && sameJsonValue(draft.value, value) ? draft.text : asArray(value).join(', ')}
         placeholder="Separate values with commas"
         aria-describedby={describedBy}
         onBlur={() => setDraft(null)}

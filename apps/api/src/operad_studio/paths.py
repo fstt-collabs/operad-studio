@@ -114,7 +114,11 @@ def load_env_files() -> None:
 def sqlite_url(path: Path) -> str:
     """Build a SQLAlchemy SQLite URL from an absolute path."""
 
-    return f"sqlite:///{path.expanduser().resolve().as_posix()}"
+    from sqlalchemy.engine import URL
+
+    return URL.create("sqlite", database=str(path.expanduser().resolve())).render_as_string(
+        hide_password=False
+    )
 
 
 @dataclass(frozen=True)

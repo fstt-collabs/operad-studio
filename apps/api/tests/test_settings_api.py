@@ -1,10 +1,13 @@
 from collections.abc import Iterator
 from pathlib import Path
+from typing import cast
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from operad_studio.api.main import create_app
+from operad_studio.api.settings_store import SettingsStore
 from operad_studio.migrations.runner import migrate
 from operad_studio.paths import get_paths
 
@@ -70,7 +73,7 @@ def test_unreadable_settings_fall_back_to_defaults(
     tmp_path: Path,
     content: bytes,
 ) -> None:
-    store = settings_client.app.state.settings_store
+    store: SettingsStore = cast(FastAPI, settings_client.app).state.settings_store
     store.path = tmp_path / "settings.json"
     store.path.write_bytes(content)
 
@@ -81,7 +84,7 @@ def test_settings_save_errors_are_reported_without_crashing_app(
     settings_client: TestClient,
     tmp_path: Path,
 ) -> None:
-    store = settings_client.app.state.settings_store
+    store: SettingsStore = cast(FastAPI, settings_client.app).state.settings_store
     blocked_parent = tmp_path / "blocked"
     blocked_parent.write_text("not a directory", encoding="utf-8")
     store.path = blocked_parent / "settings.json"

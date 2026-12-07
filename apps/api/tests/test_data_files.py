@@ -1,6 +1,7 @@
 import base64
 from collections.abc import Iterator
 from io import BytesIO
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -283,3 +284,21 @@ def test_invalid_base64_returns_422(client: TestClient, project_id: str) -> None
     )
 
     assert response.status_code == 422
+
+
+def test_save_removes_partial_file_when_the_write_fails(
+    project_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def partial_write(path: Path, data: bytes) -> int:
+        with path.open("wb") as handle:
+            handle.write(b"partial")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_bytes", partial_write)
+    store = DataFileStore()
+
+    with pytest.raises(OSError, match="disk full"):
+        store.save(project_id, "input.csv", b"full contents")
+
+    project_dir = store.root / project_id
+    assert not project_dir.exists() or not list(project_dir.iterdir())

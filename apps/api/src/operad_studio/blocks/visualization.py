@@ -18,6 +18,7 @@ from __future__ import annotations
 import io
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from math import isfinite
 from threading import Lock
 from typing import Any, Literal, cast
 
@@ -250,8 +251,11 @@ def run_histogram(
     _require_columns(frame, [settings.column])
 
     title = settings.title or settings.column
+    values = frame[settings.column].dropna()
+    if values.empty:
+        raise ValueError(f"histogram needs at least one non-missing value in {settings.column!r}")
     with plot_figure() as (fig, ax):
-        ax.hist(frame[settings.column].dropna(), bins=settings.bins)
+        ax.hist(values, bins=settings.bins)
         ax.set_xlabel(settings.column)
         ax.set_ylabel("Count")
         ax.set_title(title)
@@ -291,7 +295,12 @@ def run_box(
             ax.boxplot(data_per_group, tick_labels=groups)
             ax.set_xlabel(settings.group_by)
         else:
-            ax.boxplot(frame[settings.column].dropna().tolist(), tick_labels=[settings.column])
+            values = frame[settings.column].dropna()
+            if values.empty:
+                raise ValueError(
+                    f"box plot needs at least one non-missing value in {settings.column!r}"
+                )
+            ax.boxplot(values.tolist(), tick_labels=[settings.column])
 
         ax.set_ylabel(settings.column)
         ax.set_title(title)
@@ -317,8 +326,11 @@ def run_bar(
     grouped = frame.groupby(settings.x_col)[settings.y_col].mean()
     if not isinstance(grouped, pd.Series):
         raise TypeError("expected grouped aggregation to return a Series")
-    x_labels = [str(k) for k in grouped.index.tolist()]
-    y_heights = [float(v) for v in grouped.tolist()]
+    pairs = [(str(k), float(v)) for k, v in grouped.dropna().items() if isfinite(float(v))]
+    if not pairs:
+        raise ValueError(f"bar chart needs at least one finite value in {settings.y_col!r}")
+    x_labels = [label for label, _ in pairs]
+    y_heights = [height for _, height in pairs]
 
     with plot_figure() as (fig, ax):
         ax.bar(x_labels, y_heights)

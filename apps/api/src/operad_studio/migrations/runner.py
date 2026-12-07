@@ -40,9 +40,7 @@ def migrate() -> None:
             revisions = MigrationContext.configure(connection).get_current_heads()
             if revisions:
                 directory = ScriptDirectory.from_config(config)
-                active_revisions = {
-                    revision.revision for revision in directory.walk_revisions()
-                }
+                active_revisions = {revision.revision for revision in directory.walk_revisions()}
                 unsupported = sorted(set(revisions) - active_revisions)
                 if unsupported:
                     names = ", ".join(repr(revision) for revision in unsupported)

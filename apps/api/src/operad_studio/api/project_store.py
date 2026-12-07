@@ -75,6 +75,14 @@ class ProjectStore:
                 raise DuplicateProjectNameError(stripped) from error
         return ProjectInfo(id=project.id, name=project.name, created_at=as_utc(project.created_at))
 
+    def get(self, project_id: str) -> ProjectInfo | None:
+        """Return a project's stored metadata, or ``None`` if it is unknown."""
+        with self._sessions() as session:
+            row = session.get(Project, project_id)
+            if row is None:
+                return None
+            return ProjectInfo(id=row.id, name=row.name, created_at=as_utc(row.created_at))
+
     def list(self) -> list[ProjectSummary]:
         """Return projects oldest first, with counts and the latest activity.
 

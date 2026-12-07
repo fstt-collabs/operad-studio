@@ -5,13 +5,15 @@ from __future__ import annotations
 import io
 import math
 import time
-from collections.abc import Callable, Mapping
-from typing import Annotated, Any, Literal
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from threading import Lock
+from typing import Annotated, Any, Literal, Self
 
 import pandas as pd
 import torch
 import torch.nn as nn
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike, Port
@@ -56,6 +58,7 @@ class _ProgressLog:
         self._last_epoch = epoch
         self._log(f"epoch {epoch}/{self._total} loss={loss:.4f}")
 
+
 # ---------------------------------------------------------------------------
 # Config models
 # ---------------------------------------------------------------------------
@@ -85,8 +88,13 @@ class MlpTrainConfig(BaseModel):
         description="Activation function applied between hidden layers.",
     )
     epochs: int = Field(default=50, ge=1, description="Number of full passes over the data.")
-    learning_rate: float = Field(default=1e-3, gt=0.0, description="Adam optimiser learning rate.")
+    learning_rate: float = Field(
+        default=1e-3, gt=0.0, allow_inf_nan=False, description="Adam optimiser learning rate."
+    )
     batch_size: int = Field(default=32, ge=1, description="Mini-batch size.")
+    random_state: int | None = Field(
+        default=None, ge=0, le=4294967295, description="Seed for reproducible training."
+    )
 
 
 class MlpPredictConfig(BaseModel):
@@ -111,8 +119,9 @@ class CnnTrainConfig(BaseModel):
         default="classification",
         description="Learning task.",
     )
-    channels: list[int] = Field(
+    channels: list[PositiveInt] = Field(
         default_factory=lambda: [16, 32],
+        min_length=1,
         description="Output channels for each convolution layer.",
     )
     kernel_size: int = Field(
@@ -121,8 +130,13 @@ class CnnTrainConfig(BaseModel):
         description="Kernel size for convolution filters.",
     )
     epochs: int = Field(default=30, ge=1, description="Number of full passes over the data.")
-    learning_rate: float = Field(default=1e-3, gt=0.0, description="Adam optimiser learning rate.")
+    learning_rate: float = Field(
+        default=1e-3, gt=0.0, allow_inf_nan=False, description="Adam optimiser learning rate."
+    )
     batch_size: int = Field(default=32, ge=1, description="Mini-batch size.")
+    random_state: int | None = Field(
+        default=None, ge=0, le=4294967295, description="Seed for reproducible training."
+    )
 
 
 class TransformerTrainConfig(BaseModel):
@@ -143,8 +157,19 @@ class TransformerTrainConfig(BaseModel):
     dim_feedforward: int = Field(default=128, ge=8, description="Dimension of feedforward network.")
     activation: Literal["relu", "gelu"] = Field(default="relu", description="Activation function.")
     epochs: int = Field(default=30, ge=1, description="Number of full passes over the data.")
-    learning_rate: float = Field(default=1e-3, gt=0.0, description="Adam optimiser learning rate.")
+    learning_rate: float = Field(
+        default=1e-3, gt=0.0, allow_inf_nan=False, description="Adam optimiser learning rate."
+    )
     batch_size: int = Field(default=32, ge=1, description="Mini-batch size.")
+    random_state: int | None = Field(
+        default=None, ge=0, le=4294967295, description="Seed for reproducible training."
+    )
+
+    @model_validator(mode="after")
+    def _d_model_divisible_by_nhead(self) -> Self:
+        if self.d_model % self.nhead != 0:
+            raise ValueError("d_model must be divisible by nhead")
+        return self
 
 
 class LoadCheckpointConfig(BaseModel):
@@ -265,19 +290,76 @@ def _require_columns(frame: pd.DataFrame, columns: list[str]) -> None:
         raise ValueError(f"missing columns: {', '.join(missing)}")
 
 
+_PRIMITIVE_LABEL_TYPES = (str, int, float, bool)
+
+
+def _resolve_feature_columns(frame: pd.DataFrame, target: str, features: list[str]) -> list[str]:
+    if features:
+        if len(set(features)) != len(features):
+            raise ValueError("features contain duplicate column names")
+        if target in features:
+            raise ValueError(f"target column {target!r} cannot also be a feature")
+        _require_columns(frame, features)
+        return list(features)
+    return [c for c in frame.select_dtypes(include="number").columns if c != target]
+
+
+def _supported_classes(labels: pd.Series) -> list[Any]:
+    """Class labels that are primitive scalars, so checkpoints can reload them."""
+    if labels.isna().any():
+        raise ValueError("training labels contain missing values")
+    classes = labels.unique().tolist()
+    for label in classes:
+        if not isinstance(label, _PRIMITIVE_LABEL_TYPES) or (
+            isinstance(label, float) and not math.isfinite(label)
+        ):
+            raise ValueError(
+                f"unsupported class label {label!r}; "
+                "labels must be strings, finite numbers, or booleans"
+            )
+    if len(classes) < 2:
+        raise ValueError("classification training requires at least two classes")
+    return sorted(classes, key=lambda label: (isinstance(label, str), label))
+
+
+_TORCH_RNG_LOCK = Lock()
+
+
+@contextmanager
+def _training_rng(random_state: int | None) -> Iterator[torch.Generator]:
+    """Seed CPU model operations in this scope and provide a shuffle generator."""
+    # fork_rng saves and restores process-global state. Parallel blocks
+    # must not initialize a model or run dropout inside another RNG scope.
+    with _TORCH_RNG_LOCK:
+        if random_state is None:
+            seed = int(torch.empty((), dtype=torch.int64).random_().item())
+            yield torch.Generator().manual_seed(seed)
+        else:
+            generator = torch.Generator().manual_seed(random_state)
+            with torch.random.fork_rng(devices=[]):
+                torch.random.set_rng_state(generator.get_state())
+                yield generator
+
+
+def _check_epoch_loss(average: float, epoch: int) -> None:
+    if not math.isfinite(average):
+        raise ValueError(
+            f"training loss became non-finite at epoch {epoch}; "
+            "lower the learning rate or check the features for missing values"
+        )
+
+
 def _tabular_training_data(
     data: Dataset, target: str, features: list[str]
 ) -> tuple[torch.Tensor, pd.Series, list[str]]:
     frame = data.frame
     if not target:
         raise ValueError("target column is required when training on a table")
-    _require_columns(frame, [target, *features])
     if frame.empty:
         raise ValueError("cannot train on an empty dataset")
+    _require_columns(frame, [target])
 
-    feature_cols = features or [
-        c for c in frame.select_dtypes(include="number").columns if c != target
-    ]
+    feature_cols = _resolve_feature_columns(frame, target, features)
     if not feature_cols:
         raise ValueError("no numeric feature columns found")
 
@@ -285,6 +367,7 @@ def _tabular_training_data(
     if not isinstance(labels, pd.Series):
         raise ValueError(f"target column {target!r} must be unique")
     x = frame[feature_cols].to_numpy(dtype="float32").copy()
+    _check_finite(x, "feature matrix")
     return torch.from_numpy(x), labels, feature_cols
 
 
@@ -298,9 +381,7 @@ def _training_targets(
     labels: pd.Series, task: str
 ) -> tuple[torch.Tensor, list[Any], int, nn.Module]:
     if task == "classification":
-        classes = sorted(
-            labels.unique().tolist(), key=lambda label: (isinstance(label, str), label)
-        )
+        classes = _supported_classes(labels)
         label_to_idx = {label: i for i, label in enumerate(classes)}
         targets = torch.tensor([label_to_idx[label] for label in labels], dtype=torch.int64)
         return targets, classes, len(classes), nn.CrossEntropyLoss()
@@ -319,13 +400,14 @@ def _train_batches(
     log: LogSink,
     *,
     attention_mask: torch.Tensor | None = None,
+    generator: torch.Generator | None = None,
 ) -> None:
     optimiser = torch.optim.Adam(net.parameters(), lr=settings.learning_rate)
     n_samples = len(features)
     progress = _ProgressLog(log, total=settings.epochs)
     net.train()
     for epoch in range(settings.epochs):
-        perm = torch.randperm(n_samples)
+        perm = torch.randperm(n_samples, generator=generator)
         epoch_loss = 0.0
         n_batches = 0
         for start in range(0, n_samples, settings.batch_size):
@@ -341,6 +423,7 @@ def _train_batches(
             epoch_loss += loss.item()
             n_batches += 1
         average = epoch_loss / n_batches if n_batches > 0 else math.nan
+        _check_epoch_loss(average, epoch + 1)
         if epoch == settings.epochs - 1:
             progress.always(epoch + 1, average)
         else:
@@ -515,23 +598,19 @@ def run_mlp_train(
 
     # Resolve feature columns.
     _require_columns(frame, [settings.target])
-    if settings.features:
-        feature_cols = settings.features
-        _require_columns(frame, feature_cols)
-    else:
-        feature_cols = [
-            c for c in frame.select_dtypes(include="number").columns if c != settings.target
-        ]
+    feature_cols = _resolve_feature_columns(frame, settings.target, settings.features)
     if not feature_cols:
         raise ValueError("no numeric feature columns found")
 
     x_np = frame[feature_cols].to_numpy(dtype="float32").copy()
     _check_finite(x_np, "feature matrix")
     y_series = frame[settings.target]
+    if not isinstance(y_series, pd.Series):
+        raise ValueError(f"target column {settings.target!r} must be unique")
 
     # Determine output size and loss function.
     if settings.task == "classification":
-        classes: list[Any] = sorted(y_series.unique().tolist())
+        classes: list[Any] = _supported_classes(y_series)
         label_to_idx = {label: i for i, label in enumerate(classes)}
         y_tensor = torch.tensor([label_to_idx[val] for val in y_series], dtype=torch.int64)
         n_outputs = len(classes)
@@ -547,14 +626,15 @@ def run_mlp_train(
     x_tensor = torch.from_numpy(x_np)
     n_samples = len(x_tensor)
 
-    net = _build_net(len(feature_cols), n_outputs, settings.hidden_layers, settings.activation)
+    with _training_rng(settings.random_state) as generator:
+        net = _build_net(len(feature_cols), n_outputs, settings.hidden_layers, settings.activation)
     net.__dict__["n_features"] = len(feature_cols)
     optimiser = torch.optim.Adam(net.parameters(), lr=settings.learning_rate)
 
     net.train()
     progress = _ProgressLog(log, total=settings.epochs)
     for epoch in range(settings.epochs):
-        perm = torch.randperm(n_samples)
+        perm = torch.randperm(n_samples, generator=generator)
         epoch_loss = 0.0
         n_batches = 0
         for start in range(0, n_samples, settings.batch_size):
@@ -569,6 +649,7 @@ def run_mlp_train(
             epoch_loss += loss.item()
             n_batches += 1
         average = epoch_loss / n_batches if n_batches > 0 else math.nan
+        _check_epoch_loss(average, epoch + 1)
         if epoch == settings.epochs - 1:
             progress.always(epoch + 1, average)
         else:
@@ -626,13 +707,14 @@ def run_cnn_train(
 
     n_inputs = len(feature_cols) if image_channels is None else image_channels
     cnn = Cnn1dNet if image_channels is None else Cnn2dNet
-    net = cnn(
-        n_inputs,
-        channels=settings.channels,
-        kernel_size=settings.kernel_size,
-        n_outputs=n_outputs,
-    )
-    _train_batches(net, x_tensor, y_tensor, criterion, settings, log)
+    with _training_rng(settings.random_state) as generator:
+        net = cnn(
+            n_inputs,
+            channels=settings.channels,
+            kernel_size=settings.kernel_size,
+            n_outputs=n_outputs,
+        )
+    _train_batches(net, x_tensor, y_tensor, criterion, settings, log, generator=generator)
 
     _attach_inference_metadata(net, feature_cols=feature_cols, classes=classes, task=settings.task)
     checkpoint: dict[str, Any] = {
@@ -696,17 +778,28 @@ def run_transformer_train(
     y_tensor, classes, n_outputs, criterion = _training_targets(labels, settings.task)
 
     n_inputs = x_tensor.shape[1]
-    net = TransformerNet(
-        n_features=n_inputs,
-        d_model=settings.d_model,
-        nhead=settings.nhead,
-        num_layers=settings.num_layers,
-        dim_feedforward=settings.dim_feedforward,
-        n_outputs=n_outputs,
-        activation=settings.activation,
-        vocabulary_size=vocabulary_size,
-    )
-    _train_batches(net, x_tensor, y_tensor, criterion, settings, log, attention_mask=attention_mask)
+    with _training_rng(settings.random_state) as generator:
+        net = TransformerNet(
+            n_features=n_inputs,
+            d_model=settings.d_model,
+            nhead=settings.nhead,
+            num_layers=settings.num_layers,
+            dim_feedforward=settings.dim_feedforward,
+            n_outputs=n_outputs,
+            activation=settings.activation,
+            vocabulary_size=vocabulary_size,
+        )
+        # Dropout consumes the same CPU RNG as weight initialization.
+        _train_batches(
+            net,
+            x_tensor,
+            y_tensor,
+            criterion,
+            settings,
+            log,
+            attention_mask=attention_mask,
+            generator=generator,
+        )
 
     _attach_inference_metadata(net, feature_cols=feature_cols, classes=classes, task=settings.task)
     checkpoint: dict[str, Any] = {
@@ -733,24 +826,7 @@ def run_transformer_train(
     return {"model": Model(net, artifact=ref), "model_file": ref}
 
 
-def run_load_checkpoint(
-    *,
-    config: Mapping[str, Any],
-    inputs: Mapping[str, Any],
-    context: BlockContext,
-    log: LogSink,
-) -> Mapping[str, Any]:
-    """Restore a neural network Model from a checkpoint artifact."""
-    ref = as_artifact(inputs["checkpoint"])
-    raw_bytes = context.read_artifact(ref)
-    try:
-        checkpoint = torch.load(io.BytesIO(raw_bytes), weights_only=True)
-    except Exception as exc:
-        raise ValueError("artifact is not a valid deep learning checkpoint") from exc
-    if not isinstance(checkpoint, dict) or "state_dict" not in checkpoint:
-        raise ValueError("artifact is not a valid deep learning checkpoint")
-
-    model_type = checkpoint.get("model_type", "mlp")
+def _checkpoint_network(checkpoint: dict[str, Any], model_type: str) -> nn.Module:
     net: nn.Module
     if model_type == "cnn":
         image_channels = checkpoint.get("image_channels")
@@ -782,6 +858,30 @@ def run_load_checkpoint(
             activation=checkpoint.get("activation", "relu"),
         )
 
+    return net
+
+
+def run_load_checkpoint(
+    *,
+    config: Mapping[str, Any],
+    inputs: Mapping[str, Any],
+    context: BlockContext,
+    log: LogSink,
+) -> Mapping[str, Any]:
+    """Restore a neural network Model from a checkpoint artifact."""
+    ref = as_artifact(inputs["checkpoint"])
+    raw_bytes = context.read_artifact(ref)
+    try:
+        checkpoint = torch.load(io.BytesIO(raw_bytes), weights_only=True)
+        if not isinstance(checkpoint, dict) or "state_dict" not in checkpoint:
+            raise ValueError("checkpoint is missing its state dictionary")
+        model_type = checkpoint.get("model_type", "mlp")
+        with _training_rng(0):
+            net = _checkpoint_network(checkpoint, model_type)
+        net.load_state_dict(checkpoint["state_dict"])
+    except Exception as exc:
+        raise ValueError("artifact is not a valid deep learning checkpoint") from exc
+
     net.__dict__["n_features"] = checkpoint.get("n_inputs", len(checkpoint.get("feature_cols", [])))
     _attach_inference_metadata(
         net,
@@ -789,7 +889,6 @@ def run_load_checkpoint(
         classes=checkpoint.get("classes", []),
         task=checkpoint.get("task", ""),
     )
-    net.load_state_dict(checkpoint["state_dict"])
     net.eval()
     log(f"restored {model_type} model from checkpoint {ref.id}")
     return {"model": Model(net, artifact=ref)}
@@ -831,20 +930,17 @@ def run_mlp_predict(
     if feature_cols is not None:
         _require_columns(frame, feature_cols)
     else:
-        # Fallback: infer from n_features or the first Linear layer's weight shape.
-        n_inputs = getattr(net, "n_features", None)
-        if n_inputs is None:
-            first_linear = next((m for m in net.modules() if isinstance(m, nn.Linear)), None)
-            if first_linear is None:
-                raise ValueError("model contains no Linear layer")
-            n_inputs = first_linear.in_features
-        numeric_cols = list(frame.select_dtypes(include="number").columns)
-        if len(numeric_cols) < n_inputs:
+        # Models trained by the training blocks (or restored from their
+        # checkpoints) always carry feature metadata. Guessing features by
+        # position would silently feed the target column to the model.
+        feature_names = getattr(net, "feature_names_in_", None)
+        if feature_names is None:
             raise ValueError(
-                f"model expects {n_inputs} numeric features but dataset has only "
-                f"{len(numeric_cols)}"
+                "model carries no training feature metadata; "
+                "predict with a model produced by a training block"
             )
-        feature_cols = numeric_cols[:n_inputs]
+        feature_cols = [str(name) for name in feature_names]
+        _require_columns(frame, feature_cols)
 
     x_tensor = torch.from_numpy(frame[feature_cols].to_numpy(dtype="float32").copy())
     net.eval()

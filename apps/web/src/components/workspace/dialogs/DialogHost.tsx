@@ -13,6 +13,7 @@ import { DangerButton } from '@/components/common/DangerButton'
 import { NameDialog } from '@/components/common/NameDialog'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import type { CanvasNode } from '@/lib/graph'
+import { isActiveStatus } from '@/lib/run'
 import type { DialogState } from '@/components/workspace/types'
 import { CommandDialog } from './CommandDialog'
 import { ImportDialog } from './ImportDialog'
@@ -53,9 +54,16 @@ export function DialogHost(props: Props) {
   const { dialog, onClose } = props
 
   if (dialog?.kind === 'confirm') {
+    // Re-derive blocking runs from the live context: runs captured when the
+    // dialog opened may have finished or been cancelled since.
+    const snapshotIds = new Set((dialog.activeRuns ?? []).map((run) => run.id))
+    const liveActiveRuns = dialog.activeRuns
+      ? props.context.runs.filter((run) => snapshotIds.has(run.id) && isActiveStatus(run.status))
+      : undefined
     return (
       <WorkspaceConfirm
         {...dialog}
+        activeRuns={liveActiveRuns}
         onCancelRuns={props.onCancelRuns}
         onClose={onClose}
       />

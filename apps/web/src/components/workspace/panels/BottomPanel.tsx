@@ -71,13 +71,13 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
                   {errors > 0 && (
                     <CountPill tone="error" title={`${errors} errors`}>
                       <CircleX aria-hidden className="size-3 shrink-0" />
-                      {errors}
+                      <span>{errors}</span>
                     </CountPill>
                   )}
                   {warnings > 0 && (
                     <CountPill tone="warning" title={`${warnings} warnings`}>
                       <TriangleAlert aria-hidden className="size-3 shrink-0" />
-                      {warnings}
+                      <span>{warnings}</span>
                     </CountPill>
                   )}
                 </span>
@@ -140,7 +140,7 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
             </ScrollArea>
           </TabsContent>
           <TabsContent value="logs" className="min-h-0 overflow-hidden">
-            <RunLog run={run} running={running} live={live} />
+            <RunLog key={run?.id ?? 'none'} run={run} running={running} live={live} />
           </TabsContent>
           <TabsContent value="timeline" className="min-h-0">
             <ScrollArea className="h-full">
