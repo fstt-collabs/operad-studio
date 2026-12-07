@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import suppress
 from copy import copy
 from typing import Any
 
@@ -325,6 +326,12 @@ def run_feature_importance(
         raise ValueError("feature importance requires one finite value per feature")
 
     names = getattr(estimator, "feature_names_in_", None)
+    if isinstance(estimator, Pipeline) and len(estimator.steps) > 1:
+        # Importances describe the final estimator's inputs. Preprocessing
+        # may reorder, remove, or expand the original columns.
+        names = None
+        with suppress(AttributeError, TypeError, ValueError):
+            names = estimator[:-1].get_feature_names_out()
     if names is None:
         names = [f"Feature {index + 1}" for index in range(len(importances))]
     if len(names) != len(importances):

@@ -11,7 +11,7 @@ from matplotlib.patches import Rectangle
 from sklearn.ensemble import VotingClassifier
 from sklearn.linear_model import LinearRegression
 from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import PolynomialFeatures, StandardScaler
 from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
 
@@ -376,16 +376,20 @@ def test_feature_importance_rejects_models_without_importances_or_coefficients(
         )
 
 
+@pytest.mark.parametrize("expand_features", [False, True])
 def test_feature_importance_supports_pipeline_models(
-    context: BlockContext, plotted_axes: list[Axes]
+    context: BlockContext, plotted_axes: list[Axes], expand_features: bool
 ) -> None:
     x = pd.DataFrame({"a": [0.0, 1.0, 2.0, 3.0], "b": [0.0, 1.0, 0.0, 1.0]})
-    pipeline = make_pipeline(StandardScaler(), LinearRegression()).fit(x, [0.0, 1.0, 2.0, 3.0])
+    preprocess = PolynomialFeatures(include_bias=False) if expand_features else StandardScaler()
+    pipeline = make_pipeline(preprocess, LinearRegression()).fit(x, [0.0, 1.0, 2.0, 3.0])
 
     diagnostics.run_feature_importance(
         config={}, inputs={"model": Model(pipeline)}, context=context, log=lambda _: None
     )
 
     ax = plotted_axes[0]
-    assert len(ax.get_yticklabels()) == 2
+    assert {label.get_text() for label in ax.get_yticklabels()} == (
+        {"a", "b", "a^2", "a b", "b^2"} if expand_features else {"a", "b"}
+    )
     assert ax.get_xlabel() == "Absolute coefficient"
