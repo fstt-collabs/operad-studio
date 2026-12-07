@@ -66,7 +66,7 @@ def test_explicit_overrides(monkeypatch, tmp_path: Path) -> None:
 
 
 def test_sqlite_url_quotes_special_characters(tmp_path: Path) -> None:
-    path = tmp_path / "a#b?c" / "app.db"
+    path = tmp_path / "a#b%c" / "app.db"
     path.parent.mkdir()
 
     assert make_url(sqlite_url(path)).database == str(path.resolve())
@@ -75,3 +75,8 @@ def test_sqlite_url_quotes_special_characters(tmp_path: Path) -> None:
     with engine.connect():
         pass
     assert path.is_file()
+
+
+def test_sqlite_url_preserves_question_mark_in_database_name(tmp_path: Path) -> None:
+    path = tmp_path / "a?b.db"
+    assert make_url(sqlite_url(path)).database == str(path.resolve())

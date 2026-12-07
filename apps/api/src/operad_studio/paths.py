@@ -13,8 +13,6 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from sqlalchemy.engine import URL
-
 APP_NAME = "operad-studio"
 
 _ENV_LOADED = False
@@ -115,6 +113,8 @@ def load_env_files() -> None:
 
 def sqlite_url(path: Path) -> str:
     """Build a SQLAlchemy SQLite URL from an absolute path."""
+
+    from sqlalchemy.engine import URL
 
     return URL.create("sqlite", database=str(path.expanduser().resolve())).render_as_string(
         hide_password=False
