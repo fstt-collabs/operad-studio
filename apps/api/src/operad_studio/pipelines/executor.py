@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from itertools import chain
+from math import isfinite
 from traceback import format_exception
 from typing import Any, cast
 
@@ -136,7 +137,7 @@ class PipelineExecutor:
             recorder.finish_block(block_id, status=RunStatus.SKIPPED, error=reason)
             release_successors(block_id)
 
-        def fail(block_id: str, error: Exception) -> None:
+        def fail(block_id: str, error: BaseException) -> None:
             nonlocal status
             if status is RunStatus.SUCCEEDED:
                 status = RunStatus.FAILED
@@ -226,7 +227,11 @@ class PipelineExecutor:
                 produced = task.result()
                 outputs = _collect_outputs(step, produced)
                 recorded = _json_safe(outputs)
-            except Exception as error:  # a runner failure is data, not control flow
+            except BaseException as error:  # a runner failure is data, not control flow
+                # Futures re-raise whatever the worker raised, including
+                # SystemExit/KeyboardInterrupt from a misbehaving runner.
+                # Those are block failures too; swallowing them here keeps
+                # the finally below from recording a succeeded run.
                 fail(block_id, error)
             else:
                 recorder.finish_block(block_id, status=RunStatus.SUCCEEDED, outputs=recorded)
@@ -236,6 +241,7 @@ class PipelineExecutor:
                 )
                 release_successors(block_id)
 
+        completed = False
         try:
             while ready or in_flight:
                 if cancel_requested():
@@ -273,8 +279,9 @@ class PipelineExecutor:
             # no next dispatch boundary, so check once more here.
             if status is RunStatus.SUCCEEDED and cancel_requested():
                 status = RunStatus.CANCELLED
+            completed = True
         finally:
-            recorder.finish_run(status)
+            recorder.finish_run(status if completed else RunStatus.FAILED)
 
         return PipelineRunResult(
             name=pipeline.name,
@@ -312,22 +319,26 @@ def _json_safe(value: Any) -> Any:
     to record.
     """
     if isinstance(value, BaseModel):
-        return value.model_dump(mode="json")
+        return _json_safe(value.model_dump(mode="json"))
     record = getattr(value, "as_record", None)
     if callable(record):
         try:
-            return record()
+            return _json_safe(record())
         except Exception:
             return str(value)
     if isinstance(value, Mapping):
         return {str(key): _json_safe(item) for key, item in value.items()}
     if isinstance(value, (list, tuple, set, frozenset)):
         return [_json_safe(item) for item in value]
-    if value is None or isinstance(value, (str, int, float, bool)):
+    if isinstance(value, float):
+        # Starlette refuses to render non-finite floats, so a recorded NaN
+        # or infinity would poison every later read of this run.
+        return value if isfinite(value) else None
+    if value is None or isinstance(value, (str, int, bool)):
         return value
     return str(value)
 
 
-def _describe(error: Exception) -> str:
+def _describe(error: BaseException) -> str:
     message = str(error)
     return f"{type(error).__name__}: {message}" if message else type(error).__name__

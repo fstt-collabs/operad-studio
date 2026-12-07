@@ -1,4 +1,5 @@
 import type { BlockDefinition, BlockInstance, Link, PipelineDefinition, PortRef } from '../api/types'
+import { areTypesCompatible } from './blocks.ts'
 
 type UnknownRecord = Record<string, unknown>
 
@@ -71,7 +72,10 @@ export function parsePipelineDefinition(text: string, blocks: BlockDefinition[])
     return { id, block, config, position }
   })
 
+  const byId = new Map(instances.map((instance) => [instance.id, instance]))
   const slots = new Set<string>()
+  const seenLinks = new Set<string>()
+  const occupiedInputs = new Set<string>()
   const links: Link[] = parsed.links.map((value, index) => {
     const label = `Link ${index + 1}`
     if (!isRecord(value)) throw new Error(`${label} must be an object.`)
@@ -82,10 +86,14 @@ export function parsePipelineDefinition(text: string, blocks: BlockDefinition[])
     for (const ref of [link.source, link.target]) {
       if (!ids.has(ref.block)) throw new Error(`${label} references missing block "${ref.block}".`)
     }
-    const source = instances.find((instance) => instance.id === link.source.block)
-    const target = instances.find((instance) => instance.id === link.target.block)
-    if (source && !catalog.get(source.block)?.outputs.some((port) => port.name === link.source.port)) {
-      throw new Error(`${label} references unknown output "${link.source.port}" on "${source.block}".`)
+    if (link.source.block === link.target.block) {
+      throw new Error(`${label} connects block "${link.source.block}" to itself.`)
+    }
+    const source = byId.get(link.source.block)
+    const target = byId.get(link.target.block)
+    const output = source && catalog.get(source.block)?.outputs.find((port) => port.name === link.source.port)
+    if (!output) {
+      throw new Error(`${label} references unknown output "${link.source.port}" on "${source?.block}".`)
     }
     const input = target && catalog.get(target.block)?.inputs.find((port) => port.name === link.target.port)
     if (!input) {
@@ -95,6 +103,25 @@ export function parsePipelineDefinition(text: string, blocks: BlockDefinition[])
     if (Boolean(input.repeatable) !== Boolean(link.target.slot)) {
       throw new Error(`${label} input "${input.name}" ${input.repeatable ? 'requires a slot id' : 'cannot reference a slot'}.`)
     }
+    const compatible = [input.data_type, ...(input.alternative_types ?? [])]
+      .some((type) => areTypesCompatible(output.data_type, type))
+    if (!compatible) {
+      throw new Error(
+        `${label} connects incompatible types: "${output.name}" cannot feed "${input.name}".`,
+      )
+    }
+    const linkKey = JSON.stringify([
+      link.source.block, link.source.port, link.target.block, link.target.port, link.target.slot ?? '',
+    ])
+    if (seenLinks.has(linkKey)) throw new Error(`${label} duplicates an earlier link.`)
+    seenLinks.add(linkKey)
+    if (!input.repeatable) {
+      const inputKey = JSON.stringify([link.target.block, input.name])
+      if (occupiedInputs.has(inputKey)) {
+        throw new Error(`${label} is a second link into input "${input.name}" on "${link.target.block}".`)
+      }
+      occupiedInputs.add(inputKey)
+    }
     if (link.target.slot) {
       const key = JSON.stringify([link.target.block, input.name, link.target.slot])
       if (slots.has(key)) throw new Error(`${label} reuses slot "${link.target.slot}" on input "${input.name}".`)
@@ -102,6 +129,22 @@ export function parsePipelineDefinition(text: string, blocks: BlockDefinition[])
     }
     return link
   })
+
+  const successors = new Map<string, string[]>(instances.map((instance) => [instance.id, []]))
+  const incoming = new Map(instances.map(({ id }) => [id, 0]))
+  for (const { source, target } of links) {
+    successors.get(source.block)?.push(target.block)
+    incoming.set(target.block, (incoming.get(target.block) ?? 0) + 1)
+  }
+  const ready = instances.filter(({ id }) => incoming.get(id) === 0).map(({ id }) => id)
+  for (const id of ready) {
+    for (const next of successors.get(id) ?? []) {
+      const remaining = (incoming.get(next) ?? 0) - 1
+      incoming.set(next, remaining)
+      if (remaining === 0) ready.push(next)
+    }
+  }
+  if (ready.length !== instances.length) throw new Error('Links form a cycle.')
 
   return { name, blocks: instances, links }
 }

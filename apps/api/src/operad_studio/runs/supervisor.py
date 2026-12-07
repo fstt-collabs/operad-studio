@@ -111,8 +111,12 @@ class RunSupervisor:
             )
         )
         project = project_id or (self._context.project_id if self._context is not None else None)
+        isolate = self._isolate
+        spec: PipelineProcessSpec | None = None
+        recorder: RunRecorder | None = None
+        context: BlockContext | None = None
 
-        if self._isolate:
+        if isolate:
             spec = PipelineProcessSpec(
                 run_id=run_id,
                 pipeline=pipeline,
@@ -157,13 +161,15 @@ class RunSupervisor:
                 run_id,
                 pipeline.name,
                 (step.id for step in pipeline.steps),
-                project_id=project_id,
+                project_id=project,
                 pipeline_id=pipeline_id,
                 snapshot=snapshot,
             )
-            if self._isolate:
+            if isolate:
+                assert spec is not None
                 future = self._pool.submit(self._launch_and_watch, spec)
             else:
+                assert recorder is not None
                 future = self._pool.submit(self._execute, pipeline, recorder, context)
             self._active[run_id] = _ActiveRun(future=future)
         future.add_done_callback(lambda _: self._forget(run_id))
@@ -238,7 +244,7 @@ class RunSupervisor:
             self._executor.run(
                 pipeline, recorder=recorder, should_cancel=cancel.is_set, context=context
             )
-        except Exception as error:
+        except BaseException as error:
             self._record_worker_failure(recorder.run_id, error)
 
     def _launch_and_watch(self, spec: PipelineProcessSpec) -> None:
@@ -271,7 +277,7 @@ class RunSupervisor:
             call.queue.close()
             remove_pid(run_id)
 
-    def _record_worker_failure(self, run_id: str, error: Exception) -> None:
+    def _record_worker_failure(self, run_id: str, error: BaseException) -> None:
         if isinstance(error, PipelineWorkerError):
             details = error.traceback_text
         else:

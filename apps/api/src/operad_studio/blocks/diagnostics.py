@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import suppress
 from copy import copy
 from typing import Any
 
@@ -292,11 +293,18 @@ FEATURE_IMPORTANCE = BlockDefinition.from_config_model(
 
 
 def _feature_importances(estimator: Any) -> tuple[NDArray[np.float64], str]:
+    # Pipelines do not delegate coef_/feature_importances_ to their final
+    # step, so fall back to reading them there.
+    final = estimator.steps[-1][1] if isinstance(estimator, Pipeline) and estimator.steps else None
     importances = getattr(estimator, "feature_importances_", None)
+    if importances is None and final is not None:
+        importances = getattr(final, "feature_importances_", None)
     if importances is not None:
         return np.asarray(importances, dtype=float), "Feature importance"
 
     coefficients = getattr(estimator, "coef_", None)
+    if coefficients is None and final is not None:
+        coefficients = getattr(final, "coef_", None)
     if coefficients is None:
         raise ValueError("feature importance requires a model with feature_importances_ or coef_")
     if issparse(coefficients):
@@ -318,6 +326,12 @@ def run_feature_importance(
         raise ValueError("feature importance requires one finite value per feature")
 
     names = getattr(estimator, "feature_names_in_", None)
+    if isinstance(estimator, Pipeline) and len(estimator.steps) > 1:
+        # Importances describe the final estimator's inputs. Preprocessing
+        # may reorder, remove, or expand the original columns.
+        names = None
+        with suppress(AttributeError, TypeError, ValueError):
+            names = estimator[:-1].get_feature_names_out()
     if names is None:
         names = [f"Feature {index + 1}" for index in range(len(importances))]
     if len(names) != len(importances):

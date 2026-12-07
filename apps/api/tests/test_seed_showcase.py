@@ -46,9 +46,9 @@ def seeded_home(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return home
 
 
-def test_showcase_contains_twenty_labeled_projects(seeded_home: Path) -> None:
+def test_showcase_contains_fifteen_labeled_projects(seeded_home: Path) -> None:
     names = [row["name"] for row in query(seeded_home, "SELECT name FROM projects")]
-    assert len(names) == 20
+    assert len(names) == 15
     assert all(name.startswith("Seed: ") for name in names)
 
 
@@ -57,7 +57,7 @@ def test_empty_projects_cover_the_second_projects_page(seeded_home: Path) -> Non
         seeded_home,
         "SELECT name FROM projects WHERE name LIKE 'Seed: Empty %' ORDER BY name",
     )
-    assert [row["name"] for row in names] == [f"Seed: Empty {n:02d}" for n in range(1, 17)]
+    assert [row["name"] for row in names] == [f"Seed: Empty {n:02d}" for n in range(1, 12)]
 
 
 @pytest.mark.parametrize("table", ["pipelines", "data_files", "pipeline_runs"])
@@ -136,7 +136,7 @@ def test_home_environment_points_at_the_target_instead_of_real_data(
     assert result.returncode == 0, result.stdout + result.stderr
     assert private_file.read_bytes() == b"private database"
     assert not outside.exists()
-    assert query(target, "SELECT COUNT(*) FROM projects")[0][0] == 20
+    assert query(target, "SELECT COUNT(*) FROM projects")[0][0] == 15
 
 
 @pytest.mark.parametrize(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pickle
 from collections.abc import Callable, Mapping
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import pandas as pd
 from pydantic import BaseModel, Field
@@ -56,6 +56,7 @@ class LogisticRegressionConfig(_SupervisedTrainConfig):
     C: float = Field(
         default=1.0,
         gt=0.0,
+        allow_inf_nan=False,
         description="Inverse of regularization strength; smaller values mean stronger.",
     )
     fit_intercept: bool = Field(
@@ -67,7 +68,9 @@ class LogisticRegressionConfig(_SupervisedTrainConfig):
     solver: Literal["lbfgs", "liblinear", "newton-cg", "newton-cholesky", "sag", "saga"] = Field(
         default="lbfgs", description="Optimization algorithm."
     )
-    random_state: int | None = Field(default=None, description="Random seed for reproducibility.")
+    random_state: int | None = Field(
+        default=None, ge=0, le=4294967295, description="Random seed for reproducibility."
+    )
 
 
 class DecisionTreeConfig(_SupervisedTrainConfig):
@@ -83,7 +86,9 @@ class DecisionTreeConfig(_SupervisedTrainConfig):
     min_samples_leaf: int = Field(
         default=1, ge=1, description="Minimum number of samples required to be at a leaf node."
     )
-    random_state: int | None = Field(default=None, description="Random seed for reproducibility.")
+    random_state: int | None = Field(
+        default=None, ge=0, le=4294967295, description="Random seed for reproducibility."
+    )
 
 
 class RandomForestConfig(_SupervisedTrainConfig):
@@ -100,7 +105,9 @@ class RandomForestConfig(_SupervisedTrainConfig):
     min_samples_leaf: int = Field(
         default=1, ge=1, description="Minimum number of samples required to be at a leaf node."
     )
-    random_state: int | None = Field(default=None, description="Random seed for reproducibility.")
+    random_state: int | None = Field(
+        default=None, ge=0, le=4294967295, description="Random seed for reproducibility."
+    )
 
 
 class GradientBoostingConfig(_SupervisedTrainConfig):
@@ -109,7 +116,10 @@ class GradientBoostingConfig(_SupervisedTrainConfig):
     )
     n_estimators: int = Field(default=100, ge=1, description="Number of boosting stages.")
     learning_rate: float = Field(
-        default=0.1, gt=0.0, description="Shrinkage factor applied to each tree's contribution."
+        default=0.1,
+        gt=0.0,
+        allow_inf_nan=False,
+        description="Shrinkage factor applied to each tree's contribution.",
     )
     max_depth: int = Field(
         default=3, ge=1, description="Maximum depth of the individual regression estimators."
@@ -118,6 +128,7 @@ class GradientBoostingConfig(_SupervisedTrainConfig):
         default=1.0,
         gt=0.0,
         le=1.0,
+        allow_inf_nan=False,
         description="Fraction of samples used for fitting individual base learners.",
     )
     min_samples_split: int = Field(
@@ -126,28 +137,36 @@ class GradientBoostingConfig(_SupervisedTrainConfig):
     min_samples_leaf: int = Field(
         default=1, ge=1, description="Minimum number of samples required to be at a leaf node."
     )
-    random_state: int | None = Field(default=None, description="Random seed for reproducibility.")
+    random_state: int | None = Field(
+        default=None, ge=0, le=4294967295, description="Random seed for reproducibility."
+    )
 
 
 class SvmConfig(_SupervisedTrainConfig):
     task: TaskKind = Field(
         default="classification", description="Whether to train a classifier or regressor."
     )
-    C: float = Field(default=1.0, gt=0.0, description="Regularization parameter.")
+    C: float = Field(
+        default=1.0, gt=0.0, allow_inf_nan=False, description="Regularization parameter."
+    )
     kernel: Literal["linear", "poly", "rbf", "sigmoid"] = Field(
         default="rbf", description="Kernel type used in the algorithm."
     )
     degree: int = Field(default=3, ge=1, description="Degree of the polynomial kernel function.")
-    gamma: float | Literal["scale", "auto"] = Field(
+    gamma: Annotated[float, Field(ge=0.0, allow_inf_nan=False)] | Literal["scale", "auto"] = Field(
         default="scale", description="Kernel coefficient for rbf, poly, and sigmoid."
     )
     epsilon: float = Field(
         default=0.1,
         ge=0.0,
+        allow_inf_nan=False,
         description="Epsilon-tube for SVR (ignored when task is classification).",
     )
     random_state: int | None = Field(
-        default=None, description="Random seed for SVC (ignored when task is regression)."
+        default=None,
+        ge=0,
+        le=4294967295,
+        description="Random seed for SVC (ignored when task is regression).",
     )
 
 
@@ -291,10 +310,13 @@ def _train_supervised(
     log: LogSink,
     config_type: type[Any],
     build_estimator: Callable[[Any], Any],
+    check: Callable[[Any, pd.DataFrame, pd.Series], None] | None = None,
 ) -> Mapping[str, Any]:
     settings = config_type.model_validate(config)
     frame = as_dataset(inputs["data"]).frame
     x, y = _resolve_xy(frame, target=settings.target, features=settings.features)
+    if check is not None:
+        check(settings, x, y)
     estimator = build_estimator(settings)
     estimator.fit(x, y)
     ref: ArtifactRef = context.emit_artifact(pickle.dumps(estimator), kind="sklearn.model")
@@ -445,6 +467,14 @@ def run_knn(
     *, config: Mapping[str, Any], inputs: Mapping[str, Any], context: BlockContext, log: LogSink
 ) -> Mapping[str, Any]:
     """Fit a KNeighborsClassifier or KNeighborsRegressor and emit it as an artifact."""
+
+    def _check(settings: KnnConfig, x: pd.DataFrame, y: pd.Series) -> None:
+        if settings.n_neighbors > len(x):
+            raise ValueError(
+                f"n_neighbors ({settings.n_neighbors}) cannot exceed the number "
+                f"of training rows ({len(x)})"
+            )
+
     return _train_supervised(
         config=config,
         inputs=inputs,
@@ -459,6 +489,7 @@ def run_knn(
             metric=s.metric,
             p=s.p,
         ),
+        check=_check,
     )
 
 

@@ -1,6 +1,9 @@
 """Examples using scikit-learn's bundled Iris dataset."""
 
+from typing import cast
+
 from sklearn.datasets import load_iris
+from sklearn.utils import Bunch
 
 from scripts.showcase.examples import Example
 from scripts.showcase.graphs import csv_source, node, pipeline, wire
@@ -11,7 +14,7 @@ EXPORT_NAME = "showcase-iris-features.csv"
 
 def csv_bytes() -> bytes:
     """Return the canonical 150-row Iris dataset without a network dependency."""
-    dataset = load_iris(as_frame=True)
+    dataset = cast(Bunch, load_iris(as_frame=True))
     frame = dataset.frame
     frame["target"] = frame["target"].map(dict(enumerate(dataset.target_names)))
     return frame.to_csv(index=False, float_format="%.1f").encode("utf-8")

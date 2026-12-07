@@ -27,8 +27,8 @@ class CanvasPosition(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    x: float
-    y: float
+    x: float = Field(allow_inf_nan=False)
+    y: float = Field(allow_inf_nan=False)
 
 
 BlockPosition = CanvasPosition
@@ -40,9 +40,9 @@ class CanvasViewport(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    x: float
-    y: float
-    zoom: float = Field(gt=0)
+    x: float = Field(allow_inf_nan=False)
+    y: float = Field(allow_inf_nan=False)
+    zoom: float = Field(gt=0, allow_inf_nan=False)
 
 
 class BlockInstance(BaseModel):
