@@ -22,7 +22,7 @@ export function CountPill({
     <span
       title={title}
       className={cn(
-        'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs leading-none tabular-nums',
+        'inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-xs leading-3 tabular-nums',
         tones[tone],
         className,
       )}
