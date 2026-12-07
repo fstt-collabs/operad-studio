@@ -326,11 +326,7 @@ def run_bar(
     grouped = frame.groupby(settings.x_col)[settings.y_col].mean()
     if not isinstance(grouped, pd.Series):
         raise TypeError("expected grouped aggregation to return a Series")
-    pairs = [
-        (str(k), float(v))
-        for k, v in zip(grouped.index.tolist(), grouped.tolist(), strict=True)
-        if isfinite(float(v))
-    ]
+    pairs = [(str(k), float(v)) for k, v in grouped.dropna().items() if isfinite(float(v))]
     if not pairs:
         raise ValueError(f"bar chart needs at least one finite value in {settings.y_col!r}")
     x_labels = [label for label, _ in pairs]
