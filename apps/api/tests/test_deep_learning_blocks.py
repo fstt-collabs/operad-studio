@@ -484,15 +484,24 @@ def test_cnn_config_rejects_empty_or_non_positive_channels() -> None:
             CnnTrainConfig.model_validate({"target": "y", "channels": channels})
 
 
-def test_mlp_training_is_reproducible_with_random_state(tmp_path: Path) -> None:
-    def first_weight() -> Any:
-        result = run_mlp_train(
+@pytest.mark.parametrize(
+    ("train", "architecture"),
+    [
+        (run_mlp_train, {"hidden_layers": [8]}),
+        (run_transformer_train, {"d_model": 8, "nhead": 2, "num_layers": 1}),
+    ],
+)
+def test_training_is_reproducible_with_random_state(
+    tmp_path: Path, train: Any, architecture: dict[str, Any]
+) -> None:
+    def weights() -> list[torch.Tensor]:
+        result = train(
             config={
                 "target": "y",
                 "task": "regression",
                 "epochs": 2,
-                "hidden_layers": [8],
                 "random_state": 7,
+                **architecture,
             },
             inputs={"data": _synthetic_regression_data()},
             context=_dl_context(tmp_path),
@@ -500,9 +509,9 @@ def test_mlp_training_is_reproducible_with_random_state(tmp_path: Path) -> None:
         )
         model = result["model"]
         assert isinstance(model, Model)
-        return next(model.estimator.parameters()).detach().clone()
+        return [parameter.detach().clone() for parameter in model.estimator.parameters()]
 
-    assert torch.equal(first_weight(), first_weight())
+    assert all(torch.equal(left, right) for left, right in zip(weights(), weights(), strict=True))
 
 
 def test_mlp_predict_rejects_model_without_feature_metadata() -> None:

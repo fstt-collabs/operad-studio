@@ -7,6 +7,7 @@ import math
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from threading import Lock
 from typing import Annotated, Any, Literal, Self
 
 import pandas as pd
@@ -307,7 +308,7 @@ def _supported_classes(labels: pd.Series) -> list[Any]:
     """Class labels that are primitive scalars, so checkpoints can reload them."""
     if labels.isna().any():
         raise ValueError("training labels contain missing values")
-    classes = sorted(labels.unique().tolist(), key=lambda label: (isinstance(label, str), label))
+    classes = labels.unique().tolist()
     for label in classes:
         if not isinstance(label, _PRIMITIVE_LABEL_TYPES) or (
             isinstance(label, float) and not math.isfinite(label)
@@ -318,24 +319,26 @@ def _supported_classes(labels: pd.Series) -> list[Any]:
             )
     if len(classes) < 2:
         raise ValueError("classification training requires at least two classes")
-    return classes
+    return sorted(classes, key=lambda label: (isinstance(label, str), label))
+
+
+_TORCH_RNG_LOCK = Lock()
 
 
 @contextmanager
-def _initialisation_rng(random_state: int | None) -> Iterator[torch.Generator | None]:
-    """Seed weight initialisation without leaking into the global RNG state.
-
-    Yields a dedicated generator for shuffling. Initialisation runs under a
-    forked RNG seeded the same way, so a seeded run reproduces exactly while
-    parallel blocks keep their own randomness.
-    """
-    if random_state is None:
-        yield None
-        return
-    generator = torch.Generator().manual_seed(random_state)
-    with torch.random.fork_rng(devices=[]):
-        torch.manual_seed(random_state)
-        yield generator
+def _training_rng(random_state: int | None) -> Iterator[torch.Generator]:
+    """Seed CPU model operations in this scope and provide a shuffle generator."""
+    # fork_rng saves and restores process-global state. Parallel blocks
+    # must not initialize a model or run dropout inside another RNG scope.
+    with _TORCH_RNG_LOCK:
+        if random_state is None:
+            seed = int(torch.empty((), dtype=torch.int64).random_().item())
+            yield torch.Generator().manual_seed(seed)
+        else:
+            generator = torch.Generator().manual_seed(random_state)
+            with torch.random.fork_rng(devices=[]):
+                torch.random.set_rng_state(generator.get_state())
+                yield generator
 
 
 def _check_epoch_loss(average: float, epoch: int) -> None:
@@ -623,7 +626,7 @@ def run_mlp_train(
     x_tensor = torch.from_numpy(x_np)
     n_samples = len(x_tensor)
 
-    with _initialisation_rng(settings.random_state) as generator:
+    with _training_rng(settings.random_state) as generator:
         net = _build_net(len(feature_cols), n_outputs, settings.hidden_layers, settings.activation)
     net.__dict__["n_features"] = len(feature_cols)
     optimiser = torch.optim.Adam(net.parameters(), lr=settings.learning_rate)
@@ -704,7 +707,7 @@ def run_cnn_train(
 
     n_inputs = len(feature_cols) if image_channels is None else image_channels
     cnn = Cnn1dNet if image_channels is None else Cnn2dNet
-    with _initialisation_rng(settings.random_state) as generator:
+    with _training_rng(settings.random_state) as generator:
         net = cnn(
             n_inputs,
             channels=settings.channels,
@@ -775,7 +778,7 @@ def run_transformer_train(
     y_tensor, classes, n_outputs, criterion = _training_targets(labels, settings.task)
 
     n_inputs = x_tensor.shape[1]
-    with _initialisation_rng(settings.random_state) as generator:
+    with _training_rng(settings.random_state) as generator:
         net = TransformerNet(
             n_features=n_inputs,
             d_model=settings.d_model,
@@ -786,16 +789,17 @@ def run_transformer_train(
             activation=settings.activation,
             vocabulary_size=vocabulary_size,
         )
-    _train_batches(
-        net,
-        x_tensor,
-        y_tensor,
-        criterion,
-        settings,
-        log,
-        attention_mask=attention_mask,
-        generator=generator,
-    )
+        # Dropout consumes the same CPU RNG as weight initialization.
+        _train_batches(
+            net,
+            x_tensor,
+            y_tensor,
+            criterion,
+            settings,
+            log,
+            attention_mask=attention_mask,
+            generator=generator,
+        )
 
     _attach_inference_metadata(net, feature_cols=feature_cols, classes=classes, task=settings.task)
     checkpoint: dict[str, Any] = {
@@ -822,24 +826,7 @@ def run_transformer_train(
     return {"model": Model(net, artifact=ref), "model_file": ref}
 
 
-def run_load_checkpoint(
-    *,
-    config: Mapping[str, Any],
-    inputs: Mapping[str, Any],
-    context: BlockContext,
-    log: LogSink,
-) -> Mapping[str, Any]:
-    """Restore a neural network Model from a checkpoint artifact."""
-    ref = as_artifact(inputs["checkpoint"])
-    raw_bytes = context.read_artifact(ref)
-    try:
-        checkpoint = torch.load(io.BytesIO(raw_bytes), weights_only=True)
-    except Exception as exc:
-        raise ValueError("artifact is not a valid deep learning checkpoint") from exc
-    if not isinstance(checkpoint, dict) or "state_dict" not in checkpoint:
-        raise ValueError("artifact is not a valid deep learning checkpoint")
-
-    model_type = checkpoint.get("model_type", "mlp")
+def _checkpoint_network(checkpoint: dict[str, Any], model_type: str) -> nn.Module:
     net: nn.Module
     if model_type == "cnn":
         image_channels = checkpoint.get("image_channels")
@@ -871,6 +858,30 @@ def run_load_checkpoint(
             activation=checkpoint.get("activation", "relu"),
         )
 
+    return net
+
+
+def run_load_checkpoint(
+    *,
+    config: Mapping[str, Any],
+    inputs: Mapping[str, Any],
+    context: BlockContext,
+    log: LogSink,
+) -> Mapping[str, Any]:
+    """Restore a neural network Model from a checkpoint artifact."""
+    ref = as_artifact(inputs["checkpoint"])
+    raw_bytes = context.read_artifact(ref)
+    try:
+        checkpoint = torch.load(io.BytesIO(raw_bytes), weights_only=True)
+        if not isinstance(checkpoint, dict) or "state_dict" not in checkpoint:
+            raise ValueError("checkpoint is missing its state dictionary")
+        model_type = checkpoint.get("model_type", "mlp")
+        with _training_rng(0):
+            net = _checkpoint_network(checkpoint, model_type)
+        net.load_state_dict(checkpoint["state_dict"])
+    except Exception as exc:
+        raise ValueError("artifact is not a valid deep learning checkpoint") from exc
+
     net.__dict__["n_features"] = checkpoint.get("n_inputs", len(checkpoint.get("feature_cols", [])))
     _attach_inference_metadata(
         net,
@@ -878,10 +889,6 @@ def run_load_checkpoint(
         classes=checkpoint.get("classes", []),
         task=checkpoint.get("task", ""),
     )
-    try:
-        net.load_state_dict(checkpoint["state_dict"])
-    except Exception as exc:
-        raise ValueError("artifact is not a valid deep learning checkpoint") from exc
     net.eval()
     log(f"restored {model_type} model from checkpoint {ref.id}")
     return {"model": Model(net, artifact=ref)}
