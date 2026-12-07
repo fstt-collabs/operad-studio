@@ -13,7 +13,10 @@ export function UploadDialog({ projectId, onClose }: { projectId: string; onClos
   const [file, setFile] = useState<File | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const cancelled = useRef(false)
-  useEffect(() => () => { cancelled.current = true }, [])
+  useEffect(() => {
+    cancelled.current = false
+    return () => { cancelled.current = true }
+  }, [])
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!file || submitting) return

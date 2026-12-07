@@ -574,6 +574,16 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     }
   }
 
+  function adoptSavedDraft(savedId: string | null) {
+    if (!savedId || savedPipelineId || loadedPipelineId.current !== 'new') return
+    const [path, query] = window.location.hash.split('?')
+    const params = new URLSearchParams(query)
+    if (path !== workspaceHash(projectId, {}) || params.get('pipeline') !== (pipelineId ?? null)) return
+    loadedPipelineId.current = savedId
+    params.set('pipeline', savedId)
+    window.location.hash = `${path}?${params}`
+  }
+
   function reportRunStartFailure(error: unknown, isCurrent: boolean) {
     if (isCurrent && error instanceof ApiError && error.issues.length > 0) {
       setRunRejection({ draft: draftContext, report: { valid: false, issues: error.issues } })
@@ -585,9 +595,11 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   }
 
   async function submitRun(saveFirst: boolean, isCurrent: () => boolean) {
+    let savedId: string | null = null
     try {
-      if (isCurrent()) setRunRejection(null)
-      const savedId = saveFirst ? await persistDraft(false, []) : null
+      if (!isCurrent()) return
+      setRunRejection(null)
+      savedId = saveFirst ? await persistDraft(false, []) : null
       if (saveFirst && !savedId) return
       if (!isCurrent()) {
         showNotice('error', 'The pipeline changed. Start the run again to check the current draft.')
@@ -611,6 +623,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       }
     } catch (err) {
       reportRunStartFailure(err, isCurrent())
+    } finally {
+      adoptSavedDraft(savedId)
     }
   }
 
@@ -626,8 +640,10 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
         saveFirst,
       )
       if (decision.kind === 'blocked') {
+        if (!isCurrent()) return
         const savedId = decision.saveDraft ? await persistDraft(false, decision.issues) : null
         if (!isCurrent()) {
+          adoptSavedDraft(savedId)
           showNotice('error', `Run blocked by validation: ${formatName(name)}`, `start-run-${actionKey}`)
           return
         }
@@ -663,7 +679,6 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
         })
         return
       }
-      // Navigation only changes where we show the result. Submit the draft captured at click time.
       await submitRun(saveFirst, isCurrent)
     } catch (err) {
       showNotice('error', `${formatName(name)}: ${errorMessage(err, 'Could not validate the pipeline')}`, `start-run-${actionKey}`)
