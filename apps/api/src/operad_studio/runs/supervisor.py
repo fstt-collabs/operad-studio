@@ -19,7 +19,7 @@ from dataclasses import dataclass, replace
 from traceback import format_exception
 
 from operad_studio.api.db import SessionLocal
-from operad_studio.api.run_store import RunStore
+from operad_studio.api.run_store import RunStore, RunSubmission
 from operad_studio.artifacts.cleanup import discard_run_artifacts
 from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.registry import BlockRunnerRegistry, builtin_runner_registry
@@ -95,6 +95,7 @@ class RunSupervisor:
         pipeline_id: str | None = None,
         definition: PipelineDefinition | None = None,
         expected_inputs: tuple[RunInput, ...] | None = None,
+        submission: RunSubmission | None = None,
     ) -> str:
         """Persist and start a run, returning its id immediately.
 
@@ -157,14 +158,17 @@ class RunSupervisor:
         with self._lock:
             if self._closed:
                 raise RuntimeError("Run supervisor is shut down")
-            self._store.create_run(
+            persisted_id = self._store.create_run(
                 run_id,
                 pipeline.name,
                 (step.id for step in pipeline.steps),
                 project_id=project,
                 pipeline_id=pipeline_id,
                 snapshot=snapshot,
+                submission=submission,
             )
+            if persisted_id != run_id:
+                return persisted_id
             if isolate:
                 assert spec is not None
                 future = self._pool.submit(self._launch_and_watch, spec)
