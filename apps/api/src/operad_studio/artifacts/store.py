@@ -23,7 +23,7 @@ _ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 class ArtifactEmitter(Protocol):
     """Write artifacts for one producing block in one run."""
 
-    def __call__(self, data: bytes, *, kind: str) -> ArtifactRef: ...
+    def __call__(self, data: bytes, *, kind: str, filename: str | None = None) -> ArtifactRef: ...
 
 
 class ArtifactStore:
@@ -59,7 +59,9 @@ class ArtifactStore:
         """Directory holding the artifact files."""
         return self._root
 
-    def write(self, data: bytes, *, kind: str, block: str, run: str) -> ArtifactRef:
+    def write(
+        self, data: bytes, *, kind: str, block: str, run: str, filename: str | None = None
+    ) -> ArtifactRef:
         """Store ``data`` and return a reference to it."""
         artifact_id = uuid.uuid4().hex
         metadata = ArtifactMetadata(
@@ -69,6 +71,7 @@ class ArtifactStore:
             checksum=hashlib.sha256(data).hexdigest(),
             block=block,
             run=run,
+            filename=filename,
         )
 
         objects = self._root / "objects"
@@ -104,6 +107,7 @@ class ArtifactStore:
                     checksum=metadata.checksum,
                     block=metadata.block,
                     run_id=run.id if run is not None else None,
+                    filename=metadata.filename,
                 )
             )
             session.commit()
@@ -115,8 +119,8 @@ class ArtifactStore:
         port declared as ``artifact``.
         """
 
-        def emit(data: bytes, *, kind: str) -> ArtifactRef:
-            return self.write(data, kind=kind, block=block, run=run)
+        def emit(data: bytes, *, kind: str, filename: str | None = None) -> ArtifactRef:
+            return self.write(data, kind=kind, block=block, run=run, filename=filename)
 
         return emit
 

@@ -1,4 +1,5 @@
 import type {
+  ArtifactCleanupPreview,
   BlockDefinition,
   CatalogBlock,
   CreateDataFileRequest,
@@ -128,6 +129,23 @@ export const api = {
       request<void>(`/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' }),
     getContext: (projectId: string) =>
       request<ProjectContext>(`/projects/${encodeURIComponent(projectId)}/context`),
+    previewArtifactCleanup: (projectId: string, keep: number, signal?: AbortSignal) =>
+      request<ArtifactCleanupPreview>(`/projects/${encodeURIComponent(projectId)}/artifacts/cleanup?keep=${keep}`, { signal }),
+    cleanArtifacts: (projectId: string, keep: number, token: string) =>
+      request<ArtifactCleanupPreview>(`/projects/${encodeURIComponent(projectId)}/artifacts/cleanup`, {
+        method: 'POST',
+        body: JSON.stringify({ keep, token }),
+      }),
+    pinArtifact: (projectId: string, artifactId: string, pinned: boolean) =>
+      request<void>(`/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifactId)}/pin`, {
+        method: 'PATCH',
+        body: JSON.stringify({ pinned }),
+      }),
+    pinRunArtifacts: (projectId: string, runId: string, pinned: boolean) =>
+      request<void>(`/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runId)}/artifact-pin`, {
+        method: 'PATCH',
+        body: JSON.stringify({ pinned }),
+      }),
   },
 
   pipelines: {

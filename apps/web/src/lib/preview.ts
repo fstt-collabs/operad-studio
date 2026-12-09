@@ -8,6 +8,7 @@ export type PreviewSource = {
   id: string
   name?: string
   artifactKind?: string
+  pruned?: boolean
 }
 
 export type ContentPreview = {
@@ -81,7 +82,7 @@ export function useContentPreview(target: PreviewSource | null): ContentPreview 
           const blob = await response.blob()
           const image = await readBlobAsDataUrl(imageType ? blob.slice(0, blob.size, imageType) : blob)
           value = { ...empty, image }
-        } else if (source.kind === 'artifact' || isTextPreview(name)) {
+        } else if ((source.kind === 'artifact' && source.artifactKind !== 'dataset.export') || isTextPreview(name)) {
           const result = await readTextPreview(url, request.signal)
           value = { ...empty, text: result.content, truncated: result.truncated }
         } else {

@@ -99,6 +99,7 @@ def _to_record(
         created_at=as_utc(run.created_at) if run.created_at else None,
         started_at=as_utc(run.started_at) if run.started_at else None,
         finished_at=as_utc(run.finished_at) if run.finished_at else None,
+        artifacts_pinned=run.artifacts_pinned,
         issue=run_issue,
         blocks=tuple(
             BlockRunRecord(
@@ -338,6 +339,7 @@ class RunStore:
                     created_at=as_utc(run.created_at) if run.created_at else None,
                     started_at=as_utc(run.started_at) if run.started_at else None,
                     finished_at=as_utc(run.finished_at) if run.finished_at else None,
+                    artifacts_pinned=run.artifacts_pinned,
                 )
                 for run in runs
             ]

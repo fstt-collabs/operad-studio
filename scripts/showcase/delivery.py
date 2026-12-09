@@ -22,6 +22,7 @@ CSV = b"""distance_km,stops,load_kg,route,late
 
 
 EXPORT_NAME = "showcase-deliveries-scaled.csv"
+CLASSIFICATION_COLUMNS = ["distance_km", "stops", "load_kg", "late"]
 
 
 def prepare(file_id: str) -> Example:
@@ -46,7 +47,9 @@ def classify(file_id: str) -> Example:
             "Classify late deliveries",
             (
                 csv_source(file_id),
-                node("encode", "data.encode_categorical", 1, columns=["route"]),
+                node(
+                    "select", "data.select_columns", 1, columns=CLASSIFICATION_COLUMNS
+                ),
                 node(
                     "split",
                     "data.train_test_split",
@@ -59,8 +62,8 @@ def classify(file_id: str) -> Example:
                 node("metrics", "eval.classification_metrics", 4, target="late"),
                 node("matrix", "viz.confusion_matrix", 4, 1, target="late"),
             ),
-            wire("source.data", "encode.data"),
-            wire("encode.data", "split.data"),
+            wire("source.data", "select.data"),
+            wire("select.data", "split.data"),
             wire("split.train", "fit.data"),
             wire("split.test", "metrics.data"),
             wire("fit.model", "metrics.model"),
@@ -124,7 +127,9 @@ def tree_evaluation(file_id: str) -> Example:
             "Evaluate a delivery decision tree",
             (
                 csv_source(file_id),
-                node("encode", "data.encode_categorical", 1, columns=["route"]),
+                node(
+                    "select", "data.select_columns", 1, columns=CLASSIFICATION_COLUMNS
+                ),
                 node(
                     "fold",
                     "data.k_fold_split",
@@ -138,8 +143,8 @@ def tree_evaluation(file_id: str) -> Example:
                 node("metrics", "eval.classification_metrics", 4, target="late"),
                 node("importance", "viz.feature_importance", 4, 1),
             ),
-            wire("source.data", "encode.data"),
-            wire("encode.data", "fold.data"),
+            wire("source.data", "select.data"),
+            wire("select.data", "fold.data"),
             wire("fold.train", "fit.data"),
             wire("fold.test", "metrics.data"),
             wire("fit.model", "metrics.model"),

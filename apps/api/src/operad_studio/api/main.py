@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from operad_studio import __version__
+from operad_studio.api.artifact_retention import ArtifactRetention
 from operad_studio.api.config import get_settings
 from operad_studio.api.data_file_store import DataFileStore
 from operad_studio.api.db import SessionLocal
@@ -66,6 +67,8 @@ def create_app() -> FastAPI:
         registry = builtin_registry()
         data_files = DataFileStore()
         artifacts = ArtifactStore(session_factory=SessionLocal)
+        retention = ArtifactRetention(artifacts)
+        retention.remove_pruned_files()
         executor = PipelineExecutor(
             builtin_runner_registry(),
             max_block_workers=runtime_settings.max_block_workers,
@@ -85,6 +88,7 @@ def create_app() -> FastAPI:
         app.state.pipeline_store = PipelineStore()
         app.state.data_file_store = data_files
         app.state.artifact_store = artifacts
+        app.state.artifact_retention = retention
         app.state.settings_store = settings_store
         # Warm the worker machinery off the request path: the first run should
         # not wait for the block libraries to import inside a fresh process.

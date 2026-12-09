@@ -1,13 +1,14 @@
-import { ChevronDown, ChevronUp, CircleX, Eye, History, ListOrdered, RotateCcw, ScrollText, Square, TriangleAlert, X, type LucideIcon } from 'lucide-react'
+import { ChevronDown, ChevronUp, CircleX, Download, Eye, History, ListOrdered, RotateCcw, ScrollText, Square, TriangleAlert, X, type LucideIcon } from 'lucide-react'
 import { ContentPreview } from '@/components/common/ContentPreview'
 import { CountPill } from '@/components/common/CountPill'
 import { EmptyState } from '@/components/common/EmptyState'
 import { GroupHeading } from '@/components/common/GroupHeading'
 import { StatusText } from '@/components/common/StatusText'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { RunDetail, ValidationIssue } from '@/api/types'
+import { api } from '@/api/client'
 import { cn } from '@/lib/utils'
 import type { BottomTab, PreviewTarget } from '@/components/workspace/types'
 import { IssueList, ValidationEmpty } from '@/components/workspace/IssueList'
@@ -147,8 +148,22 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
               <RunTimeline run={run} canFocusRunBlock={canFocusRunBlock} onFocusIssue={onFocusIssue} />
             </ScrollArea>
           </TabsContent>
-          <TabsContent value="preview" className="min-h-0 overflow-clip">
-            <ContentPreview target={preview} className="max-h-full" />
+          <TabsContent value="preview" className="flex min-h-0 flex-col overflow-clip">
+            {preview?.kind === 'artifact' && !preview.pruned && preview.artifactKind === 'dataset.export' && (
+              <div className="flex shrink-0 items-center justify-between gap-2 pb-1">
+                <span className="truncate text-xs text-muted-foreground">{preview.name}</span>
+                <a
+                  className={buttonVariants({ variant: 'ghost', size: 'xs' })}
+                  href={api.artifacts.getContentUrl(preview.id)}
+                  download={preview.name}
+                >
+                  <Download aria-hidden /> Download
+                </a>
+              </div>
+            )}
+            <div className="min-h-0 flex-1">
+              <ContentPreview target={preview} className="max-h-full" />
+            </div>
           </TabsContent>
         </div>
       )}

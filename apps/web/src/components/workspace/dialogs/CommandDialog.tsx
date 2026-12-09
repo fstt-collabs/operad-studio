@@ -45,7 +45,7 @@ export function CommandDialog({ context, blocks, onOpenPipeline, onOpenFile, onO
       ...context.data_files.map((file) => ({
         id: `file-${file.id}`, group: 'Data files', label: file.name, run: () => onOpenFile(file),
       })),
-      ...context.artifacts.map((artifact) => ({
+      ...context.artifacts.filter((artifact) => !artifact.pruned_at).map((artifact) => ({
         id: `artifact-${artifact.id}`, group: 'Artifacts', label: `${artifact.kind} ${artifact.block}`, detail: artifact.id,
         run: () => onOpenArtifact(artifact),
       })),

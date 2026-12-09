@@ -70,12 +70,12 @@ class BlockContext:
                 expected_checksum = info.checksum
         return self.data_files.read(file_id, expected_checksum=expected_checksum)
 
-    def emit_artifact(self, data: bytes, *, kind: str) -> ArtifactRef:
+    def emit_artifact(self, data: bytes, *, kind: str, filename: str | None = None) -> ArtifactRef:
         """Store bytes as an artifact produced by this block in this run."""
         if self.artifacts is None:
             raise RuntimeError("no artifact store is available to this run")
         emitter = self.artifacts.emitter(block=self.block_id, run=self.run_id)
-        return emitter(data, kind=kind)
+        return emitter(data, kind=kind, filename=filename)
 
     def read_artifact(self, artifact: ArtifactRef | str) -> bytes:
         """Read the bytes of a stored artifact, verifying its checksum."""

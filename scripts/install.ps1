@@ -590,7 +590,7 @@ function Install-Release {
         $freshPython = Join-Path $fresh 'Scripts\python.exe'
         Write-Step "Installing Operad Studio $resolvedVersion"
         Invoke-External -File $uv `
-            -Arguments @('pip', 'install', '--python', $freshPython, $wheelPath) `
+            -Arguments @('pip', 'install', '--python', $freshPython, '--torch-backend', 'cpu', $wheelPath) `
             -WorkingDirectory $appDir
         Invoke-External -File $freshPython `
             -Arguments @('-c', 'import operad_studio') `

@@ -56,6 +56,9 @@ function WorkspaceLayout() {
     startedAt: ws.run.started_at,
     finishedAt: ws.run.finished_at,
   } : null
+  const preview = ws.preview?.kind === 'artifact' && ws.context.artifacts.some(
+    (artifact) => artifact.id === ws.preview?.id && artifact.pruned_at,
+  ) ? { ...ws.preview, pruned: true } : ws.preview
 
   return (
     <div
@@ -172,7 +175,7 @@ function WorkspaceLayout() {
                   cancelling={ws.cancelling}
                   onCancelRun={() => void ws.cancelActive()}
                   live={ws.live}
-                  preview={ws.preview}
+                   preview={preview}
                   issues={ws.visibleIssues}
                   validating={ws.validating}
                   validationError={ws.validationError}
@@ -206,7 +209,7 @@ function WorkspaceLayout() {
                   pipelineReady={ws.pipelineReady}
                   blocks={ws.libraryBlocks}
                   dataFiles={ws.context.data_files}
-                  artifacts={ws.context.artifacts}
+                   artifacts={ws.context.artifacts.filter((artifact) => !artifact.pruned_at)}
                   selection={ws.selection}
                   selectedNode={ws.selectedNode}
                   draft={ws.draft}

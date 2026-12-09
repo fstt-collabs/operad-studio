@@ -14,7 +14,7 @@ from sklearn.mixture import GaussianMixture
 
 from operad_studio.artifacts.models import ArtifactRef
 from operad_studio.blocks.context import BlockContext
-from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike, Port
+from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike, Port, visible_when
 from operad_studio.blocks.types import ARTIFACT, DATASET, MODEL
 from operad_studio.blocks.values import Model, as_dataset
 
@@ -71,7 +71,11 @@ class AgglomerativeConfig(_UnsupervisedTrainConfig):
         default="ward", description="Linkage criterion to use."
     )
     metric: Literal["euclidean", "l1", "l2", "manhattan", "cosine"] = Field(
-        default="euclidean", description="Metric used to compute the linkage."
+        default="euclidean",
+        description="Metric used to compute the linkage. Ward always uses Euclidean distance.",
+        json_schema_extra=visible_when(
+            linkage=["complete", "average", "single"], clear_when_hidden=True
+        ),
     )
 
     @model_validator(mode="after")

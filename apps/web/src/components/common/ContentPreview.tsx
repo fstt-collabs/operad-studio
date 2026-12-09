@@ -15,16 +15,17 @@ type ContentPreviewProps = {
 
 /** Renders a file or artifact preview in the output panel. */
 export function ContentPreview({ target, className }: ContentPreviewProps) {
-  const { image, text, table, loading, truncated, error } = useContentPreview(target)
+  const { image, text, table, loading, truncated, error } = useContentPreview(target?.pruned ? null : target)
   const name = target?.name ?? ''
 
   if (!target) return <EmptyState variant="inline" description="Select a file or artifact to preview it here." />
+  if (target.pruned) return <EmptyState variant="inline" description="This artifact was pruned." />
   if (loading) return <EmptyState variant="inline" description="Loading preview…" />
   if (error) return <EmptyState variant="inline" description={error} />
   if (image) {
     return <ImagePreview key={`${target.kind}:${target.id}`} src={image} name={name} className={className} />
   }
-  if (target.kind === 'file' && !isTextPreview(name)) {
+  if ((target.kind === 'file' || target.artifactKind === 'dataset.export') && !isTextPreview(name)) {
     return <EmptyState variant="inline" description="This file type can be previewed after downloading." />
   }
 
