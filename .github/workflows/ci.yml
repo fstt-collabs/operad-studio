@@ -134,6 +134,9 @@ jobs:
             & .\scripts\install.ps1 -Release -Wheel $wheel -AppHome $appHome -NoPath
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             if (-not (Test-Path -LiteralPath $database)) { throw 'installation did not create the database' }
+            $python = Join-Path $appHome 'app\venv\Scripts\python.exe'
+            & $python -c "import torch; assert torch.version.cuda is None, f'expected CPU-only PyTorch, got CUDA {torch.version.cuda}'"
+            if ($LASTEXITCODE -ne 0) { throw 'installation did not select CPU-only PyTorch' }
             $parts = @($appHome, 'cache', ('a' * 120), ('b' * 120))
             $longCache = '\\?\' + ($parts -join '\')
             $null = [IO.Directory]::CreateDirectory($longCache)
@@ -142,7 +145,6 @@ jobs:
             if ($purgeData) {
               $flags += '--data'
             } else {
-              $python = Join-Path $appHome 'app\venv\Scripts\python.exe'
               $lock = [IO.File]::Open($python, 'Open', 'Read', 'None')
               try {
                 & $launcher uninstall @flags
@@ -209,6 +211,7 @@ jobs:
             --home "$dest" --bin-dir "$dest/bin"
           "$dest/bin/operad" version
           "$dest/bin/operad" doctor
+          "$dest/app/venv/bin/python" -c "import torch; assert torch.version.cuda is None, f'expected CPU-only PyTorch, got CUDA {torch.version.cuda}'"
 
       - name: Start the installed app and check the API and SPA
         run: |

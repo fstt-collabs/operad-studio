@@ -356,7 +356,7 @@ install_release() {
     "$uv" venv --python "$PYTHON_VERSION" --python-preference only-managed --allow-existing "$fresh"
 
     log "Installing Operad Studio $VERSION"
-    "$uv" pip install --python "$fresh/bin/python" "$wheel_path" >/dev/null
+    "$uv" pip install --python "$fresh/bin/python" --torch-backend cpu "$wheel_path" >/dev/null
     "$fresh/bin/python" -c "import operad_studio" >/dev/null
 
     if [[ -d "$venv" ]]; then
