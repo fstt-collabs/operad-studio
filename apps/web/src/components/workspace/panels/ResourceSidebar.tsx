@@ -87,15 +87,12 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
   })
   const latestGroup = artifactGroups.find(({ run, artifacts }) =>
     run.status === 'succeeded' && artifacts.some((artifact) => !artifact.pruned_at))
-  const pinnedGroups: ArtifactGroup[] = []
-  const historyGroups: ArtifactGroup[] = []
-  for (const group of artifactGroups) {
-    if (group === latestGroup) continue
-    const pinned = group.artifacts.filter((artifact) => !artifact.pruned_at && (artifact.pinned || group.run.artifacts_pinned))
-    const history = group.artifacts.filter((artifact) => !pinned.includes(artifact))
-    if (pinned.length) pinnedGroups.push({ ...group, artifacts: pinned })
-    if (history.length) historyGroups.push({ ...group, artifacts: history })
-  }
+  const historyGroups = artifactGroups.filter((group) => group !== latestGroup)
+  const pinnedGroups = artifactGroups.flatMap((group) => {
+    const artifacts = group.artifacts.filter((artifact) =>
+      !artifact.pruned_at && (artifact.pinned || group.run.artifacts_pinned))
+    return artifacts.length ? [{ ...group, artifacts }] : []
+  })
   const isCurrentGroup = ({ run, artifacts }: ArtifactGroup) =>
     run.id === activeRunId || artifacts.some((artifact) => artifact.id === activeArtifactId)
   const renderArtifactGroup = (group: ArtifactGroup, defaultOpen: boolean) => (
@@ -270,7 +267,7 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
                     <h3 className="px-2 text-xs font-medium text-muted-foreground">Latest successful run</h3>
                     {renderArtifactGroup(latestGroup, true)}
                   </section>}
-                  {pinnedGroups.length > 0 && <section className="space-y-1.5">
+                  {pinnedGroups.length > 0 && <section aria-label="Pinned artifacts" className="space-y-1.5">
                     <h3 className="px-2 text-xs font-medium text-muted-foreground">Pinned</h3>
                     {pinnedGroups.map((group) => renderArtifactGroup(group, true))}
                   </section>}
@@ -339,7 +336,7 @@ function ArtifactRunGroup({ group, defaultOpen, activeArtifactId, canUseArtifact
         <ItemGroup className="gap-0.5">
           {artifacts.map((artifact) => {
             const title = artifact.filename ?? artifactTypes[artifact.kind]?.label ?? artifact.kind
-            const pinLabel = `${artifact.pinned ? 'Unpin' : 'Pin'} ${title}`
+            const pinLabel = `${artifact.pinned ? 'Unpin' : 'Pin'} ${title} individually`
             return (
               <div key={artifact.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1">
                 <ResourceItem
@@ -368,7 +365,9 @@ function ArtifactRunGroup({ group, defaultOpen, activeArtifactId, canUseArtifact
                 {!artifact.pruned_at && (
                   <Button
                     variant="ghost" size="icon-xs" disabled={pinPending}
-                    aria-label={pinLabel} title={pinLabel} aria-pressed={artifact.pinned}
+                    aria-label={pinLabel}
+                    title={runPinned ? `${pinLabel} (also protected by the run pin)` : pinLabel}
+                    aria-pressed={artifact.pinned}
                     onClick={() => onPin({ kind: 'artifact', id: artifact.id, pinned: !artifact.pinned })}
                   >
                     <Pin aria-hidden className={cn(artifact.pinned && 'fill-current text-primary')} />
