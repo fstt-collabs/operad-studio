@@ -149,7 +149,7 @@ export const BottomPanel = memo(function BottomPanel({ tab, onTabChange, run, ru
             </ScrollArea>
           </TabsContent>
           <TabsContent value="preview" className="flex min-h-0 flex-col overflow-clip">
-            {preview?.kind === 'artifact' && preview.artifactKind === 'dataset.export' && (
+            {preview?.kind === 'artifact' && !preview.pruned && preview.artifactKind === 'dataset.export' && (
               <div className="flex shrink-0 items-center justify-between gap-2 pb-1">
                 <span className="truncate text-xs text-muted-foreground">{preview.name}</span>
                 <a

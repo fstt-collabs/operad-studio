@@ -15,7 +15,7 @@ export type BottomTab = 'logs' | 'timeline' | 'preview' | 'issues'
 
 export type PreviewTarget =
   | { kind: 'file'; id: string; name: string }
-  | { kind: 'artifact'; id: string; name: string; artifactKind: string }
+  | { kind: 'artifact'; id: string; name: string; artifactKind: string; pruned?: boolean }
   | null
 
 export type DialogState =

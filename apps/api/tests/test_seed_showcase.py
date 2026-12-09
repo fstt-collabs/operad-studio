@@ -480,7 +480,7 @@ def test_verified_database_is_at_the_clean_migration_head(seeded_home: Path) -> 
     assert query(seeded_home, "PRAGMA quick_check")[0][0] == "ok"
     assert not query(seeded_home, "PRAGMA foreign_key_check")
     assert [row[0] for row in query(seeded_home, "SELECT version_num FROM alembic_version")] == [
-        "0011_artifact_filename"
+        "0012_artifact_retention"
     ]
 
 

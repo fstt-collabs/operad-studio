@@ -8,6 +8,7 @@ export type PreviewSource = {
   id: string
   name?: string
   artifactKind?: string
+  pruned?: boolean
 }
 
 export type ContentPreview = {

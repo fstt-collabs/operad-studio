@@ -272,6 +272,7 @@ class ProjectStore:
                         created_at=as_utc(row.created_at) if row.created_at else None,
                         started_at=as_utc(row.started_at) if row.started_at else None,
                         finished_at=as_utc(row.finished_at) if row.finished_at else None,
+                        artifacts_pinned=row.artifacts_pinned,
                     )
                     for row in runs
                 ],
@@ -284,6 +285,8 @@ class ProjectStore:
                         block=row.block,
                         run_id=row.run_id,
                         filename=row.filename,
+                        pinned=row.pinned,
+                        pruned_at=as_utc(row.pruned_at) if row.pruned_at else None,
                     )
                     for row in artifacts
                 ],

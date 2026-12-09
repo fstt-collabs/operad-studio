@@ -196,6 +196,7 @@ export type RunSummary = {
   created_at: string | null
   started_at: string | null
   finished_at: string | null
+  artifacts_pinned?: boolean
 }
 
 export type LogEntry = {
@@ -301,6 +302,14 @@ export type ArtifactInfo = {
   block: string
   run_id: string | null
   filename: string | null
+  pinned: boolean
+  pruned_at: string | null
+}
+
+export type ArtifactCleanupPreview = {
+  count: number
+  bytes: number
+  token: string
 }
 
 export type ProjectContext = {

@@ -80,6 +80,7 @@ def _summary(record: RunRecord) -> RunSummary:
         created_at=record.created_at,
         started_at=record.started_at,
         finished_at=record.finished_at,
+        artifacts_pinned=record.artifacts_pinned,
     )
 
 
@@ -92,6 +93,7 @@ def _detail(record: RunRecord, *, events: tuple[RunEvent, ...] = ()) -> RunDetai
         created_at=record.created_at,
         started_at=record.started_at,
         finished_at=record.finished_at,
+        artifacts_pinned=record.artifacts_pinned,
         issue=record.issue,
         blocks=record.blocks,
         logs=record.logs,
