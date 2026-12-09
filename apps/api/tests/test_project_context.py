@@ -109,6 +109,9 @@ def test_context_gathers_one_projects_pipelines_files_runs_and_artifacts(
         "checksum": store.get_metadata(artifact).checksum,
         "block": "train",
         "run_id": run_id,
+        "filename": None,
+        "pinned": False,
+        "pruned_at": None,
     }
 
 
