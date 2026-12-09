@@ -74,8 +74,11 @@ def _energy_project(showcase: Showcase) -> None:
     fit = showcase.save(project, energy.evaluate(data))
     if fit is None:
         raise ShowcaseError("Energy training did not produce a run")
+    readings = showcase.records.file(
+        project, energy.PREDICTION_FILE_NAME, energy.PREDICTION_CSV
+    )
     showcase.save(
-        project, energy.predict(data, fit.artifacts[("fit", "sklearn.model")])
+        project, energy.predict(readings, fit.artifacts[("fit", "sklearn.model")])
     )
     for example in (
         energy.trends(data),
@@ -88,7 +91,6 @@ def _energy_project(showcase: Showcase) -> None:
 def _delivery_project(showcase: Showcase) -> None:
     project = showcase.records.project(delivery.NAME)
     data = showcase.records.file(project, delivery.FILE_NAME, delivery.CSV)
-    iris_data = showcase.records.file(project, iris.FILE_NAME, iris.csv_bytes())
     print(delivery.NAME)
     for example in (
         delivery.prepare(data),
@@ -96,9 +98,20 @@ def _delivery_project(showcase: Showcase) -> None:
         delivery.distribution(data),
         delivery.route_summary(data),
         delivery.tree_evaluation(data),
-        iris.classify(iris_data),
-        iris.visualize(iris_data),
-        iris.export_features(iris_data),
+    ):
+        showcase.save(project, example)
+
+
+def _iris_project(showcase: Showcase) -> None:
+    project = showcase.records.project(iris.NAME)
+    data = showcase.records.file(project, iris.FILE_NAME, iris.csv_bytes())
+    print(iris.NAME)
+    for example in (
+        iris.visualize(data),
+        iris.export_features(data),
+        iris.classify(data),
+        iris.cluster(data),
+        iris.compare(data),
     ):
         showcase.save(project, example)
 
@@ -140,7 +153,8 @@ def seed() -> None:
         for name in empty.NAMES:
             showcase.records.project(name)
         print(f"Prepared {len(empty.NAMES)} empty projects")
-        _energy_project(showcase)
-        _delivery_project(showcase)
-        _errors_project(showcase)
         _test_project(showcase)
+        _errors_project(showcase)
+        _delivery_project(showcase)
+        _energy_project(showcase)
+        _iris_project(showcase)
