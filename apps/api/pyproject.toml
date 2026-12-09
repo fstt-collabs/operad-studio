@@ -9,7 +9,9 @@ authors = [{ name = "Bilal Houari" }]
 dependencies = [
     "alembic>=1.16,<2",
     "fastapi>=0.115,<1",
+    "httpx>=0.28,<1",
     "matplotlib>=3.9,<4",
+    "mcp>=1.26,<2",
     "openpyxl>=3.1,<4",
     "pandas>=2.3,<4",
     "pillow>=11,<14",
@@ -26,7 +28,6 @@ operad = "operad_studio.cli:main"
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28,<1",
     "pyright>=1.1,<2",
     "pytest>=8,<10",
     "ruff>=0.11,<1",

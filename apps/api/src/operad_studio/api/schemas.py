@@ -20,6 +20,16 @@ class Health(BaseModel):
     database: str
 
 
+MCP_BRIDGE_PROTOCOL = 2
+
+
+class McpBridgeStatus(BaseModel):
+    protocol: int = MCP_BRIDGE_PROTOCOL
+    read_only: int
+    write: int
+    destructive: int
+
+
 class RuntimeSettings(BaseModel):
     max_run_workers: int = Field(ge=1)
     max_block_workers: int = Field(default=1, ge=1, le=32)
@@ -160,6 +170,17 @@ class RunDetail(RunSummary):
     blocks: tuple[BlockRunRecord, ...] = ()
     logs: tuple[LogEntry, ...] = ()
     events: tuple[RunEvent, ...] = ()
+
+
+class RunEventEntry(BaseModel):
+    seq: int
+    event: RunEvent
+
+
+class RunEventPage(BaseModel):
+    items: list[RunEventEntry]
+    next_cursor: int
+    has_more: bool
 
 
 class ArtifactInfo(BaseModel):

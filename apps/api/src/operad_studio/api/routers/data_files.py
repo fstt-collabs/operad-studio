@@ -14,8 +14,9 @@ from operad_studio.api.data_file_store import (
     DuplicateDataFileNameError,
 )
 from operad_studio.api.errors import UnknownProjectError
+from operad_studio.api.pagination import ListLimit, ListOffset
 from operad_studio.api.schemas import CreateDataFileRequest, DataFileInfo
-from operad_studio.api.table_preview import TableFormat, table_preview
+from operad_studio.api.table_preview import AGENT_SCAN_LIMIT, TableFormat, table_preview
 from operad_studio.blocks.real import read_json_table
 
 router = APIRouter(tags=["data-files"])
@@ -47,10 +48,12 @@ def add_data_file(
 
 
 @router.get("/projects/{project_id}/data-files")
-def list_data_files(project_id: str, store: DataFileStoreDep) -> list[DataFileInfo]:
+def list_data_files(
+    project_id: str, store: DataFileStoreDep, limit: ListLimit = None, offset: ListOffset = 0
+) -> list[DataFileInfo]:
     """List a project's data files oldest first."""
     try:
-        return store.list(project_id)
+        return store.list(project_id, limit=limit, offset=offset)
     except UnknownProjectError as error:
         raise _no_such_project(error) from error
 
@@ -105,13 +108,17 @@ def get_data_file_columns(
 
 @router.get("/data-files/{file_id}/content")
 def get_data_file_content(
-    file_id: str, store: DataFileStoreDep, preview: bool = False, table: TableFormat | None = None
+    file_id: str,
+    store: DataFileStoreDep,
+    preview: bool = False,
+    table: TableFormat | None = None,
+    bounded: bool = False,
 ) -> Response:
     """Return a file's bytes or a bounded prefix with one byte to detect truncation."""
     try:
         if table is not None:
             with store.open_text_preview(file_id) as file:
-                return table_preview(file, table)
+                return table_preview(file, table, scan_limit=AGENT_SCAN_LIMIT if bounded else None)
         data = store.read(file_id, limit=64 * 1024 + 1 if preview else None)
     except DataFileNotFoundError:
         raise HTTPException(status_code=404, detail=f"unknown data file {file_id!r}") from None

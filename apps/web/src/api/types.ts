@@ -319,3 +319,10 @@ export type ProjectContext = {
   runs: RunSummary[]
   artifacts: ArtifactInfo[]
 }
+
+export type McpStatus = {
+  protocol: number
+  read_only: number
+  write: number
+  destructive: number
+}

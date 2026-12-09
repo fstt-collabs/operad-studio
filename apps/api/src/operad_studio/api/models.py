@@ -117,6 +117,8 @@ class PipelineRun(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     artifacts_pinned: Mapped[bool] = mapped_column(default=False, server_default="0")
+    request_key: Mapped[str | None] = mapped_column(String(128), unique=True, index=True)
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64))
 
     project: Mapped[Project | None] = relationship(back_populates="runs")
 

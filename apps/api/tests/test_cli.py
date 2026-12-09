@@ -14,7 +14,7 @@ def test_cli_only_exposes_end_user_commands() -> None:
         action for action in parser._actions if isinstance(action, argparse._SubParsersAction)
     )
 
-    assert set(subcommands.choices) == {"paths", "doctor", "start", "version", "uninstall"}
+    assert set(subcommands.choices) == {"paths", "doctor", "start", "mcp", "version", "uninstall"}
 
 
 def test_windows_batch_shim_keeps_quoted_paths() -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from collections import Counter
 from collections.abc import Callable
@@ -20,7 +21,7 @@ from operad_studio.api.models import (
     RunInputRow,
     RunSnapshotRow,
 )
-from operad_studio.api.schemas import ArtifactCleanupPreview
+from operad_studio.api.schemas import ArtifactCleanupPreview, ArtifactInfo
 from operad_studio.artifacts.store import ArtifactStore
 from operad_studio.status import RunStatus
 
@@ -37,6 +38,34 @@ class ArtifactRetention:
     ) -> None:
         self._artifacts = artifacts
         self._sessions = session_factory
+
+    def list_project_artifacts(
+        self, project_id: str, *, limit: int | None = None, offset: int = 0
+    ) -> list[ArtifactInfo] | None:
+        with self._sessions() as session:
+            if session.get(Project, project_id) is None:
+                return None
+            rows = session.scalars(
+                select(ArtifactMetadataRecord)
+                .join(PipelineRun, ArtifactMetadataRecord.run_id == PipelineRun.id)
+                .where(PipelineRun.project_id == project_id)
+                .order_by(PipelineRun.started_at.desc().nulls_last(), ArtifactMetadataRecord.id)
+                .offset(offset)
+                .limit(limit)
+            )
+            return [ArtifactInfo.model_validate(row, from_attributes=True) for row in rows]
+
+    def get_artifact(self, artifact_id: str, project_id: str | None = None) -> ArtifactInfo | None:
+        with self._sessions() as session:
+            statement = select(ArtifactMetadataRecord).where(
+                ArtifactMetadataRecord.id == artifact_id
+            )
+            if project_id is not None:
+                statement = statement.join(
+                    PipelineRun, ArtifactMetadataRecord.run_id == PipelineRun.id
+                ).where(PipelineRun.project_id == project_id)
+            row = session.scalar(statement)
+            return ArtifactInfo.model_validate(row, from_attributes=True) if row else None
 
     def pin_run(self, project_id: str, run_id: str, pinned: bool) -> bool:
         with self._sessions() as session:
@@ -70,7 +99,7 @@ class ArtifactRetention:
         with self._sessions() as session:
             if session.get(Project, project_id) is None:
                 return None
-            return self._summary(self._candidates(session, project_id, keep))
+            return self._summary(project_id, keep, self._candidates(session, project_id, keep))
 
     def prune(self, project_id: str, keep: int, token: str) -> ArtifactCleanupPreview | None:
         with self._sessions() as session:
@@ -87,7 +116,7 @@ class ArtifactRetention:
             if active_run is not None:
                 raise ArtifactCleanupConflictError("Wait for active runs to finish before cleanup.")
             candidates = self._candidates(session, project_id, keep)
-            summary = self._summary(candidates)
+            summary = self._summary(project_id, keep, candidates)
             if token != summary.token:
                 raise ArtifactCleanupConflictError(
                     "Artifacts changed. Review a new cleanup preview."
@@ -171,8 +200,11 @@ class ArtifactRetention:
         return [artifact for artifact in artifacts if artifact.id not in protected]
 
     @staticmethod
-    def _summary(artifacts: list[ArtifactMetadataRecord]) -> ArtifactCleanupPreview:
-        token = hashlib.sha256("".join(sorted(artifact.id for artifact in artifacts)).encode())
+    def _summary(
+        project_id: str, keep: int, artifacts: list[ArtifactMetadataRecord]
+    ) -> ArtifactCleanupPreview:
+        manifest = json.dumps([project_id, keep, sorted(artifact.id for artifact in artifacts)])
+        token = hashlib.sha256(manifest.encode())
         return ArtifactCleanupPreview(
             count=len(artifacts),
             bytes=sum(artifact.size for artifact in artifacts),

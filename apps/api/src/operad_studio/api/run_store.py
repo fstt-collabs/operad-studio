@@ -13,11 +13,13 @@ from __future__ import annotations
 import threading
 from collections import defaultdict
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from operad_studio.api.db import SessionLocal
@@ -30,7 +32,7 @@ from operad_studio.api.models import (
     RunSnapshotRow,
 )
 from operad_studio.api.pipeline_store import InvalidStoredDefinitionError
-from operad_studio.api.schemas import ArtifactInfo
+from operad_studio.api.schemas import ArtifactInfo, StartedRun
 from operad_studio.api.timestamps import as_utc
 from operad_studio.issues import ValidationIssue
 from operad_studio.pipelines.models import PipelineDefinition
@@ -49,6 +51,16 @@ from operad_studio.status import RunStatus
 _INTERRUPTED = "Run interrupted by application restart"
 _CANCELLED = "Run cancelled by user"
 _EVENTS = TypeAdapter(RunEvent)
+
+
+@dataclass(frozen=True)
+class RunSubmission:
+    key: str
+    fingerprint: str
+
+
+class RunRequestConflictError(Exception):
+    """An existing request key refers to a different submission."""
 
 
 def _event_row(event: RunEvent) -> RunEventRecord:
@@ -138,7 +150,8 @@ class RunStore:
         project_id: str | None = None,
         pipeline_id: str | None = None,
         snapshot: RunSnapshot | None = None,
-    ) -> None:
+        submission: RunSubmission | None = None,
+    ) -> str:
         """Insert a pending run with one pending block row per block instance."""
         with self._sessions() as session:
             session.add(
@@ -149,27 +162,50 @@ class RunStore:
                     pipeline_id=pipeline_id,
                     status=RunStatus.PENDING,
                     created_at=datetime.now(UTC),
+                    request_key=submission.key if submission else None,
+                    request_fingerprint=submission.fingerprint if submission else None,
                 )
             )
-            if snapshot is not None:
-                session.flush()
-                session.add(
-                    RunSnapshotRow(
-                        run_id=run_id,
-                        definition=snapshot.definition.model_dump(mode="json"),
-                        block_versions=snapshot.block_versions,
+            try:
+                if snapshot is not None:
+                    session.flush()
+                    session.add(
+                        RunSnapshotRow(
+                            run_id=run_id,
+                            definition=snapshot.definition.model_dump(mode="json"),
+                            block_versions=snapshot.block_versions,
+                        )
                     )
-                )
-            for position, block in enumerate(blocks):
-                session.add(
-                    BlockRun(
-                        run_id=run_id,
-                        block=block,
-                        position=position,
-                        status=RunStatus.PENDING,
+                for position, block in enumerate(blocks):
+                    session.add(
+                        BlockRun(
+                            run_id=run_id,
+                            block=block,
+                            position=position,
+                            status=RunStatus.PENDING,
+                        )
                     )
+                session.commit()
+            except IntegrityError:
+                session.rollback()
+                if submission is not None and (existing := self.find_submission(submission)):
+                    return existing.run_id
+                raise
+        return run_id
+
+    def find_submission(self, submission: RunSubmission) -> StartedRun | None:
+        with self._sessions() as session:
+            row = session.execute(
+                select(PipelineRun.id, PipelineRun.status, PipelineRun.request_fingerprint).where(
+                    PipelineRun.request_key == submission.key
                 )
-            session.commit()
+            ).one_or_none()
+            if row is None:
+                return None
+            run_id, status, fingerprint = row
+            if fingerprint != submission.fingerprint:
+                raise RunRequestConflictError
+            return StartedRun(run_id=run_id, status=status)
 
     def get_snapshot(self, run_id: str) -> RunSnapshot | None:
         with self._sessions() as session:
@@ -285,6 +321,22 @@ class RunStore:
                 self._events(session, [run_id]).get(run_id, ()),
             )
 
+    def get_progress(self, run_id: str) -> RunRecord | None:
+        """Read block progress and diagnostics without loading the log history."""
+        with self._sessions() as session:
+            run = session.get(PipelineRun, run_id)
+            if run is None:
+                return None
+            diagnostics = session.scalars(
+                select(RunEventRecord)
+                .where(
+                    RunEventRecord.run_id == run_id,
+                    RunEventRecord.kind.in_(("block_failed", "run_finished")),
+                )
+                .order_by(RunEventRecord.id)
+            )
+            return _to_record(run, self._blocks(session, [run_id]).get(run_id, ()), diagnostics)
+
     def list(
         self, *, project_id: str | None = None, pipeline_id: str | None = None, limit: int = 100
     ) -> list[RunRecord]:
@@ -310,7 +362,12 @@ class RunStore:
             return [_to_record(run, blocks.get(run.id, ()), events.get(run.id, ())) for run in runs]
 
     def list_summaries(
-        self, *, project_id: str | None = None, pipeline_id: str | None = None, limit: int = 100
+        self,
+        *,
+        project_id: str | None = None,
+        pipeline_id: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
     ) -> list[RunRecord]:
         """Return run summaries newest first, without blocks or event history.
 
@@ -325,9 +382,9 @@ class RunStore:
             if pipeline_id is not None:
                 statement = statement.where(PipelineRun.pipeline_id == pipeline_id)
             runs = session.scalars(
-                statement.order_by(
-                    PipelineRun.created_at.desc().nulls_last(), PipelineRun.id
-                ).limit(limit)
+                statement.order_by(PipelineRun.created_at.desc().nulls_last(), PipelineRun.id)
+                .offset(offset)
+                .limit(limit)
             ).all()
             return [
                 RunRecord(
@@ -355,7 +412,9 @@ class RunStore:
                 )
             )
 
-    def artifacts(self, run_id: str) -> list[ArtifactInfo] | None:
+    def artifacts(
+        self, run_id: str, *, limit: int | None = None, offset: int = 0
+    ) -> list[ArtifactInfo] | None:
         with self._sessions() as session:
             if session.get(PipelineRun, run_id) is None:
                 return None
@@ -363,6 +422,8 @@ class RunStore:
                 select(ArtifactMetadataRecord)
                 .where(ArtifactMetadataRecord.run_id == run_id)
                 .order_by(ArtifactMetadataRecord.block, ArtifactMetadataRecord.id)
+                .offset(offset)
+                .limit(limit)
             )
             return [ArtifactInfo.model_validate(row, from_attributes=True) for row in rows]
 
@@ -376,7 +437,9 @@ class RunStore:
             ).all()
             return [_parse_event(row) for row in rows]
 
-    def events_after(self, run_id: str, after_id: int) -> list[tuple[int, RunEvent]]:
+    def events_after(
+        self, run_id: str, after_id: int, *, limit: int | None = None, logs_only: bool = False
+    ) -> list[tuple[int, RunEvent]]:
         """Return events of one run with a row id greater than ``after_id``.
 
         The database id is the append cursor: it increases with each event and
@@ -384,12 +447,20 @@ class RunStore:
         batch instead of re-reading the whole run.
         """
         with self._sessions() as session:
-            rows = session.scalars(
+            statement = (
                 select(RunEventRecord)
                 .where(RunEventRecord.run_id == run_id, RunEventRecord.id > after_id)
                 .order_by(RunEventRecord.id)
-            ).all()
+            )
+            if logs_only:
+                statement = statement.where(RunEventRecord.kind == "log")
+            rows = session.scalars(statement.limit(limit)).all()
             return [(row.id, _parse_event(row)) for row in rows]
+
+    def exists(self, run_id: str) -> bool:
+        with self._sessions() as session:
+            statement = select(PipelineRun.id).where(PipelineRun.id == run_id)
+            return session.scalar(statement) is not None
 
     def last_event_id(self, run_id: str) -> int:
         """Return the highest stored event id for a run, or zero if none."""
