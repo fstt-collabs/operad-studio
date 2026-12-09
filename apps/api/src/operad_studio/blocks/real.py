@@ -70,8 +70,15 @@ class ExportConfig(BaseModel):
     )
 
 
-class ExportDatasetConfig(ExportConfig):
-    """Settings for serializing a dataset based on its file extension."""
+class ExportDatasetConfig(BaseModel):
+    name: str = Field(min_length=1, description="File name ending in .csv, .json, or .xlsx.")
+    location: Literal["artifact", "project", "outputs"] = Field(
+        default="artifact",
+        description=(
+            "Artifact: preview or download from the run. Project: save a reusable project file. "
+            "Outputs: write to the app's outputs directory."
+        ),
+    )
 
 
 LOAD_CSV = BlockDefinition.from_config_model(
@@ -143,8 +150,8 @@ EXPORT_DATASET = BlockDefinition.from_config_model(
     id="export.dataset",
     category="Export",
     name="Export dataset",
-    version="0.1.0",
-    description="Write a dataset as CSV, JSON, or Excel based on the file extension.",
+    version="0.2.0",
+    description="Save a dataset as a run artifact, project file, or output file.",
     config_model=ExportDatasetConfig,
     inputs=(Port(name="data", data_type=DATASET),),
 )
@@ -286,7 +293,12 @@ def run_export_dataset(
                         cell.data_type = "s"  # The dataset supplied a literal string.
     else:
         raise ValueError("dataset export name must end in .csv, .json, or .xlsx")
-    destination = _write_export(name, output.getvalue(), settings.location, context)
+    data = output.getvalue()
+    if settings.location == "artifact":
+        context.emit_artifact(data, kind="dataset.export", filename=name)
+        log(f"exported dataset with {len(frame)} rows as run artifact {name}")
+        return {}
+    destination = _write_export(name, data, settings.location, context)
     log(f"exported dataset with {len(frame)} rows to {destination}")
     return {}
 
@@ -298,6 +310,7 @@ def _validate_export_name(name: str) -> str:
         or Path(name).name != name
         or "/" in name
         or "\\" in name
+        or any(ord(character) < 32 or ord(character) == 127 for character in name)
         or name in {".", ".."}
     ):
         raise ValueError("export name must be a plain file name")

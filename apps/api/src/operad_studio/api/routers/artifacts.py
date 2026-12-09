@@ -1,6 +1,7 @@
 """HTTP routes for reading stored artifact bytes."""
 
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
@@ -33,16 +34,20 @@ def get_artifact_content(
             with store.open_text_preview(artifact_id) as file:
                 return table_preview(file, table)
         content = store.read(artifact_id, limit=64 * 1024 + 1 if preview else None)
+        filename = store.get_metadata(artifact_id).filename
     except ArtifactNotFoundError:
         raise HTTPException(status_code=404, detail=f"unknown artifact {artifact_id!r}") from None
     except ArtifactIntegrityError:
         raise HTTPException(
             status_code=500, detail="artifact failed checksum verification"
         ) from None
+    disposition = f'attachment; filename="artifact-{artifact_id}"'
+    if filename:
+        disposition += f"; filename*=UTF-8''{quote(filename, safe='')}"
     return Response(
         content=content,
         media_type=_media_type(content),
-        headers={"Content-Disposition": f'attachment; filename="artifact-{artifact_id}"'},
+        headers={"Content-Disposition": disposition},
     )
 
 

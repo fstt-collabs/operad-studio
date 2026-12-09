@@ -300,6 +300,7 @@ export type ArtifactInfo = {
   checksum: string
   block: string
   run_id: string | null
+  filename: string | null
 }
 
 export type ProjectContext = {

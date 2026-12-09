@@ -205,6 +205,7 @@ class ArtifactMetadataRecord(Base):
     size: Mapped[int] = mapped_column(Integer, nullable=False)
     checksum: Mapped[str] = mapped_column(String(64), nullable=False)
     block: Mapped[str] = mapped_column(String, nullable=False)
+    filename: Mapped[str | None] = mapped_column(String)
     run_id: Mapped[str | None] = mapped_column(
         ForeignKey("pipeline_runs.id", ondelete="SET NULL"), index=True
     )

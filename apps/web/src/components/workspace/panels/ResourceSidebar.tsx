@@ -20,6 +20,7 @@ const artifactTypes: Record<string, { label: string; icon: LucideIcon }> = {
   plot: { label: 'Chart', icon: ChartNoAxesColumn },
   'sklearn.model': { label: 'Trained model', icon: Package },
   dataset: { label: 'Dataset', icon: Table2 },
+  'dataset.export': { label: 'Exported dataset', icon: Table2 },
 }
 
 export const ResourceSidebar = memo(function ResourceSidebar({ context, section, activePipelineId, activeRunId, activeArtifactId, canUseArtifact, onSection, onOpenPipeline, onCreatePipeline, onRenamePipeline, onDeletePipeline, onUpload, onOpenFile, onUseArtifactId, onDeleteFile, onOpenRun, onOpenRunSnapshot, onRerunSnapshot, rerunningSnapshot, onOpenArtifact, onClose }: {
@@ -250,7 +251,7 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
                             <ResourceItem
                               key={artifact.id}
                               icon={artifactTypes[artifact.kind]?.icon ?? Package}
-                              title={artifactTypes[artifact.kind]?.label ?? artifact.kind}
+                              title={artifact.filename ?? artifactTypes[artifact.kind]?.label ?? artifact.kind}
                               hint={artifact.kind}
                               subtitle={<ResourceMetadata items={[artifact.block, formatBytes(artifact.size)]} />}
                               active={activeArtifactId === artifact.id}
@@ -265,7 +266,7 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
                                       <ContextMenuSeparator />
                                     </>
                                   )}
-                                  <ContextMenuItem render={<a href={api.artifacts.getContentUrl(artifact.id)} download={`artifact-${artifact.id}`} />}>
+                                  <ContextMenuItem render={<a href={api.artifacts.getContentUrl(artifact.id)} download={artifact.filename ?? `artifact-${artifact.id}`} />}>
                                     <Download aria-hidden className="icon-align" />Download
                                   </ContextMenuItem>
                                 </>

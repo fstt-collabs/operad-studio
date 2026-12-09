@@ -12,7 +12,6 @@ from operad_studio.artifacts.store import (
     ArtifactNotFoundError,
     ArtifactStore,
 )
-from operad_studio.paths import get_paths
 from operad_studio.pipelines import PipelineManager
 from operad_studio.pipelines.errors import PipelineDefinitionError
 from operad_studio.pipelines.models import WiredPipeline
@@ -84,22 +83,30 @@ class ExampleRuns:
     ) -> CompletedExample | None:
         if not _expected_outcome(run, example):
             return None
-        if any(not (get_paths().outputs / name).is_file() for name in example.exports):
-            return None
+        records = self.store.artifacts(run.id) or ()
         artifacts = {
-            (artifact.block, artifact.kind): artifact.id
-            for artifact in self.store.artifacts(run.id) or ()
+            (artifact.block, artifact.kind): artifact.id for artifact in records
+        }
+        exports = {
+            artifact.filename: artifact.id
+            for artifact in records
+            if artifact.kind == "dataset.export"
         }
         matched = {}
-        for output in example.artifacts:
-            artifact_id = artifacts.get(output)
-            if artifact_id is None:
+        for key in example.artifacts:
+            if key not in artifacts:
                 return None
+            matched[key] = artifacts[key]
+        if any(name not in exports for name in example.exports):
+            return None
+        for artifact_id in (
+            *matched.values(),
+            *(exports[name] for name in example.exports),
+        ):
             try:
                 self.artifacts.verified_checksum(artifact_id)
             except (ArtifactIntegrityError, ArtifactNotFoundError):
                 return None
-            matched[output] = artifact_id
         return CompletedExample(run.id, matched)
 
     def _previous(

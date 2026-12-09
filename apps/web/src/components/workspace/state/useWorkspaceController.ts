@@ -848,7 +848,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setPreview({
       kind: 'artifact',
       id: artifact.id,
-      name: `${artifact.kind} ${artifact.block}`,
+      name: artifact.filename ?? `${artifact.kind} ${artifact.block}`,
       artifactKind: artifact.kind,
     })
     showBottom()

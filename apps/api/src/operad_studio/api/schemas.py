@@ -168,6 +168,7 @@ class ArtifactInfo(BaseModel):
     checksum: str
     block: str
     run_id: str | None = None
+    filename: str | None = None
 
 
 class ProjectContext(BaseModel):

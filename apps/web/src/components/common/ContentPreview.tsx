@@ -24,7 +24,7 @@ export function ContentPreview({ target, className }: ContentPreviewProps) {
   if (image) {
     return <ImagePreview key={`${target.kind}:${target.id}`} src={image} name={name} className={className} />
   }
-  if (target.kind === 'file' && !isTextPreview(name)) {
+  if ((target.kind === 'file' || target.artifactKind === 'dataset.export') && !isTextPreview(name)) {
     return <EmptyState variant="inline" description="This file type can be previewed after downloading." />
   }
 

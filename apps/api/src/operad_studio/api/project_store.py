@@ -283,6 +283,7 @@ class ProjectStore:
                         checksum=row.checksum,
                         block=row.block,
                         run_id=row.run_id,
+                        filename=row.filename,
                     )
                     for row in artifacts
                 ],

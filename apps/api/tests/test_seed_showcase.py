@@ -253,6 +253,19 @@ def block_record(home: Path, pipeline: str, block: str) -> sqlite3.Row:
     return rows[0]
 
 
+def export_path(home: Path, filename: str) -> Path:
+    rows = query(
+        home,
+        """SELECT artifact.id FROM artifact_metadata AS artifact
+           JOIN pipeline_runs AS run ON artifact.run_id = run.id
+           WHERE artifact.kind = 'dataset.export' AND artifact.filename = ?
+           ORDER BY run.created_at DESC LIMIT 1""",
+        filename,
+    )
+    assert len(rows) == 1
+    return home / "data" / "artifacts" / "objects" / rows[0]["id"]
+
+
 def test_repeatable_port_results_follow_slot_order_and_prefix(seeded_home: Path) -> None:
     collector = block_record(seeded_home, "Collect ordered numbers", "collector")
     assert json.loads(collector["outputs"]) == {"numbers": [100, 7, 2]}
@@ -264,7 +277,7 @@ def test_short_timer_preserves_its_input(seeded_home: Path) -> None:
 
 
 def test_prediction_export_scores_a_separate_unlabeled_file(seeded_home: Path) -> None:
-    with (seeded_home / "outputs" / "showcase-energy-predictions.csv").open(newline="") as file:
+    with export_path(seeded_home, "showcase-energy-predictions.csv").open(newline="") as file:
         predictions = list(csv.DictReader(file))
     assert len(predictions) == 8
     assert set(predictions[0]) == {"temperature", "hours", "estimated_energy"}
@@ -291,7 +304,7 @@ def test_energy_cross_validation_scores_all_folds(seeded_home: Path) -> None:
 
 
 def test_transform_export_changes_features_but_keeps_labels(seeded_home: Path) -> None:
-    with (seeded_home / "outputs" / "showcase-deliveries-scaled.csv").open(newline="") as file:
+    with export_path(seeded_home, "showcase-deliveries-scaled.csv").open(newline="") as file:
         rows = list(csv.DictReader(file))
     assert len(rows) == 12
     assert {row["late"] for row in rows} == {"0", "1"}
@@ -300,7 +313,7 @@ def test_transform_export_changes_features_but_keeps_labels(seeded_home: Path) -
 
 
 def test_iris_export_contains_selected_real_dataset_features(seeded_home: Path) -> None:
-    with (seeded_home / "outputs" / "showcase-iris-features.csv").open(newline="") as file:
+    with export_path(seeded_home, "showcase-iris-features.csv").open(newline="") as file:
         rows = list(csv.DictReader(file))
     assert len(rows) == 150
     assert set(rows[0]) == {"sepal length (cm)", "petal length (cm)", "target"}
@@ -322,7 +335,7 @@ def test_iris_dataset_has_its_own_project(seeded_home: Path) -> None:
 
 
 def test_iris_comparison_exports_ranked_cross_validation_scores(seeded_home: Path) -> None:
-    with (seeded_home / "outputs" / "showcase-iris-model-ranking.csv").open(newline="") as file:
+    with export_path(seeded_home, "showcase-iris-model-ranking.csv").open(newline="") as file:
         ranking = list(csv.DictReader(file))
     assert len(ranking) == 3
     assert {row["candidate"] for row in ranking} == {
@@ -341,7 +354,7 @@ def test_iris_comparison_exports_ranked_cross_validation_scores(seeded_home: Pat
 
 
 def test_iris_clustering_exports_a_projection_and_assignment(seeded_home: Path) -> None:
-    with (seeded_home / "outputs" / "showcase-iris-clusters.csv").open(newline="") as file:
+    with export_path(seeded_home, "showcase-iris-clusters.csv").open(newline="") as file:
         rows = list(csv.DictReader(file))
     assert len(rows) == 150
     assert set(rows[0]) == {"target", "pca0", "pca1", "cluster"}
@@ -356,7 +369,7 @@ def test_bike_comparison_excludes_target_components_and_ranks_by_holdout_error(
     assert outputs["train"]["rows"] == 548
     assert outputs["test"]["rows"] == 183
     assert {"registered", "casual"}.isdisjoint(outputs["train"]["columns"])
-    with (seeded_home / "outputs" / "showcase-bike-demand-ranking.csv").open(newline="") as file:
+    with export_path(seeded_home, "showcase-bike-demand-ranking.csv").open(newline="") as file:
         rows = list(csv.DictReader(file))
     assert {row["candidate"] for row in rows} == {
         "Linear regression",
@@ -378,11 +391,11 @@ def test_digits_use_disjoint_training_and_holdout_images(seeded_home: Path) -> N
     path = seeded_home / "data" / "files" / file["project_id"] / file["id"]
     with path.open(newline="") as source:
         training_ids = {row["image_id"] for row in csv.DictReader(source)}
-    with (seeded_home / "outputs" / "showcase-digits-ranking.csv").open(newline="") as file:
+    with export_path(seeded_home, "showcase-digits-ranking.csv").open(newline="") as file:
         ranks = list(csv.DictReader(file))
     assert {row["candidate"] for row in ranks} == {"RBF SVM", "Random forest"}
     assert all(float(row["score"]) > 0.9 for row in ranks)
-    with (seeded_home / "outputs" / "showcase-digits-predictions.csv").open(newline="") as file:
+    with export_path(seeded_home, "showcase-digits-predictions.csv").open(newline="") as file:
         rows = list(csv.DictReader(file))
     scored_ids = {row["image_id"] for row in rows}
     assert len(rows) == len(scored_ids) == 360
@@ -467,7 +480,7 @@ def test_verified_database_is_at_the_clean_migration_head(seeded_home: Path) -> 
     assert query(seeded_home, "PRAGMA quick_check")[0][0] == "ok"
     assert not query(seeded_home, "PRAGMA foreign_key_check")
     assert [row[0] for row in query(seeded_home, "SELECT version_num FROM alembic_version")] == [
-        "0010_baseline"
+        "0011_artifact_filename"
     ]
 
 
@@ -485,13 +498,15 @@ def test_seed_repairs_missing_outputs_without_replacing_pipeline_ids(
              AND run.pipeline = 'Evaluate an energy predictor'""",
     )[0][0]
     (home / "data" / "artifacts" / "objects" / old_model).unlink()
-    export = home / "outputs" / "showcase-deliveries-scaled.csv"
+    export = export_path(home, "showcase-deliveries-scaled.csv")
     export.unlink()
 
     result = seed_command(home)
     assert result.returncode == 0, result.stdout + result.stderr
     assert pipeline_ids == [row[0] for row in query(home, "SELECT id FROM pipelines ORDER BY id")]
-    assert export.is_file()
+    new_export = export_path(home, "showcase-deliveries-scaled.csv")
+    assert new_export != export
+    assert new_export.is_file()
     saved = query(
         home, "SELECT definition FROM pipelines WHERE name = 'Reuse the energy predictor'"
     )

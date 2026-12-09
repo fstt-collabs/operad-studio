@@ -48,4 +48,6 @@ Run `just seed-showcase --serve` to open an isolated set of example projects wit
 - **Seed: Handwritten digit recognition → Compare digit classifiers after PCA** learns a 24-component projection from the training images, applies it to the held-out images, and compares SVM and random forest by macro F1. The project also saves a PyTorch checkpoint in one pipeline and reloads it in another to score 360 held-out images.
 - **Seed: Bike sharing demand → Compare daily bike rental models** compares three regressors on the latest 183 days of [Capital Bikeshare data](https://doi.org/10.24432/C5W894). It excludes the counts that sum to the target, exports rankings by mean absolute error, and plots gradient boosting residuals on the held-out days.
 
+Open a ranking under **Artifacts** to preview or download the CSV. In **Export dataset**, select **Project** instead to make the result available under **Data Files** for another pipeline.
+
 Build release assets with `just release` (Bash; use WSL or CI on Windows). To publish, match the [package version](apps/api/src/operad_studio/__init__.py) to the `v*` tag and dispatch the [Release workflow](.github/workflows/release.yml) from that tag.
