@@ -4,17 +4,20 @@ This guide is not exhaustive and can go out of date. Investigate the code and as
 
 ## Vision
 
-Operad Studio is a local, single-user web app: installed on the user's machine, run there, opened in a browser, with all data kept on that machine. It is a sort of visual wrapper around scikit-learn. A project holds data files and DAG pipelines built from blocks that load and transform data, fit models, make predictions, and produce charts, etc. Fitted models and other outputs become artifacts that later blocks can use. The backend is FastAPI, the frontend Vite/React, SQLite stores metadata, and files live on disk.
+Operad Studio is a local, single-user web app: installed on the user's machine, run there, opened in a browser, with all data kept on that machine. It is a visual pipeline studio for data work with scikit-learn and PyTorch blocks. A project holds data files and DAG pipelines built from blocks that load and transform data, fit models, make predictions, evaluate results, and produce visualizations. Fitted models and other outputs become artifacts that later blocks can use. The backend is FastAPI, the frontend Vite/React, SQLite stores metadata, and files live on disk.
 
 It can be considered like an Electron app: a local, single-user desktop tool that happens to run in a browser. The UI should feel like a native utility, not a website — no marketing-style top bars or footers, and as little text as the task needs.
 
-This is context, not a spec, and may be out of date.
+This is context, not a spec. Verify implementation details in the code before relying on this summary.
 
 ## Scope
 
-The platform foundation, the metadata schema, and background execution are in place: projects, pipelines, data files, artifact metadata, and runs are persisted in SQLite. The blocks are still mocks and the frontend is a shell; real data/ML blocks and the API surface a UI needs are the next work.
+The app has project and pipeline management, a visual pipeline canvas, data-file and artifact handling, pipeline validation, and background runs with logs, events, cancellation, snapshots, and reruns. These foundations are implemented; inspect the existing API and UI before proposing or rebuilding them.
 
-- Foundations are built when asked. Domain CRUD beyond create/list, a pipeline canvas, real blocks, and UI screens are separate tasks that need to be requested explicitly.
+- The block registry includes real tabular loading and preprocessing, supervised and unsupervised scikit-learn models, inference, evaluation, comparison, diagnostics, visualizations, and PyTorch MLP/CNN/Transformer training. Implementations are organized under `apps/api/src/operad_studio/blocks/`, with registrations in `blocks/registry.py`.
+- Built-in tabular loaders cover CSV, JSON/NDJSON, and Excel. Image and text preparation blocks exist for PyTorch workflows; data-file storage accepts bytes generally, but that does not mean every file format has a loader. Check the registered blocks before claiming format or modality support.
+- The catalog also contains test/mock blocks. Distinguish those from the real data and ML runners when changing or describing product behavior.
+- New domain features, API changes, and UI screens should be requested explicitly; do not infer authorization to expand scope from this inventory.
 - Docker is a development environment only. Native releases are the production path; there is no production Compose/Docker deployment.
 - `../operad-studio-bak` is reference material, never a source to copy code from.
 
@@ -30,10 +33,10 @@ Details that are easy to miss:
 - Filesystem locations go through `operad_studio.paths.get_paths()`, never hard-coded platform paths.
 - New SQLAlchemy tables are registered on `operad_studio.api.db.Base` so Alembic autogenerate sees them, and a real migration lands with the models.
 - Data file bytes stay under `<home>/data/files`; `data_files` rows hold only metadata. Artifact metadata rows are written only when the artifact store is given a session factory.
-- `POST /api/runs` takes a stored pipeline id, not an inline definition. Routes live under `/api`, and `/api` never falls through to the SPA.
+- `POST /api/runs` accepts either a stored `pipeline_id` or an inline `definition`; draft runs can also identify a project and saved draft pipeline. Routes live under `/api`, and `/api` never falls through to the SPA.
 - Tests use the temporary `OPERAD_STUDIO_HOME` and database from `tests/conftest.py`, never the developer's real data.
 
-Frontend: strict TypeScript, no `any`, explicit prop types. The shell stays responsive and supports light/dark color schemes. Before building any UI, check what shadcn already provides instead of hand-rolling it: `npx shadcn@latest search @shadcn -q <query> -t ui -c apps/web` searches the registry for components, `npx shadcn@latest info -c apps/web` shows the config and installed components, and `npx shadcn@latest add <component> -c apps/web` adds another. Use shadcn components whenever possible.
+Frontend: strict TypeScript, no `any`, explicit prop types. Keep the UI responsive and support light/dark color schemes. Before building any UI, check what shadcn already provides instead of hand-rolling it: `npx shadcn@latest search @shadcn -q <query> -t ui -c apps/web` searches the registry for components, `npx shadcn@latest info -c apps/web` shows the config and installed components, and `npx shadcn@latest add <component> -c apps/web` adds another. Use shadcn components whenever possible.
 
 The installers are dual-mode: a checkout installs from source, a standalone copy installs a release wheel. `install.sh` and `install.ps1` stay behaviorally aligned — same flags, app-home layout, launcher names, and migration step.
 
