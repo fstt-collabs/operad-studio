@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -83,14 +83,19 @@ class ProjectStore:
                 return None
             return ProjectInfo(id=row.id, name=row.name, created_at=as_utc(row.created_at))
 
-    def list(self) -> list[ProjectSummary]:
+    def list(self, *, limit: int | None = None, offset: int = 0) -> list[ProjectSummary]:
         """Return projects oldest first, with counts and the latest activity.
 
         ``modified_at`` tracks changes to a project's contents; ``last_activity_at``
         also includes runs, so a project can be active without being modified.
         """
         with self._sessions() as session:
-            rows = session.scalars(select(Project).order_by(Project.created_at, Project.id)).all()
+            rows = session.scalars(
+                select(Project).order_by(Project.created_at, Project.id).offset(offset).limit(limit)
+            ).all()
+            if not rows:
+                return []
+            ids = [row.id for row in rows] if limit is not None or offset else None
             pipelines = {
                 project_id: (count, updated_at)
                 for project_id, count, updated_at in session.execute(
@@ -98,7 +103,9 @@ class ProjectStore:
                         Pipeline.project_id,
                         func.count(Pipeline.id),
                         func.max(Pipeline.updated_at),
-                    ).group_by(Pipeline.project_id)
+                    )
+                    .where(Pipeline.project_id.in_(ids) if ids is not None else true())
+                    .group_by(Pipeline.project_id)
                 )
             }
             files = {
@@ -108,7 +115,9 @@ class ProjectStore:
                         DataFile.project_id,
                         func.count(DataFile.id),
                         func.max(DataFile.created_at),
-                    ).group_by(DataFile.project_id)
+                    )
+                    .where(DataFile.project_id.in_(ids) if ids is not None else true())
+                    .group_by(DataFile.project_id)
                 )
             }
             runs = {
@@ -118,7 +127,9 @@ class ProjectStore:
                         PipelineRun.project_id,
                         func.count(PipelineRun.id),
                         func.max(func.coalesce(PipelineRun.finished_at, PipelineRun.started_at)),
-                    ).group_by(PipelineRun.project_id)
+                    )
+                    .where(PipelineRun.project_id.in_(ids) if ids is not None else true())
+                    .group_by(PipelineRun.project_id)
                 )
             }
 
@@ -167,6 +178,7 @@ class ProjectStore:
     def delete(self, project_id: str) -> bool:
         """Delete a project, its files, and its stored artifacts."""
         with self._sessions() as session:
+            session.execute(text("BEGIN IMMEDIATE"))
             project = session.get(Project, project_id)
             if project is None:
                 return False

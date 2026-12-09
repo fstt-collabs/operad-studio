@@ -7,9 +7,9 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from operad_studio.api.db import SessionLocal
 from operad_studio.api.errors import UnknownProjectError
@@ -25,6 +25,10 @@ class DuplicatePipelineNameError(Exception):
 
 class InvalidStoredDefinitionError(Exception):
     """Raised when a stored definition no longer validates as a pipeline."""
+
+
+class StalePipelineRevisionError(Exception):
+    """The definition changed since the caller read it."""
 
 
 class PipelineStore:
@@ -62,15 +66,20 @@ class PipelineStore:
                 raise DuplicatePipelineNameError(stripped) from error
         return self._detail(row)
 
-    def list(self, project_id: str) -> list[PipelineInfo]:
+    def list(
+        self, project_id: str, *, limit: int | None = None, offset: int = 0
+    ) -> list[PipelineInfo]:
         """Return a project's pipelines oldest first."""
         with self._sessions() as session:
             if session.get(Project, project_id) is None:
                 raise UnknownProjectError(project_id)
             rows = session.scalars(
                 select(Pipeline)
+                .options(defer(Pipeline.definition))
                 .where(Pipeline.project_id == project_id)
                 .order_by(Pipeline.created_at, Pipeline.id)
+                .offset(offset)
+                .limit(limit)
             ).all()
             return [
                 PipelineInfo(
@@ -90,20 +99,38 @@ class PipelineStore:
             return self._detail(row) if row is not None else None
 
     def update(
-        self, pipeline_id: str, name: str, definition: PipelineDefinition
+        self,
+        pipeline_id: str,
+        name: str,
+        definition: PipelineDefinition,
+        *,
+        expected_updated_at: datetime | None = None,
     ) -> PipelineDetail | None:
         """Replace a stored pipeline's name and definition."""
         stripped = name.strip()
         if not stripped:
             raise ValueError("pipeline name cannot be blank")
         with self._sessions() as session:
-            row = session.get(Pipeline, pipeline_id)
-            if row is None:
-                return None
-            row.name = stripped
-            row.definition = definition.model_dump(mode="json")
-            row.updated_at = datetime.now(UTC)
+            statement = update(Pipeline).where(Pipeline.id == pipeline_id)
+            if expected_updated_at is not None:
+                statement = statement.where(
+                    Pipeline.updated_at == expected_updated_at.astimezone(UTC)
+                )
             try:
+                row = session.scalars(
+                    statement.values(
+                        name=stripped,
+                        definition=definition.model_dump(mode="json"),
+                        updated_at=datetime.now(UTC),
+                    ).returning(Pipeline)
+                ).one_or_none()
+                if row is None:
+                    if (
+                        expected_updated_at is not None
+                        and session.get(Pipeline, pipeline_id) is not None
+                    ):
+                        raise StalePipelineRevisionError(pipeline_id)
+                    return None
                 session.commit()
             except IntegrityError as error:
                 session.rollback()

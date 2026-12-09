@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { AppAgents } from './AppAgents'
 import { AppInfo } from './AppInfo'
 import { AppSettings } from './AppSettings'
 import { BrandMark } from './BrandMark'
@@ -32,6 +33,7 @@ export function AppRail({ projectsPage = false, children, utilities }: {
       </div>
       <div className="mt-auto flex flex-col items-center gap-1 max-[599px]:mt-0 max-[599px]:ml-auto max-[599px]:flex-row">
         <AppSettings />
+        <AppAgents />
         {utilities}
         <AppInfo />
       </div>

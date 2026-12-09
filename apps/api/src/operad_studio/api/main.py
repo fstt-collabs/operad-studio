@@ -21,6 +21,7 @@ from operad_studio.api.routers import (
     blocks,
     data_files,
     health,
+    mcp_status,
     pipelines,
     projects,
     runs,
@@ -90,6 +91,7 @@ def create_app() -> FastAPI:
         app.state.artifact_store = artifacts
         app.state.artifact_retention = retention
         app.state.settings_store = settings_store
+        app.state.mcp_connections = mcp_status.BridgeConnections()
         # Warm the worker machinery off the request path: the first run should
         # not wait for the block libraries to import inside a fresh process.
         threading.Thread(target=prime_worker_process, name="pipeline-prime", daemon=True).start()
@@ -130,6 +132,7 @@ def create_app() -> FastAPI:
     app.include_router(artifacts.router, prefix="/api")
     app.include_router(runs.router, prefix="/api")
     app.include_router(settings_router.router, prefix="/api")
+    app.include_router(mcp_status.router, prefix="/api")
 
     _mount_spa(app, settings.resolved_static_dir)
     return app
