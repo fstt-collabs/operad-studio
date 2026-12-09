@@ -1,5 +1,7 @@
 """Leakage-free evaluation and checkpoint reuse on handwritten digits."""
 
+from typing import cast
+
 import pandas as pd
 from sklearn.datasets import load_digits
 from sklearn.model_selection import train_test_split
@@ -25,8 +27,8 @@ def csv_files() -> tuple[bytes, bytes]:
         frame, test_size=0.2, stratify=labels, random_state=23
     )
     return (
-        train.sort_index().to_csv(index=False).encode(),
-        holdout.sort_index().to_csv(index=False).encode(),
+        cast(pd.DataFrame, train).sort_index().to_csv(index=False).encode(),
+        cast(pd.DataFrame, holdout).sort_index().to_csv(index=False).encode(),
     )
 
 

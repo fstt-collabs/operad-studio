@@ -13,7 +13,7 @@ from typing import Annotated, Any, Literal, Self
 import pandas as pd
 import torch
 import torch.nn as nn
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, JsonValue, model_validator
 
 from operad_studio.blocks.context import BlockContext
 from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike, Port
@@ -107,7 +107,7 @@ class MlpPredictConfig(BaseModel):
     )
 
 
-_TABLE_INPUT = {"x-input-types": {"data": ["dataset"]}}
+_TABLE_INPUT: dict[str, JsonValue] = {"x-input-types": {"data": ["dataset"]}}
 _TABLE_TARGET = {**_TABLE_INPUT, "x-required-when-visible": True}
 
 
