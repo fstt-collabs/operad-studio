@@ -46,9 +46,9 @@ def seeded_home(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return home
 
 
-def test_showcase_contains_sixteen_labeled_projects(seeded_home: Path) -> None:
+def test_showcase_contains_eighteen_labeled_projects(seeded_home: Path) -> None:
     names = [row["name"] for row in query(seeded_home, "SELECT name FROM projects")]
-    assert len(names) == 16
+    assert len(names) == 18
     assert all(name.startswith("Seed: ") for name in names)
 
 
@@ -76,6 +76,8 @@ def test_empty_projects_have_no_related_records(seeded_home: Path, table: str) -
         ("Seed: Energy analysis", 6),
         ("Seed: Delivery analysis", 5),
         ("Seed: Iris analysis", 5),
+        ("Seed: Bike sharing demand", 1),
+        ("Seed: Handwritten digit recognition", 3),
         ("Seed: Pipeline errors", 6),
         ("Seed: Test blocks", 6),
     ],
@@ -137,7 +139,7 @@ def test_home_environment_points_at_the_target_instead_of_real_data(
     assert result.returncode == 0, result.stdout + result.stderr
     assert private_file.read_bytes() == b"private database"
     assert not outside.exists()
-    assert query(target, "SELECT COUNT(*) FROM projects")[0][0] == 16
+    assert query(target, "SELECT COUNT(*) FROM projects")[0][0] == 18
 
 
 @pytest.mark.parametrize(
@@ -157,6 +159,10 @@ def test_home_environment_points_at_the_target_instead_of_real_data(
         ("Classify Iris species", ["succeeded"]),
         ("Compare Iris classifiers", ["succeeded"]),
         ("Cluster Iris measurements", ["succeeded"]),
+        ("Compare daily bike rental models", ["succeeded"]),
+        ("Compare digit classifiers after PCA", ["succeeded"]),
+        ("Train a digit recognition network", ["succeeded"]),
+        ("Score held-out digits from a checkpoint", ["succeeded"]),
         ("Explore Iris measurements", ["succeeded"]),
         ("Export selected Iris features", ["succeeded"]),
         ("Missing required connection", []),
@@ -206,6 +212,9 @@ def test_pipeline_run_history(seeded_home: Path, pipeline: str, statuses: list[s
         ("Classify Iris species", "forest", "sklearn.model"),
         ("Classify Iris species", "matrix", "plot"),
         ("Cluster Iris measurements", "scatter", "plot"),
+        ("Compare daily bike rental models", "residuals", "plot"),
+        ("Compare digit classifiers after PCA", "matrix", "plot"),
+        ("Train a digit recognition network", "train", "torch.checkpoint"),
         ("Explore Iris measurements", "correlation", "plot"),
     ],
 )
@@ -339,7 +348,60 @@ def test_iris_clustering_exports_a_projection_and_assignment(seeded_home: Path) 
     assert {row["cluster"] for row in rows} == {"0", "1", "2"}
 
 
-def test_reused_model_is_recorded_as_a_run_input(seeded_home: Path) -> None:
+def test_bike_comparison_excludes_target_components_and_ranks_by_holdout_error(
+    seeded_home: Path,
+) -> None:
+    split = block_record(seeded_home, "Compare daily bike rental models", "split")
+    outputs = json.loads(split["outputs"])
+    assert outputs["train"]["rows"] == 548
+    assert outputs["test"]["rows"] == 183
+    assert {"registered", "casual"}.isdisjoint(outputs["train"]["columns"])
+    with (seeded_home / "outputs" / "showcase-bike-demand-ranking.csv").open(newline="") as file:
+        rows = list(csv.DictReader(file))
+    assert {row["candidate"] for row in rows} == {
+        "Linear regression",
+        "Gradient boosting",
+        "Random forest",
+    }
+    assert {row["metric"] for row in rows} == {"mean_absolute_error"}
+    scores = [float(row["score"]) for row in rows]
+    assert scores == sorted(scores)
+    assert all(score > 0 for score in scores)
+
+
+def test_digits_use_disjoint_training_and_holdout_images(seeded_home: Path) -> None:
+    training = block_record(seeded_home, "Train a digit recognition network", "source")
+    assert json.loads(training["outputs"])["data"]["rows"] == 1437
+    (file,) = query(
+        seeded_home, "SELECT project_id, id FROM data_files WHERE name = 'digits-training.csv'"
+    )
+    path = seeded_home / "data" / "files" / file["project_id"] / file["id"]
+    with path.open(newline="") as source:
+        training_ids = {row["image_id"] for row in csv.DictReader(source)}
+    with (seeded_home / "outputs" / "showcase-digits-ranking.csv").open(newline="") as file:
+        ranks = list(csv.DictReader(file))
+    assert {row["candidate"] for row in ranks} == {"RBF SVM", "Random forest"}
+    assert all(float(row["score"]) > 0.9 for row in ranks)
+    with (seeded_home / "outputs" / "showcase-digits-predictions.csv").open(newline="") as file:
+        rows = list(csv.DictReader(file))
+    scored_ids = {row["image_id"] for row in rows}
+    assert len(rows) == len(scored_ids) == 360
+    assert training_ids.isdisjoint(scored_ids)
+    assert {int(row["digit"]) for row in rows} == set(range(10))
+    correct = sum(row["digit"] == row["predicted_digit"] for row in rows)
+    assert correct / len(rows) > 0.9
+
+
+@pytest.mark.parametrize(
+    ("training", "prediction"),
+    [
+        ("Evaluate an energy predictor", "Reuse the energy predictor"),
+        ("Train a digit recognition network", "Score held-out digits from a checkpoint"),
+    ],
+)
+def test_reused_model_is_recorded_as_a_run_input(
+    seeded_home: Path, training: str, prediction: str
+) -> None:
     rows = query(
         seeded_home,
         """SELECT artifact.checksum AS original, input.checksum AS consumed
@@ -348,8 +410,10 @@ def test_reused_model_is_recorded_as_a_run_input(seeded_home: Path) -> None:
            JOIN pipeline_runs AS prediction ON prediction.id = input.run_id
            JOIN pipeline_runs AS training ON training.id = artifact.run_id
            WHERE input.kind = 'artifact'
-             AND prediction.pipeline = 'Reuse the energy predictor'
-             AND training.pipeline = 'Evaluate an energy predictor'""",
+             AND prediction.pipeline = ?
+             AND training.pipeline = ?""",
+        prediction,
+        training,
     )
     assert len(rows) == 1
     assert rows[0]["original"] == rows[0]["consumed"]
@@ -363,7 +427,7 @@ def test_seed_runs_store_their_graph_and_block_versions(seeded_home: Path) -> No
            JOIN pipelines AS pipeline ON pipeline.id = run.pipeline_id
            LEFT JOIN run_snapshots AS snapshot ON snapshot.run_id = run.id""",
     )
-    assert len(rows) == 25
+    assert len(rows) == 29
     for row in rows:
         definition = json.loads(row["definition"])
         assert definition == json.loads(row["saved"])

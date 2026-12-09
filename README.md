@@ -45,7 +45,7 @@ Run `just check` and `just test` before submitting changes. `just --list` shows 
 
 Run `just seed-showcase --serve` to open an isolated set of example projects with completed runs. For a clean screenshot workspace, pass `--home` with a new directory.
 
-- **Seed: Iris analysis → Compare Iris classifiers** refits three models on the same five folds and exports their ranking by mean macro F1 with score variability. **Cluster Iris measurements** projects the measurements to two dimensions and plots the K-Means assignments.
-- **Seed: Energy analysis → Evaluate an energy predictor** saves a fitted model and plots residuals on held-out rows. **Reuse the energy predictor** restores the artifact and exports predictions for a separate, unlabeled file. **Cross-validate an energy model** scores all three folds, refitting the scaler within each fold.
+- **Seed: Handwritten digit recognition → Compare digit classifiers after PCA** learns a 24-component projection from the training images, applies it to the held-out images, and compares SVM and random forest by macro F1. The project also saves a PyTorch checkpoint in one pipeline and reloads it in another to score 360 held-out images.
+- **Seed: Bike sharing demand → Compare daily bike rental models** compares three regressors on the latest 183 days of [Capital Bikeshare data](https://doi.org/10.24432/C5W894). It excludes the counts that sum to the target, exports rankings by mean absolute error, and plots gradient boosting residuals on the held-out days.
 
 Build release assets with `just release` (Bash; use WSL or CI on Windows). To publish, match the [package version](apps/api/src/operad_studio/__init__.py) to the `v*` tag and dispatch the [Release workflow](.github/workflows/release.yml) from that tag.

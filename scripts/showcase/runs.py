@@ -25,14 +25,21 @@ from scripts.showcase.home import ShowcaseError
 
 
 def validate(example: Example, manager: PipelineManager) -> WiredPipeline | None:
+    data = example.definition.model_dump(mode="json")
     try:
-        wired = manager.parse(example.definition.model_dump(mode="json"))
+        wired = manager.parse(data)
     except PipelineDefinitionError as error:
         if example.invalid is not None and isinstance(error, example.invalid):
             return None
         raise ShowcaseError(f"{example.definition.name}: {error}") from error
     if example.invalid is not None:
         raise ShowcaseError(f"{example.definition.name}: expected an invalid draft")
+    report = manager.validate(data)
+    if report.issues:
+        messages = "; ".join(
+            f"{issue.block or 'pipeline'}: {issue.message}" for issue in report.issues
+        )
+        raise ShowcaseError(f"{example.definition.name}: {messages}")
     return wired
 
 

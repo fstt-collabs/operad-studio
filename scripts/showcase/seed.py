@@ -14,7 +14,16 @@ from operad_studio.blocks.context import BlockContext
 from operad_studio.pipelines import PipelineExecutor, PipelineManager
 from operad_studio.runs.supervisor import RunSupervisor
 
-from scripts.showcase import defective, delivery, empty, energy, iris, test_blocks
+from scripts.showcase import (
+    bike_sharing,
+    defective,
+    delivery,
+    digits,
+    empty,
+    energy,
+    iris,
+    test_blocks,
+)
 from scripts.showcase.examples import Example
 from scripts.showcase.home import ShowcaseError
 from scripts.showcase.reconcile import Records
@@ -116,6 +125,30 @@ def _iris_project(showcase: Showcase) -> None:
         showcase.save(project, example)
 
 
+def _bike_sharing_project(showcase: Showcase) -> None:
+    project = showcase.records.project(bike_sharing.NAME)
+    data = showcase.records.file(
+        project, bike_sharing.FILE_NAME, bike_sharing.csv_bytes()
+    )
+    print(bike_sharing.NAME)
+    showcase.save(project, bike_sharing.compare(data))
+
+
+def _digits_project(showcase: Showcase) -> None:
+    project = showcase.records.project(digits.NAME)
+    training_csv, holdout_csv = digits.csv_files()
+    training = showcase.records.file(project, digits.TRAIN_FILE, training_csv)
+    holdout = showcase.records.file(project, digits.HOLDOUT_FILE, holdout_csv)
+    print(digits.NAME)
+    fit = showcase.save(project, digits.train_network(training))
+    if fit is None:
+        raise ShowcaseError("Digit training did not produce a run")
+    showcase.save(
+        project, digits.predict(holdout, fit.artifacts[("train", "torch.checkpoint")])
+    )
+    showcase.save(project, digits.compare(training, holdout))
+
+
 def _errors_project(showcase: Showcase) -> None:
     project = showcase.records.project(defective.NAME)
     data = showcase.records.file(project, energy.FILE_NAME, energy.CSV)
@@ -158,3 +191,5 @@ def seed() -> None:
         _delivery_project(showcase)
         _energy_project(showcase)
         _iris_project(showcase)
+        _bike_sharing_project(showcase)
+        _digits_project(showcase)

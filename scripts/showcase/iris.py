@@ -48,7 +48,7 @@ def classify(file_id: str) -> Example:
                 ),
                 node("metrics", "eval.classification_metrics", 3, target="target"),
                 node("matrix", "viz.confusion_matrix", 3, 1, target="target"),
-                node("importance", "viz.feature_importance", 4, target="target"),
+                node("importance", "viz.feature_importance", 4),
             ),
             wire("source.data", "split.data"),
             wire("split.train", "forest.data"),
