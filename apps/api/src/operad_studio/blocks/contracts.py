@@ -24,6 +24,24 @@ _PORT_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 _BLOCK_ID = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$")
 
 
+def visible_when(
+    *,
+    clear_when_hidden: bool = False,
+    required_when_visible: bool = False,
+    **conditions: list[Any] | dict[str, list[Any]],
+) -> dict[str, Any]:
+    """Describe inspector dependencies without changing runtime validation.
+
+    Each controlling setting must match one listed value. For a mapping
+    setting, ``someValue`` matches any of its entries' values.
+    """
+    return {
+        "x-visible-when": conditions,
+        "x-clear-when-hidden": clear_when_hidden,
+        "x-required-when-visible": required_when_visible,
+    }
+
+
 class Port(BaseModel):
     """One input or output of a block.
 
@@ -98,6 +116,15 @@ class BlockDefinition(BaseModel):
         description: str = "",
     ) -> BlockDefinition:
         """Build a definition whose config schema is a Pydantic model's JSON Schema."""
+        schema = config_model.model_json_schema()
+        for field_name, field in config_model.model_fields.items():
+            property_schema = schema.get("properties", {}).get(field_name)
+            if property_schema is None or "default" in property_schema:
+                continue
+            if field.default_factory is list:
+                property_schema["default"] = []
+            elif field.default_factory is dict:
+                property_schema["default"] = {}
         definition = cls(
             id=id,
             name=name,
@@ -106,7 +133,7 @@ class BlockDefinition(BaseModel):
             description=description,
             inputs=inputs,
             outputs=outputs,
-            config_schema=config_model.model_json_schema(),
+            config_schema=schema,
         )
         definition._config_model = config_model
         return definition

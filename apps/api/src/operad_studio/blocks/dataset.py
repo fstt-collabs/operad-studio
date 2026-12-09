@@ -9,7 +9,7 @@ import pandas as pd
 from pydantic import BaseModel, Field, model_validator
 from sklearn.model_selection import KFold, train_test_split
 
-from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike, Port
+from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike, Port, visible_when
 from operad_studio.blocks.types import DATASET
 from operad_studio.blocks.values import Dataset, as_dataset
 
@@ -22,10 +22,15 @@ class TrainTestSplitConfig(BaseModel):
     )
     shuffle: bool = Field(default=True, description="Shuffle rows before splitting.")
     stratify_column: str = Field(
-        default="", description="Optional column to preserve class proportions across splits."
+        default="",
+        description="Optional column to preserve class proportions across splits.",
+        json_schema_extra=visible_when(shuffle=[True], clear_when_hidden=True),
     )
     random_state: int | None = Field(
-        default=None, ge=0, description="Seed used when shuffling rows."
+        default=None,
+        ge=0,
+        description="Seed used when shuffling rows.",
+        json_schema_extra=visible_when(shuffle=[True]),
     )
 
     @model_validator(mode="after")
@@ -42,7 +47,10 @@ class KFoldSplitConfig(BaseModel):
     fold: int = Field(default=1, ge=1, description="One-based fold number to emit as the test set.")
     shuffle: bool = Field(default=False, description="Shuffle rows before assigning folds.")
     random_state: int | None = Field(
-        default=None, ge=0, description="Seed used when shuffle is enabled."
+        default=None,
+        ge=0,
+        description="Seed used when shuffle is enabled.",
+        json_schema_extra=visible_when(shuffle=[True], clear_when_hidden=True),
     )
 
     @model_validator(mode="after")
@@ -58,6 +66,7 @@ class SampleConfig(BaseModel):
         gt=0.0,
         le=1.0,
         description="Fraction of rows to sample. Ignored when n_samples is set.",
+        json_schema_extra=visible_when(n_samples=[None]),
     )
     n_samples: int | None = Field(
         default=None, ge=1, description="Exact row count to sample instead of using fraction."
@@ -68,19 +77,27 @@ class SampleConfig(BaseModel):
     )
 
 
+_JOIN_KEY_VISIBILITY = visible_when(how=["inner", "left", "right"], clear_when_hidden=True)
+
+
 class JoinConfig(BaseModel):
     how: Literal["inner", "left", "right", "outer", "cross"] = Field(
         default="inner", description="Join type."
     )
     on: list[str] = Field(
-        default_factory=list,
+        default=[],
         description="Shared join columns; use with matching names on both sides.",
+        json_schema_extra=_JOIN_KEY_VISIBILITY,
     )
     left_on: list[str] = Field(
-        default_factory=list, description="Join columns from the left dataset."
+        default=[],
+        description="Join columns from the left dataset.",
+        json_schema_extra=_JOIN_KEY_VISIBILITY,
     )
     right_on: list[str] = Field(
-        default_factory=list, description="Join columns from the right dataset."
+        default=[],
+        description="Join columns from the right dataset.",
+        json_schema_extra=_JOIN_KEY_VISIBILITY,
     )
     left_suffix: str = Field(default="_left", description="Suffix for overlapping left columns.")
     right_suffix: str = Field(default="_right", description="Suffix for overlapping right columns.")

@@ -57,6 +57,7 @@ class RunRecord(BaseModel):
     created_at: datetime | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
+    artifacts_pinned: bool = False
     issue: ValidationIssue | None = None
     blocks: tuple[BlockRunRecord, ...] = ()
     logs: tuple[LogEntry, ...] = ()

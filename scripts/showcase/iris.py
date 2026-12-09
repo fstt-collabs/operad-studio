@@ -8,8 +8,17 @@ from sklearn.utils import Bunch
 from scripts.showcase.examples import Example
 from scripts.showcase.graphs import csv_source, node, pipeline, wire
 
+NAME = "Seed: Iris analysis"
 FILE_NAME = "iris.csv"
 EXPORT_NAME = "showcase-iris-features.csv"
+RANKING_EXPORT_NAME = "showcase-iris-model-ranking.csv"
+CLUSTER_EXPORT_NAME = "showcase-iris-clusters.csv"
+MEASUREMENTS = [
+    "sepal length (cm)",
+    "sepal width (cm)",
+    "petal length (cm)",
+    "petal width (cm)",
+]
 
 
 def csv_bytes() -> bytes:
@@ -39,7 +48,7 @@ def classify(file_id: str) -> Example:
                 ),
                 node("metrics", "eval.classification_metrics", 3, target="target"),
                 node("matrix", "viz.confusion_matrix", 3, 1, target="target"),
-                node("importance", "viz.feature_importance", 4, target="target"),
+                node("importance", "viz.feature_importance", 4),
             ),
             wire("source.data", "split.data"),
             wire("split.train", "forest.data"),
@@ -54,6 +63,120 @@ def classify(file_id: str) -> Example:
             ("matrix", "plot"),
             ("importance", "plot"),
         ),
+    )
+
+
+def compare(file_id: str) -> Example:
+    return Example(
+        pipeline(
+            "Compare Iris classifiers",
+            (
+                csv_source(file_id, row=3),
+                node(
+                    "logistic",
+                    "model.logistic_regression",
+                    1,
+                    target="target",
+                    max_iter=500,
+                    random_state=41,
+                ),
+                node(
+                    "tree",
+                    "model.decision_tree",
+                    1,
+                    1,
+                    target="target",
+                    random_state=41,
+                ),
+                node(
+                    "forest",
+                    "model.random_forest",
+                    1,
+                    2,
+                    target="target",
+                    random_state=41,
+                ),
+                node(
+                    "compare",
+                    "eval.compare_models",
+                    2,
+                    3,
+                    target="target",
+                    metric="f1_macro",
+                    mode="cross_validation",
+                    cv=5,
+                    candidate_names={
+                        "logistic.model": "Logistic regression",
+                        "tree.model": "Decision tree",
+                        "forest.model": "Random forest",
+                    },
+                ),
+                node("export", "export.dataset", 3, 3, name=RANKING_EXPORT_NAME),
+            ),
+            wire("source.data", "logistic.data"),
+            wire("source.data", "tree.data"),
+            wire("source.data", "forest.data"),
+            wire("source.data", "compare.data"),
+            wire("logistic.model", "compare.models", slot="logistic"),
+            wire("tree.model", "compare.models", slot="tree"),
+            wire("forest.model", "compare.models", slot="forest"),
+            wire("compare.table", "export.data"),
+        ),
+        artifacts=(
+            ("logistic", "sklearn.model"),
+            ("tree", "sklearn.model"),
+            ("forest", "sklearn.model"),
+        ),
+        exports=(RANKING_EXPORT_NAME,),
+    )
+
+
+def cluster(file_id: str) -> Example:
+    return Example(
+        pipeline(
+            "Cluster Iris measurements",
+            (
+                csv_source(file_id),
+                node("scale", "features.fit_scaler", 1, columns=MEASUREMENTS),
+                node(
+                    "pca",
+                    "model.pca",
+                    2,
+                    features=MEASUREMENTS,
+                    n_components=2,
+                    random_state=41,
+                ),
+                node("project", "model.transform", 3, 1),
+                node("kmeans", "model.kmeans", 4, n_clusters=3, random_state=41),
+                node("assign", "model.predict", 5, 1, prediction_column="cluster"),
+                node(
+                    "scatter",
+                    "viz.scatter",
+                    6,
+                    x_col="pca0",
+                    y_col="pca1",
+                    hue_col="cluster",
+                    title="Iris clusters in two principal components",
+                ),
+                node("export", "export.dataset", 6, 1, name=CLUSTER_EXPORT_NAME),
+            ),
+            wire("source.data", "scale.data"),
+            wire("scale.data", "pca.data"),
+            wire("scale.data", "project.data"),
+            wire("pca.model", "project.model"),
+            wire("project.data", "kmeans.data"),
+            wire("project.data", "assign.data"),
+            wire("kmeans.model", "assign.model"),
+            wire("assign.data", "scatter.data"),
+            wire("assign.data", "export.data"),
+        ),
+        artifacts=(
+            ("scale", "sklearn.transformer"),
+            ("pca", "sklearn.model"),
+            ("kmeans", "sklearn.model"),
+            ("scatter", "plot"),
+        ),
+        exports=(CLUSTER_EXPORT_NAME,),
     )
 
 

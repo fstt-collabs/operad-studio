@@ -1,6 +1,8 @@
-import { CircleCheck, TriangleAlert } from 'lucide-react'
+import { CircleCheck, Copy, TriangleAlert } from 'lucide-react'
+import { toast } from 'sonner'
 import type { ValidationIssue } from '@/api/types'
 import { EmptyState } from '@/components/common/EmptyState'
+import { Button } from '@/components/ui/button'
 import { INVALID_BLOCK_CONFIG, issueText } from '@/lib/validation'
 
 export function IssueIcon({ severity }: { severity: ValidationIssue['severity'] }) {
@@ -19,30 +21,52 @@ export function IssueList({ issues, onSelect }: {
 }) {
   return (
     <ul className="flex list-none flex-col gap-1.5 text-xs">
-      {issues.map((issue, index) => (
-        <li key={`${issue.code}-${issue.block ?? 'pipeline'}-${issue.port ?? ''}-${index}`} className="flex items-start gap-1.5 break-words hover:text-foreground">
-          {onSelect ? (
-            <button
+      {issues.map((issue, index) => {
+        const message = issueText(issue)
+        const block = issue.code === INVALID_BLOCK_CONFIG ? issue.block : undefined
+        const content = (
+          <>
+            <IssueIcon severity={issue.severity} />
+            <span className="min-w-0 break-words select-text">
+              {block && <strong>{block}: </strong>}
+              {message}
+            </span>
+          </>
+        )
+        return (
+          <li key={`${issue.code}-${issue.block ?? 'pipeline'}-${issue.port ?? ''}-${index}`} className="flex items-start justify-between gap-1.5 hover:text-foreground">
+            {onSelect && issue.block ? (
+              <button
+                type="button"
+                className="flex min-w-0 items-start gap-1.5 text-left"
+                onClick={() => onSelect(issue)}
+                title={`Go to ${issue.block}`}
+              >
+                {content}
+              </button>
+            ) : (
+              <div className="flex min-w-0 items-start gap-1.5">{content}</div>
+            )}
+            <Button
               type="button"
-              className="flex items-start gap-1.5 text-left disabled:cursor-default"
-              onClick={() => onSelect(issue)}
-              disabled={!issue.block}
-              title={issue.block ? `Go to ${issue.block}` : undefined}
+              variant="ghost"
+              size="icon-xs"
+              aria-label={`Copy ${issue.severity}: ${message}`}
+              title="Copy issue"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(block ? `${block}: ${message}` : message)
+                  toast.success('Issue copied.')
+                } catch {
+                  toast.error('Could not copy the issue. Select the text to copy it.')
+                }
+              }}
             >
-              <IssueIcon severity={issue.severity} />
-              <span>
-                {issue.code === INVALID_BLOCK_CONFIG && issue.block && <strong>{issue.block}: </strong>}
-                {issueText(issue)}
-              </span>
-            </button>
-          ) : (
-            <>
-              <IssueIcon severity={issue.severity} />
-              <span>{issueText(issue)}</span>
-            </>
-          )}
-        </li>
-      ))}
+              <Copy aria-hidden />
+            </Button>
+          </li>
+        )
+      })}
     </ul>
   )
 }

@@ -19,6 +19,17 @@ CSV = b"""temperature,hours,energy
 19,3,20
 30,8,52
 """
+PREDICTION_FILE_NAME = "energy-new-readings.csv"
+PREDICTION_CSV = b"""temperature,hours
+18,2
+20,5
+22,3
+24,7
+26,4
+28,6
+30,5
+32,7
+"""
 
 
 def overview(file_id: str) -> Example:
@@ -48,13 +59,16 @@ def evaluate(file_id: str) -> Example:
                 ),
                 node("fit", "model.train", 2, target="energy"),
                 node("metrics", "eval.regression_metrics", 3, target="energy"),
+                node("residuals", "viz.residual_plot", 3, 1, target="energy"),
             ),
             wire("source.data", "split.data"),
             wire("split.train", "fit.data"),
             wire("split.test", "metrics.data"),
             wire("fit.model", "metrics.model"),
+            wire("split.test", "residuals.data"),
+            wire("fit.model", "residuals.model"),
         ),
-        artifacts=(("fit", "sklearn.model"),),
+        artifacts=(("fit", "sklearn.model"), ("residuals", "plot")),
     )
 
 
@@ -104,28 +118,31 @@ def cross_validated(file_id: str) -> Example:
         pipeline(
             "Cross-validate an energy model",
             (
-                csv_source(file_id),
+                csv_source(file_id, row=1),
                 node(
-                    "fold",
-                    "data.k_fold_split",
+                    "scale",
+                    "features.fit_scaler",
                     1,
-                    n_splits=3,
-                    fold=2,
-                    shuffle=True,
-                    random_state=13,
+                    columns=["temperature", "hours"],
                 ),
                 node("fit", "model.linear_regression", 2, target="energy"),
-                node("metrics", "eval.regression_metrics", 3, target="energy"),
-                node("residuals", "viz.residual_plot", 3, 1, target="energy"),
+                node(
+                    "metrics",
+                    "eval.cross_validate",
+                    3,
+                    1,
+                    target="energy",
+                    cv=3,
+                    scoring="neg_mean_absolute_error",
+                ),
             ),
-            wire("source.data", "fold.data"),
-            wire("fold.train", "fit.data"),
-            wire("fold.test", "metrics.data"),
+            wire("source.data", "scale.data"),
+            wire("scale.data", "fit.data"),
+            wire("source.data", "metrics.data"),
+            wire("scale.model", "metrics.preprocessor"),
             wire("fit.model", "metrics.model"),
-            wire("fold.test", "residuals.data"),
-            wire("fit.model", "residuals.model"),
         ),
-        artifacts=(("fit", "sklearn.model"), ("residuals", "plot")),
+        artifacts=(("scale", "sklearn.transformer"), ("fit", "sklearn.model")),
     )
 
 

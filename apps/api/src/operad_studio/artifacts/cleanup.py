@@ -59,7 +59,9 @@ def clean_artifact_rows(root: Path, session_factory: Callable[[], Session]) -> i
     metadata = root / "metadata"
     removed = 0
     with session_factory() as session:
-        for row in session.scalars(select(ArtifactMetadataRecord)).all():
+        for row in session.scalars(
+            select(ArtifactMetadataRecord).where(ArtifactMetadataRecord.pruned_at.is_(None))
+        ):
             if not (objects / row.id).is_file() or not (metadata / f"{row.id}.json").is_file():
                 session.delete(row)
                 removed += 1

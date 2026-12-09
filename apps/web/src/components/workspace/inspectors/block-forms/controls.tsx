@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { EmptyState } from '@/components/common/EmptyState'
 import { Field, FieldContent, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { InputGroup, InputGroupButton, InputGroupInput, InputGroupTextarea } from '@/components/ui/input-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -18,9 +17,10 @@ export type ControlProps = {
   onChange: (value: unknown) => void
 }
 
-export function FieldShell({ spec, inline = false, resettable, onReset, children }: {
+export function FieldShell({ spec, inline = false, status, resettable, onReset, children }: {
   spec: FieldSpec
   inline?: boolean
+  status?: 'Default' | 'Optional'
   resettable: boolean
   onReset: () => void
   children: ReactNode
@@ -28,9 +28,12 @@ export function FieldShell({ spec, inline = false, resettable, onReset, children
   const id = `field-${spec.key}`
   const descriptionId = `${id}-description`
   const label = (
-    <FieldLabel id={`${id}-label`} htmlFor={id} className="text-xs font-medium">
-      {spec.label}{spec.required && <span className="text-destructive" aria-hidden> *</span>}
-    </FieldLabel>
+    <div className="flex flex-wrap items-baseline gap-x-2">
+      <FieldLabel id={`${id}-label`} htmlFor={id} className="text-xs font-medium">
+        {spec.label}{spec.required && <span className="text-destructive" aria-hidden> *</span>}
+      </FieldLabel>
+      {status && <span className="text-xs text-muted-foreground">{status}</span>}
+    </div>
   )
   const reset = resettable
     ? (
@@ -125,6 +128,7 @@ export function NumberControl({ spec, value, onChange, describedBy }: ControlPro
         min={spec.min}
         max={spec.max}
         required={spec.required}
+        placeholder={spec.required ? undefined : 'Not set'}
         value={text}
         aria-describedby={describedBy}
         onChange={(event) => {
@@ -155,6 +159,7 @@ export function TextControl({ spec, value, onChange, describedBy }: ControlProps
         minLength={spec.minLength}
         pattern={spec.pattern}
         required={spec.required}
+        placeholder={spec.required ? undefined : 'Not set'}
         value={displayed(value)}
         aria-describedby={describedBy}
         onChange={(event) => {
@@ -181,6 +186,8 @@ export function UnionControl({ spec, value, onChange, describedBy }: ControlProp
         <InputGroupInput
           id={`field-${spec.key}`}
           list={spec.choices?.length ? listId : undefined}
+          required={spec.required}
+          placeholder={spec.required ? undefined : 'Not set'}
           value={text}
           aria-describedby={describedBy}
           onChange={(event) => {
@@ -411,8 +418,4 @@ function JsonControl({ spec, value, onChange, describedBy }: ControlProps) {
       {invalid && <FieldDescription id={errorId} className="text-xs text-destructive">Enter a valid JSON object.</FieldDescription>}
     </>
   )
-}
-
-export function NoValueControl({ children }: { children: ReactNode }) {
-  return <EmptyState variant="inline" align="start" className="py-0" description={children} />
 }

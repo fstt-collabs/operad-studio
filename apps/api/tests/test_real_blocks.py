@@ -667,3 +667,42 @@ def test_project_exports_keep_distinct_files_on_rerun(client: TestClient) -> Non
         assert json.loads(contents_by_name[name]) == records
     for name, expected in model_exports.items():
         assert contents_by_name[name] == expected
+
+
+def test_default_dataset_export_is_a_named_run_artifact(client: TestClient) -> None:
+    project = client.post("/api/projects", json={"name": "demo"}).json()
+    path = f"/api/projects/{project['id']}"
+    uploaded = client.post(
+        f"{path}/data-files",
+        json={"name": "input.csv", "content": base64.b64encode(b"x,y\n1,2\n").decode()},
+    ).json()
+    filename = 'résumé "1".csv'
+    definition = {
+        "name": "export table",
+        "blocks": [
+            {"id": "load", "block": "data.load_csv", "config": {"file_id": uploaded["id"]}},
+            {"id": "export", "block": "export.dataset", "config": {"name": filename}},
+        ],
+        "links": [
+            {
+                "source": {"block": "load", "port": "data"},
+                "target": {"block": "export", "port": "data"},
+            },
+        ],
+    }
+    pipeline = client.post(f"{path}/pipelines", json={"name": "stored", "definition": definition})
+    assert pipeline.status_code == 201
+    run = _run_stored_pipeline(client, pipeline.json()["id"])
+    (artifact,) = client.get(f"/api/runs/{run['id']}/artifacts").json()
+    assert artifact["filename"] == filename
+    assert artifact["kind"] == "dataset.export"
+    assert client.get(f"{path}/context").json()["artifacts"] == [artifact]
+    assert [file["id"] for file in client.get(f"{path}/data-files").json()] == [uploaded["id"]]
+    assert not (get_paths().outputs / filename).exists()
+    content = f"/api/artifacts/{artifact['id']}/content"
+    response = client.get(content)
+    assert response.content == b"x,y\n1,2\n"
+    assert (
+        "filename*=UTF-8''r%C3%A9sum%C3%A9%20%221%22.csv" in response.headers["content-disposition"]
+    )
+    assert client.get(f"{content}?table=csv").json()["rows"][0]["values"] == ["1", "2"]

@@ -116,6 +116,7 @@ class PipelineRun(Base):
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    artifacts_pinned: Mapped[bool] = mapped_column(default=False, server_default="0")
 
     project: Mapped[Project | None] = relationship(back_populates="runs")
 
@@ -205,6 +206,9 @@ class ArtifactMetadataRecord(Base):
     size: Mapped[int] = mapped_column(Integer, nullable=False)
     checksum: Mapped[str] = mapped_column(String(64), nullable=False)
     block: Mapped[str] = mapped_column(String, nullable=False)
+    filename: Mapped[str | None] = mapped_column(String)
+    pinned: Mapped[bool] = mapped_column(default=False, server_default="0")
+    pruned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     run_id: Mapped[str | None] = mapped_column(
         ForeignKey("pipeline_runs.id", ondelete="SET NULL"), index=True
     )

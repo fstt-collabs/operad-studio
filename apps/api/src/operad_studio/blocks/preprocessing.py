@@ -9,7 +9,7 @@ from typing import Any, Literal, cast
 import pandas as pd
 from pydantic import BaseModel, Field, model_validator
 
-from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike, Port
+from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike, Port, visible_when
 from operad_studio.blocks.types import DATASET
 from operad_studio.blocks.values import Dataset, as_dataset
 
@@ -82,9 +82,15 @@ class FilterRowsConfig(BaseModel):
     value: Any = Field(
         default=None,
         description="Comparison value; use a list for in/not_in and text for contains.",
+        json_schema_extra=visible_when(
+            operation=["eq", "ne", "gt", "gte", "lt", "lte", "in", "not_in", "contains"],
+            required_when_visible=True,
+        ),
     )
     case_sensitive: bool = Field(
-        default=True, description="Whether contains checks match letter case."
+        default=True,
+        description="Whether contains checks match letter case.",
+        json_schema_extra=visible_when(operation=["contains"]),
     )
 
     @model_validator(mode="after")
@@ -110,6 +116,9 @@ class HandleMissingConfig(BaseModel):
     fill_value: str | int | float | bool | None = Field(
         default=None,
         description="Value used by the fill_value strategy; it must not be null.",
+        json_schema_extra=visible_when(
+            strategy=["fill_value"], clear_when_hidden=True, required_when_visible=True
+        ),
     )
 
     @model_validator(mode="after")
@@ -129,8 +138,13 @@ class CastColumnsConfig(BaseModel):
     datetime_format: str | None = Field(
         default=None,
         description="Optional strptime format used for datetime columns.",
+        json_schema_extra=visible_when(columns={"someValue": ["datetime"]}, clear_when_hidden=True),
     )
-    utc: bool = Field(default=False, description="Normalize parsed datetime columns to UTC.")
+    utc: bool = Field(
+        default=False,
+        description="Normalize parsed datetime columns to UTC.",
+        json_schema_extra=visible_when(columns={"someValue": ["datetime"]}, clear_when_hidden=True),
+    )
 
     @model_validator(mode="after")
     def _validate_settings(self) -> CastColumnsConfig:

@@ -21,6 +21,7 @@ type BlockInspectorProps = Pick<PipelineNodeData, 'definition' | 'config' | 'run
   nodeId: string
   files: DataFileInfo[]
   columns: Map<string, ColumnSchema>
+  inputTypes: ReadonlyMap<string, string>
   artifacts: ArtifactInfo[]
   issues: ValidationIssue[]
   issueFocus: { field: string | null } | null
@@ -29,7 +30,7 @@ type BlockInspectorProps = Pick<PipelineNodeData, 'definition' | 'config' | 'run
   onRemove: () => void
 }
 
-export const BlockInspector = memo(function BlockInspector({ nodeId, definition, config, runStatus, runError, runOutputs, files, columns, artifacts, issues, issueFocus, onChange, onDuplicate, onRemove }: BlockInspectorProps) {
+export const BlockInspector = memo(function BlockInspector({ nodeId, definition, config, runStatus, runError, runOutputs, files, columns, inputTypes, artifacts, issues, issueFocus, onChange, onDuplicate, onRemove }: BlockInspectorProps) {
   const configIssues = issues.filter((issue) => issue.block === nodeId && issue.code === INVALID_BLOCK_CONFIG)
   const registration = editorFor(definition.id)
   const context: BlockEditorContext = { definition, config, files, artifacts, onChange }
@@ -62,6 +63,7 @@ export const BlockInspector = memo(function BlockInspector({ nodeId, definition,
           config={config}
           files={files}
           columns={columns}
+          inputTypes={inputTypes}
           artifacts={artifacts}
           onChange={onChange}
           registration={registration}

@@ -1,10 +1,14 @@
 import { memo, useState, type ReactNode } from 'react'
-import { ArrowUpRight, ChartNoAxesColumn, CheckCircle2, ChevronRight, CircleDashed, CircleX, Download, FileText, GitBranch, Link2, LoaderCircle, Package, Pencil, Play, Plus, Table2, Trash2, TriangleAlert, Upload, type LucideIcon } from 'lucide-react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { ArrowUpRight, ChartNoAxesColumn, CheckCircle2, ChevronRight, CircleDashed, CircleX, Download, FileText, GitBranch, Link2, LoaderCircle, Package, Pencil, Pin, Play, Plus, Table2, Trash2, TriangleAlert, Upload, type LucideIcon } from 'lucide-react'
+import { toast } from 'sonner'
 import { api } from '@/api/client'
+import { queryKeys } from '@/api/keys'
 import type { ArtifactInfo, DataFileInfo, PipelineInfo, ProjectContext, RunStatus, RunSummary } from '@/api/types'
 import { EmptyState } from '@/components/common/EmptyState'
 import { PanelHeader } from '@/components/common/PanelHeader'
 import type { ResourceSection } from '@/components/workspace/types'
+import { ArtifactCleanupDialog } from '@/components/workspace/dialogs/ArtifactCleanupDialog'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
@@ -12,6 +16,7 @@ import { Item, ItemGroup } from '@/components/ui/item'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { formatBytes } from '@/lib/files'
+import { errorMessage } from '@/lib/errors'
 import { formatDateTime, formatName, formatRelative, plural } from '@/lib/format'
 import { isActiveStatus } from '@/lib/run'
 import { cn } from '@/lib/utils'
@@ -20,7 +25,11 @@ const artifactTypes: Record<string, { label: string; icon: LucideIcon }> = {
   plot: { label: 'Chart', icon: ChartNoAxesColumn },
   'sklearn.model': { label: 'Trained model', icon: Package },
   dataset: { label: 'Dataset', icon: Table2 },
+  'dataset.export': { label: 'Exported dataset', icon: Table2 },
 }
+
+type ArtifactGroup = { run: RunSummary; title: string; artifacts: ArtifactInfo[] }
+type ArtifactPin = { kind: 'run' | 'artifact'; id: string; pinned: boolean }
 
 export const ResourceSidebar = memo(function ResourceSidebar({ context, section, activePipelineId, activeRunId, activeArtifactId, canUseArtifact, onSection, onOpenPipeline, onCreatePipeline, onRenamePipeline, onDeletePipeline, onUpload, onOpenFile, onUseArtifactId, onDeleteFile, onOpenRun, onOpenRunSnapshot, onRerunSnapshot, rerunningSnapshot, onOpenArtifact, onClose }: {
   context: ProjectContext
@@ -47,6 +56,15 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
 }) {
   const pipelineId = activePipelineId && activePipelineId !== 'new' ? activePipelineId : null
   const [limitRunsToPipeline, setLimitRunsToPipeline] = useState(false)
+  const client = useQueryClient()
+  const projectId = context.project.id
+  const pin = useMutation({
+    mutationFn: ({ kind, id, pinned }: ArtifactPin) => kind === 'run'
+      ? api.projects.pinRunArtifacts(projectId, id, pinned)
+      : api.projects.pinArtifact(projectId, id, pinned),
+    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.projectContext(projectId) }),
+    onError: (error) => toast.error(errorMessage(error, 'Could not update the pin.')),
+  })
   const viewingProjectRuns = section === 'runs' && (!pipelineId || !limitRunsToPipeline)
   const pipeline = context.pipelines.find((pipeline) => pipeline.id === pipelineId)
   const pipelineName = pipeline ? formatName(pipeline.name) || 'Untitled pipeline' : undefined
@@ -63,18 +81,39 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
     group.push(artifact)
     artifactsByRun.set(artifact.run_id, group)
   }
-  const artifactGroups = artifactsRuns.flatMap(({ run, title }) => {
+  const artifactGroups: ArtifactGroup[] = artifactsRuns.flatMap(({ run, title }) => {
     const artifacts = artifactsByRun.get(run.id)
     return artifacts?.length ? [{ run, title, artifacts }] : []
   })
-  const expandedRunId = artifactGroups.find(({ run, artifacts }) =>
-    run.id === activeRunId || artifacts.some((artifact) => artifact.id === activeArtifactId),
-  )?.run.id ?? artifactGroups[0]?.run.id
+  const latestGroup = artifactGroups.find(({ run, artifacts }) =>
+    run.status === 'succeeded' && artifacts.some((artifact) => !artifact.pruned_at))
+  const historyGroups = artifactGroups.filter((group) => group !== latestGroup)
+  const pinnedGroups = artifactGroups.flatMap((group) => {
+    const artifacts = group.artifacts.filter((artifact) =>
+      !artifact.pruned_at && (artifact.pinned || group.run.artifacts_pinned))
+    return artifacts.length ? [{ ...group, artifacts }] : []
+  })
+  const isCurrentGroup = ({ run, artifacts }: ArtifactGroup) =>
+    run.id === activeRunId || artifacts.some((artifact) => artifact.id === activeArtifactId)
+  const renderArtifactGroup = (group: ArtifactGroup, defaultOpen: boolean) => (
+    <ArtifactRunGroup
+      key={group.run.id}
+      group={group}
+      defaultOpen={defaultOpen}
+      activeArtifactId={activeArtifactId}
+      canUseArtifact={canUseArtifact}
+      pinPending={pin.isPending}
+      onPin={pin.mutate}
+      onOpenRun={onOpenRun}
+      onOpenArtifact={onOpenArtifact}
+      onUseArtifactId={onUseArtifactId}
+    />
+  )
   const tabs: Array<{ id: ResourceSection; label: string; count: number; icon: LucideIcon }> = [
     { id: 'pipelines', label: 'Pipelines', count: context.pipelines.length, icon: GitBranch },
     { id: 'files', label: 'Files', count: context.data_files.length, icon: FileText },
     { id: 'runs', label: 'Runs', count: runs.length, icon: Play },
-    { id: 'artifacts', label: 'Artifacts', count: artifactGroups.reduce((count, group) => count + group.artifacts.length, 0), icon: Package },
+    { id: 'artifacts', label: 'Artifacts', count: artifactGroups.reduce((count, group) => count + group.artifacts.filter((artifact) => !artifact.pruned_at).length, 0), icon: Package },
   ]
   return (
     <aside
@@ -127,6 +166,7 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
                   {viewingProjectRuns ? 'Current pipeline' : 'All runs'}
                 </Button>
               )}
+              {section === 'artifacts' && <ArtifactCleanupDialog key={projectId} projectId={projectId} />}
             </div>
           )}
           <ScrollArea className="min-h-0 flex-1" viewportClassName="min-w-0! p-2">
@@ -198,7 +238,8 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
                       actions={
                         <RunIndicators
                           status={run.status}
-                          artifacts={artifactsByRun.get(run.id)?.length ?? 0}
+                          artifacts={artifactsByRun.get(run.id)?.filter((artifact) => !artifact.pruned_at).length ?? 0}
+                          pinned={run.artifacts_pinned === true}
                         />
                       }
                       menu={
@@ -208,6 +249,9 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
                           </ContextMenuItem>
                           <ContextMenuItem disabled={rerunningSnapshot || isActiveStatus(run.status)} onClick={() => void onRerunSnapshot(run.id)}>
                             <Play aria-hidden className="icon-align" />Rerun snapshot
+                          </ContextMenuItem>
+                          <ContextMenuItem disabled={pin.isPending} onClick={() => pin.mutate({ kind: 'run', id: run.id, pinned: !run.artifacts_pinned })}>
+                            <Pin aria-hidden className="icon-align" />{run.artifacts_pinned ? 'Unpin run artifacts' : 'Pin run artifacts'}
                           </ContextMenuItem>
                         </>
                       }
@@ -219,63 +263,25 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
             {section === 'artifacts' && (
               artifactGroups.length === 0 ? <EmptyState variant="inline" description={pipelineId ? 'No artifacts for this pipeline yet.' : 'No artifacts from unlinked runs.'} /> : (
                 <div className="space-y-2">
-                  {artifactGroups.map(({ run, title, artifacts }) => (
-                    <Collapsible key={run.id} defaultOpen={run.id === expandedRunId} className="rounded-md border border-border">
-                      <div className="flex min-w-0 items-center gap-1 p-1">
-                        <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-muted">
-                          <span className="grid size-6 shrink-0 place-items-center text-muted-foreground">
-                            <ChevronRight aria-hidden className="size-3.5 group-data-panel-open:rotate-90" />
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-xs font-medium">{title}</span>
-                            <span className="block truncate text-xs text-muted-foreground" title={formatDateTime(run.started_at)}>
-                              {formatRelative(run.started_at)}
-                            </span>
-                          </span>
-                          <span
-                            className="shrink-0 self-center rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground tabular-nums"
-                            title={plural(artifacts.length, 'artifact')}
-                          >
-                            <span aria-hidden>{artifacts.length}</span>
-                            <span className="sr-only">{plural(artifacts.length, 'artifact')}</span>
-                          </span>
-                        </CollapsibleTrigger>
-                        <Button variant="ghost" size="icon-xs" onClick={() => onOpenRun(run)} aria-label={`Open ${title} logs`} title="Open run logs">
-                          <ArrowUpRight aria-hidden />
-                        </Button>
-                      </div>
-                      <CollapsibleContent className="border-t border-border p-1">
-                        <ItemGroup className="gap-0.5">
-                          {artifacts.map((artifact) => (
-                            <ResourceItem
-                              key={artifact.id}
-                              icon={artifactTypes[artifact.kind]?.icon ?? Package}
-                              title={artifactTypes[artifact.kind]?.label ?? artifact.kind}
-                              hint={artifact.kind}
-                              subtitle={<ResourceMetadata items={[artifact.block, formatBytes(artifact.size)]} />}
-                              active={activeArtifactId === artifact.id}
-                              onClick={() => onOpenArtifact(artifact)}
-                              menu={
-                                <>
-                                  {canUseArtifact && (
-                                    <>
-                                      <ContextMenuItem onClick={() => onUseArtifactId(artifact.id)}>
-                                        <Link2 aria-hidden className="icon-align" />Use id in block
-                                      </ContextMenuItem>
-                                      <ContextMenuSeparator />
-                                    </>
-                                  )}
-                                  <ContextMenuItem render={<a href={api.artifacts.getContentUrl(artifact.id)} download={`artifact-${artifact.id}`} />}>
-                                    <Download aria-hidden className="icon-align" />Download
-                                  </ContextMenuItem>
-                                </>
-                              }
-                            />
-                          ))}
-                        </ItemGroup>
+                  {latestGroup && <section className="space-y-1.5">
+                    <h3 className="px-2 text-xs font-medium text-muted-foreground">Latest successful run</h3>
+                    {renderArtifactGroup(latestGroup, true)}
+                  </section>}
+                  {pinnedGroups.length > 0 && <section aria-label="Pinned artifacts" className="space-y-1.5">
+                    <h3 className="px-2 text-xs font-medium text-muted-foreground">Pinned</h3>
+                    {pinnedGroups.map((group) => renderArtifactGroup(group, true))}
+                  </section>}
+                  {historyGroups.length > 0 && (
+                    <Collapsible key={pipelineId ?? 'unlinked'} defaultOpen={historyGroups.some(isCurrentGroup)}>
+                      <CollapsibleTrigger className="group flex w-full items-center gap-1 rounded-sm px-2 py-1.5 text-left text-xs font-medium text-muted-foreground hover:bg-muted">
+                        <ChevronRight aria-hidden className="size-3.5 group-data-panel-open:rotate-90" />
+                        History <span className="ml-auto">{historyGroups.length}</span>
+                      </CollapsibleTrigger>
+                      <CollapsibleContent className="space-y-1.5 pt-1.5">
+                        {historyGroups.map((group) => renderArtifactGroup(group, isCurrentGroup(group)))}
                       </CollapsibleContent>
                     </Collapsible>
-                  ))}
+                  )}
                 </div>
               )
             )}
@@ -286,6 +292,96 @@ export const ResourceSidebar = memo(function ResourceSidebar({ context, section,
   )
 })
 
+function ArtifactRunGroup({ group, defaultOpen, activeArtifactId, canUseArtifact, pinPending, onPin, onOpenRun, onOpenArtifact, onUseArtifactId }: {
+  group: ArtifactGroup
+  defaultOpen: boolean
+  activeArtifactId: string | null
+  canUseArtifact: boolean
+  pinPending: boolean
+  onPin: (pin: ArtifactPin) => void
+  onOpenRun: (run: RunSummary) => void
+  onOpenArtifact: (artifact: ArtifactInfo) => void
+  onUseArtifactId: (id: string) => void
+}) {
+  const { run, title, artifacts } = group
+  const runPinned = run.artifacts_pinned === true
+  const pinRunLabel = `${runPinned ? 'Unpin' : 'Pin'} artifacts from ${title}`
+  return (
+    <Collapsible defaultOpen={defaultOpen} className="rounded-md border border-border">
+      <div className="flex min-w-0 items-center gap-1 p-1">
+        <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-1 rounded-sm px-2 py-1.5 text-left hover:bg-muted">
+          <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-data-panel-open:rotate-90" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-xs font-medium">{title}</span>
+            <span className="block truncate text-xs text-muted-foreground" title={formatDateTime(run.started_at)}>
+              {formatRelative(run.started_at)}
+            </span>
+          </span>
+          <span className="text-xs tabular-nums text-muted-foreground" title={`${artifacts.length} ${plural(artifacts.length, 'artifact')}`}>
+            {artifacts.length}
+          </span>
+        </CollapsibleTrigger>
+        <Button
+          variant="ghost" size="icon-xs" disabled={pinPending}
+          aria-label={pinRunLabel} title={pinRunLabel} aria-pressed={runPinned}
+          onClick={() => onPin({ kind: 'run', id: run.id, pinned: !runPinned })}
+        >
+          <Pin aria-hidden className={cn(runPinned && 'fill-current text-primary')} />
+        </Button>
+        <Button variant="ghost" size="icon-xs" onClick={() => onOpenRun(run)} aria-label={`Open ${title} logs`} title="Open run logs">
+          <ArrowUpRight aria-hidden />
+        </Button>
+      </div>
+      <CollapsibleContent className="border-t border-border p-1">
+        <ItemGroup className="gap-0.5">
+          {artifacts.map((artifact) => {
+            const title = artifact.filename ?? artifactTypes[artifact.kind]?.label ?? artifact.kind
+            const pinLabel = `${artifact.pinned ? 'Unpin' : 'Pin'} ${title} individually`
+            return (
+              <div key={artifact.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1">
+                <ResourceItem
+                  icon={artifactTypes[artifact.kind]?.icon ?? Package}
+                  title={title}
+                  hint={artifact.kind}
+                  subtitle={<ResourceMetadata items={[artifact.block, artifact.pruned_at ? 'Pruned' : formatBytes(artifact.size)]} />}
+                  active={activeArtifactId === artifact.id}
+                  onClick={artifact.pruned_at ? undefined : () => onOpenArtifact(artifact)}
+                  menu={artifact.pruned_at ? undefined : (
+                    <>
+                      {canUseArtifact && (
+                        <>
+                          <ContextMenuItem onClick={() => onUseArtifactId(artifact.id)}>
+                            <Link2 aria-hidden className="icon-align" />Use id in block
+                          </ContextMenuItem>
+                          <ContextMenuSeparator />
+                        </>
+                      )}
+                      <ContextMenuItem render={<a href={api.artifacts.getContentUrl(artifact.id)} download={artifact.filename ?? `artifact-${artifact.id}`} />}>
+                        <Download aria-hidden className="icon-align" />Download
+                      </ContextMenuItem>
+                    </>
+                  )}
+                />
+                {!artifact.pruned_at && (
+                  <Button
+                    variant="ghost" size="icon-xs" disabled={pinPending}
+                    aria-label={pinLabel}
+                    title={runPinned ? `${pinLabel} (also protected by the run pin)` : pinLabel}
+                    aria-pressed={artifact.pinned}
+                    onClick={() => onPin({ kind: 'artifact', id: artifact.id, pinned: !artifact.pinned })}
+                  >
+                    <Pin aria-hidden className={cn(artifact.pinned && 'fill-current text-primary')} />
+                  </Button>
+                )}
+              </div>
+            )
+          })}
+        </ItemGroup>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
 const statusIndicators: Record<RunStatus, { icon: LucideIcon; label: string; className: string }> = {
   pending: { icon: CircleDashed, label: 'Queued', className: 'text-muted-foreground' },
   running: { icon: LoaderCircle, label: 'Running', className: 'animate-spin text-primary' },
@@ -295,9 +391,9 @@ const statusIndicators: Record<RunStatus, { icon: LucideIcon; label: string; cla
   skipped: { icon: CircleDashed, label: 'Skipped', className: 'text-muted-foreground' },
 }
 
-function RunIndicators({ status, artifacts }: { status: RunStatus; artifacts: number }) {
+function RunIndicators({ status, artifacts, pinned }: { status: RunStatus; artifacts: number; pinned: boolean }) {
   const { icon: StatusIcon, label, className } = statusIndicators[status]
-  const artifactLabel = plural(artifacts, 'artifact')
+  const artifactLabel = `${artifacts} ${plural(artifacts, 'artifact')}${pinned ? ', pinned run' : ''}`
   return (
     <span className="flex min-w-7 flex-col items-end justify-between">
       <span className="flex items-center gap-1 text-xs leading-none text-muted-foreground">
@@ -312,6 +408,7 @@ function RunIndicators({ status, artifacts }: { status: RunStatus; artifacts: nu
       >
         <Package aria-hidden className="size-3" />
         <span>{artifacts}</span>
+        {pinned && <Pin className="size-3" />}
       </span>
     </span>
   )
@@ -332,19 +429,20 @@ function ResourceItem({ icon: Icon, title, subtitle, hint, active = false, onCli
   subtitle?: ReactNode
   hint?: string
   active?: boolean
-  onClick: () => void
+  onClick?: () => void
   actions?: ReactNode
   menu?: ReactNode
 }) {
   const item = (
     <Item
-      render={<button type="button" />}
+      render={onClick ? <button type="button" /> : <div />}
       size="xs"
       aria-current={active ? 'true' : undefined}
       onClick={onClick}
       title={hint ? `${title} (${hint})` : title}
       className={cn(
-        'flex-nowrap gap-2 px-2 py-1.5 text-left hover:bg-muted focus-visible:bg-muted',
+        'flex-nowrap gap-2 px-2 py-1.5 text-left',
+        onClick && 'hover:bg-muted focus-visible:bg-muted',
         active && 'border-primary/25 bg-primary/10 hover:bg-primary/10 focus-visible:bg-primary/10',
       )}
     >

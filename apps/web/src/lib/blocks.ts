@@ -29,6 +29,10 @@ export type ConfigField = {
   pattern?: string
   minItems?: number
   minProperties?: number
+  'x-visible-when'?: Record<string, SchemaValue[] | { someValue: SchemaValue[] }>
+  'x-clear-when-hidden'?: boolean
+  'x-required-when-visible'?: boolean
+  'x-input-types'?: Record<string, string[]>
 }
 
 export type ConfigSchema = {
@@ -55,15 +59,48 @@ export function getConfigSchema(definition: BlockDefinition): ConfigSchema {
 
 export function defaultConfig(definition: BlockDefinition): Record<string, unknown> {
   const schema = getConfigSchema(definition)
-  return Object.fromEntries(Object.entries(schema.properties).flatMap(([key, field]) => {
-    if ('default' in field) return [[key, field.default]]
-    if (field.type === 'array') return [[key, []]]
-    if (field.type === 'object') return [[key, {}]]
-    if (field.type === 'boolean') return [[key, false]]
-    if (field.enum?.length) return [[key, field.enum[0]]]
-    if (schema.required.includes(key)) return [[key, field.type === 'number' || field.type === 'integer' ? undefined : '']]
-    return []
-  }))
+  const defaults = Object.fromEntries(Object.entries(schema.properties).flatMap(([key, field]) =>
+    'default' in field ? [[key, structuredClone(field.default)]] : []))
+  return Object.fromEntries(Object.entries(defaults).filter(([key]) =>
+    isConfigFieldVisible(schema, defaults, key)))
+}
+
+export function configValue(schema: ConfigSchema, config: Record<string, unknown>, key: string): unknown {
+  return Object.hasOwn(config, key) && config[key] !== undefined ? config[key] : schema.properties[key]?.default
+}
+
+export function isConfigFieldVisible(
+  schema: ConfigSchema,
+  config: Record<string, unknown>,
+  key: string,
+  inputTypes?: ReadonlyMap<string, string>,
+): boolean {
+  const field = schema.properties[key]
+  return Object.entries(field?.['x-visible-when'] ?? {}).every(([controller, match]) => {
+    const value = configValue(schema, config, controller)
+    if (Array.isArray(match)) return match.some((item) => item === value)
+    return value !== null && typeof value === 'object'
+      && Object.values(value).some((entry) => match.someValue.some((item) => item === entry))
+  }) && Object.entries(field?.['x-input-types'] ?? {}).every(([port, types]) => {
+    const inputType = inputTypes?.get(port)
+    return inputType === undefined || types.includes(inputType)
+  })
+}
+
+export function updateBlockConfig(
+  schema: ConfigSchema,
+  config: Record<string, unknown>,
+  key: string,
+  value: unknown,
+): Record<string, unknown> {
+  const next = { ...config }
+  if (value === undefined) delete next[key]
+  else next[key] = value
+  for (const [field, rule] of Object.entries(schema.properties)) {
+    if (rule['x-clear-when-hidden'] && Object.hasOwn(rule['x-visible-when'] ?? {}, key)
+      && !isConfigFieldVisible(schema, next, field)) delete next[field]
+  }
+  return next
 }
 
 export function groupBlocks(blocks: BlockDefinition[]): BlockGroup[] {

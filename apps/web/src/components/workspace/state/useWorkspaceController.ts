@@ -34,7 +34,7 @@ import { usePanelSize } from './usePanelSize'
 import { settingsQueryKey, useAppSettings } from '@/lib/preferences'
 import type { EdgeStyle } from '@/lib/graph'
 import { useCanvasHistory } from './useCanvasHistory'
-import { defaultConfig, getConfigSchema } from '@/lib/blocks'
+import { defaultConfig, getConfigSchema, updateBlockConfig } from '@/lib/blocks'
 import { errorMessage } from '@/lib/errors'
 import { formatName, formatProjectName } from '@/lib/format'
 import {
@@ -411,9 +411,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     commitGraph((graph) => {
       const target = graph.nodes.find((node) => node.id === nodeId)
       if (!target || sameJsonValue(target.data.config[key], value)) return graph
-      const config = { ...target.data.config }
-      if (value === undefined) delete config[key]
-      else config[key] = value
+      const config = updateBlockConfig(getConfigSchema(target.data.definition), target.data.config, key, value)
       return {
         ...graph,
         nodes: graph.nodes.map((node) => node === target ? { ...node, data: { ...node.data, config } } : node),
@@ -848,7 +846,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setPreview({
       kind: 'artifact',
       id: artifact.id,
-      name: `${artifact.kind} ${artifact.block}`,
+      name: artifact.filename ?? `${artifact.kind} ${artifact.block}`,
       artifactKind: artifact.kind,
     })
     showBottom()

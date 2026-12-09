@@ -152,6 +152,7 @@ class RunSummary(BaseModel):
     created_at: datetime | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
+    artifacts_pinned: bool = False
 
 
 class RunDetail(RunSummary):
@@ -168,6 +169,24 @@ class ArtifactInfo(BaseModel):
     checksum: str
     block: str
     run_id: str | None = None
+    filename: str | None = None
+    pinned: bool = False
+    pruned_at: datetime | None = None
+
+
+class ArtifactPinRequest(BaseModel):
+    pinned: bool
+
+
+class ArtifactCleanupPreview(BaseModel):
+    count: int
+    bytes: int
+    token: str
+
+
+class ArtifactCleanupRequest(BaseModel):
+    keep: int = Field(default=5, ge=1, le=1000)
+    token: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class ProjectContext(BaseModel):

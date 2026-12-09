@@ -33,3 +33,4 @@ class ArtifactMetadata(BaseModel):
     checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
     block: str = Field(min_length=1)
     run: str = Field(min_length=1)
+    filename: str | None = None

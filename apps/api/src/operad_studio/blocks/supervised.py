@@ -21,7 +21,7 @@ from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 
 from operad_studio.artifacts.models import ArtifactRef
 from operad_studio.blocks.context import BlockContext
-from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike, Port
+from operad_studio.blocks.contracts import BlockDefinition, BlockRunnerLike, Port, visible_when
 from operad_studio.blocks.types import ARTIFACT, DATASET, MODEL
 from operad_studio.blocks.values import Model, as_dataset
 
@@ -69,7 +69,11 @@ class LogisticRegressionConfig(_SupervisedTrainConfig):
         default="lbfgs", description="Optimization algorithm."
     )
     random_state: int | None = Field(
-        default=None, ge=0, le=4294967295, description="Random seed for reproducibility."
+        default=None,
+        ge=0,
+        le=4294967295,
+        description="Random seed for solvers that shuffle the training data.",
+        json_schema_extra=visible_when(solver=["liblinear", "sag", "saga"]),
     )
 
 
@@ -152,21 +156,30 @@ class SvmConfig(_SupervisedTrainConfig):
     kernel: Literal["linear", "poly", "rbf", "sigmoid"] = Field(
         default="rbf", description="Kernel type used in the algorithm."
     )
-    degree: int = Field(default=3, ge=1, description="Degree of the polynomial kernel function.")
+    degree: int = Field(
+        default=3,
+        ge=1,
+        description="Degree of the polynomial kernel function.",
+        json_schema_extra=visible_when(kernel=["poly"]),
+    )
     gamma: Annotated[float, Field(ge=0.0, allow_inf_nan=False)] | Literal["scale", "auto"] = Field(
-        default="scale", description="Kernel coefficient for rbf, poly, and sigmoid."
+        default="scale",
+        description="Kernel coefficient for rbf, poly, and sigmoid.",
+        json_schema_extra=visible_when(kernel=["rbf", "poly", "sigmoid"]),
     )
     epsilon: float = Field(
         default=0.1,
         ge=0.0,
         allow_inf_nan=False,
         description="Epsilon-tube for SVR (ignored when task is classification).",
+        json_schema_extra=visible_when(task=["regression"]),
     )
     random_state: int | None = Field(
         default=None,
         ge=0,
         le=4294967295,
         description="Random seed for SVC (ignored when task is regression).",
+        json_schema_extra=visible_when(task=["classification"]),
     )
 
 
@@ -181,7 +194,12 @@ class KnnConfig(_SupervisedTrainConfig):
     metric: Literal["minkowski", "euclidean", "manhattan", "chebyshev"] = Field(
         default="minkowski", description="Distance metric for neighbor search."
     )
-    p: int = Field(default=2, ge=1, description="Power parameter for the Minkowski metric.")
+    p: int = Field(
+        default=2,
+        ge=1,
+        description="Power parameter for the Minkowski metric.",
+        json_schema_extra=visible_when(metric=["minkowski"]),
+    )
 
 
 LINEAR_REGRESSION = BlockDefinition.from_config_model(

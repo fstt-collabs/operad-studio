@@ -40,6 +40,14 @@ export function BuildSidebar({ pipelineReady, blocks, dataFiles, artifacts, sele
 }) {
   const nodeId = selectedNode?.id
   const columns = useUpstreamColumns(draft, nodeId, dataFiles)
+  const inputTypes = new Map<string, string>()
+  for (const { source, target } of draft.links) {
+    if (target.block !== nodeId) continue
+    const sourceBlock = draft.blocks.find((block) => block.id === source.block)
+    const port = blocks.find((definition) => definition.id === sourceBlock?.block)
+      ?.outputs.find((output) => output.name === source.port)
+    if (port && port.data_type.kind !== 'any') inputTypes.set(target.port, port.data_type.kind)
+  }
   const changeConfig = useCallback((key: string, value: unknown) => {
     if (nodeId !== undefined) onUpdateConfig(nodeId, key, value)
   }, [nodeId, onUpdateConfig])
@@ -71,6 +79,7 @@ export function BuildSidebar({ pipelineReady, blocks, dataFiles, artifacts, sele
           runOutputs={selectedNode.data.runOutputs}
           files={dataFiles}
           columns={columns}
+          inputTypes={inputTypes}
           artifacts={artifacts}
           issues={issues}
           issueFocus={issueFocus}

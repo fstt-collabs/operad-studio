@@ -14,7 +14,16 @@ from operad_studio.blocks.context import BlockContext
 from operad_studio.pipelines import PipelineExecutor, PipelineManager
 from operad_studio.runs.supervisor import RunSupervisor
 
-from scripts.showcase import defective, delivery, empty, energy, iris, test_blocks
+from scripts.showcase import (
+    bike_sharing,
+    defective,
+    delivery,
+    digits,
+    empty,
+    energy,
+    iris,
+    test_blocks,
+)
 from scripts.showcase.examples import Example
 from scripts.showcase.home import ShowcaseError
 from scripts.showcase.reconcile import Records
@@ -74,8 +83,11 @@ def _energy_project(showcase: Showcase) -> None:
     fit = showcase.save(project, energy.evaluate(data))
     if fit is None:
         raise ShowcaseError("Energy training did not produce a run")
+    readings = showcase.records.file(
+        project, energy.PREDICTION_FILE_NAME, energy.PREDICTION_CSV
+    )
     showcase.save(
-        project, energy.predict(data, fit.artifacts[("fit", "sklearn.model")])
+        project, energy.predict(readings, fit.artifacts[("fit", "sklearn.model")])
     )
     for example in (
         energy.trends(data),
@@ -88,7 +100,6 @@ def _energy_project(showcase: Showcase) -> None:
 def _delivery_project(showcase: Showcase) -> None:
     project = showcase.records.project(delivery.NAME)
     data = showcase.records.file(project, delivery.FILE_NAME, delivery.CSV)
-    iris_data = showcase.records.file(project, iris.FILE_NAME, iris.csv_bytes())
     print(delivery.NAME)
     for example in (
         delivery.prepare(data),
@@ -96,11 +107,46 @@ def _delivery_project(showcase: Showcase) -> None:
         delivery.distribution(data),
         delivery.route_summary(data),
         delivery.tree_evaluation(data),
-        iris.classify(iris_data),
-        iris.visualize(iris_data),
-        iris.export_features(iris_data),
     ):
         showcase.save(project, example)
+
+
+def _iris_project(showcase: Showcase) -> None:
+    project = showcase.records.project(iris.NAME)
+    data = showcase.records.file(project, iris.FILE_NAME, iris.csv_bytes())
+    print(iris.NAME)
+    for example in (
+        iris.visualize(data),
+        iris.export_features(data),
+        iris.classify(data),
+        iris.cluster(data),
+        iris.compare(data),
+    ):
+        showcase.save(project, example)
+
+
+def _bike_sharing_project(showcase: Showcase) -> None:
+    project = showcase.records.project(bike_sharing.NAME)
+    data = showcase.records.file(
+        project, bike_sharing.FILE_NAME, bike_sharing.csv_bytes()
+    )
+    print(bike_sharing.NAME)
+    showcase.save(project, bike_sharing.compare(data))
+
+
+def _digits_project(showcase: Showcase) -> None:
+    project = showcase.records.project(digits.NAME)
+    training_csv, holdout_csv = digits.csv_files()
+    training = showcase.records.file(project, digits.TRAIN_FILE, training_csv)
+    holdout = showcase.records.file(project, digits.HOLDOUT_FILE, holdout_csv)
+    print(digits.NAME)
+    fit = showcase.save(project, digits.train_network(training))
+    if fit is None:
+        raise ShowcaseError("Digit training did not produce a run")
+    showcase.save(
+        project, digits.predict(holdout, fit.artifacts[("train", "torch.checkpoint")])
+    )
+    showcase.save(project, digits.compare(training, holdout))
 
 
 def _errors_project(showcase: Showcase) -> None:
@@ -140,7 +186,10 @@ def seed() -> None:
         for name in empty.NAMES:
             showcase.records.project(name)
         print(f"Prepared {len(empty.NAMES)} empty projects")
-        _energy_project(showcase)
-        _delivery_project(showcase)
-        _errors_project(showcase)
         _test_project(showcase)
+        _errors_project(showcase)
+        _delivery_project(showcase)
+        _energy_project(showcase)
+        _iris_project(showcase)
+        _bike_sharing_project(showcase)
+        _digits_project(showcase)
