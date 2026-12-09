@@ -26,6 +26,25 @@ If `operad` isn't found, open a new terminal or add the installer's launcher dir
 
 Run `operad doctor` to check the installation or `operad paths` to find your data.
 
+## Connect an agent
+
+Start Studio, then configure your MCP client to launch `operad mcp` as a **stdio** server. Use the full launcher path if the client doesn't inherit your terminal's `PATH`.
+
+```json
+{
+  "mcpServers": {
+    "operad-studio": {
+      "command": "operad",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Open **Agents** (the plug icon in the sidebar) to see connected bridges and copy a client configuration. Access is read-only by default. Add `--allow-write` to let the agent create projects, import small datasets, edit pipelines, submit or cancel runs, and pin artifacts. Permanent deletion and pruning require both `--allow-write` and `--allow-destructive`; deletion tools confirm the target ID and pruning uses a fresh cleanup preview token. If Studio uses a different API port, pass `--url http://127.0.0.1:YOUR_PORT`. When developing with Vite, use the API port rather than the frontend port.
+
+Try: “Find the CSV loader and show me the input columns in my project.” In write mode an agent can also validate and run a graph, inspect logs and results, and replay a saved run snapshot. Runs continue if the agent disconnects. Use a new `request_key` for each intended run and reuse it to retry the same submission without starting another run. List tools with `next_offset` can be continued using that value and the same filters.
+
 ## Uninstall
 
 Run `operad uninstall` to remove the app and keep your data. Use `operad uninstall --data` to also delete local projects and outputs.

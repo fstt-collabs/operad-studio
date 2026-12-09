@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
+from operad_studio.api.pagination import ListLimit, ListOffset
 from operad_studio.api.project_store import (
     DuplicateProjectNameError,
     ProjectHasActiveRunsError,
@@ -38,9 +39,11 @@ def create_project(body: CreateProjectRequest, store: ProjectStoreDep) -> Projec
 
 
 @router.get("/projects")
-def list_projects(store: ProjectStoreDep) -> list[ProjectSummary]:
+def list_projects(
+    store: ProjectStoreDep, limit: ListLimit = None, offset: ListOffset = 0
+) -> list[ProjectSummary]:
     """List projects in creation order with counts and recent activity."""
-    return store.list()
+    return store.list(limit=limit, offset=offset)
 
 
 @router.get("/projects/{project_id}/context")
@@ -50,6 +53,14 @@ def get_project_context(project_id: str, store: ProjectStoreDep) -> ProjectConte
     if context is None:
         raise HTTPException(status_code=404, detail=f"unknown project {project_id!r}")
     return context
+
+
+@router.get("/projects/{project_id}")
+def get_project(project_id: str, store: ProjectStoreDep) -> ProjectInfo:
+    project = store.get(project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="unknown project")
+    return project
 
 
 @router.patch("/projects/{project_id}")

@@ -13,14 +13,30 @@ HEAD_ROWS, TAIL_ROWS = 12, 5
 HEAD_COLUMNS, TAIL_COLUMNS = 6, 3
 RECORD_LIMIT = 256 * 1024
 CELL_LIMIT = 160
+AGENT_SCAN_LIMIT = 2 * 1024 * 1024
 
 
-def table_preview(file: TextIO, format: TableFormat) -> JSONResponse:
+class _ScanLimitReached(Exception):
+    """The preview reached its overall scan budget."""
+
+
+def table_preview(
+    file: TextIO, format: TableFormat, *, scan_limit: int | None = None
+) -> JSONResponse:
     remaining = RECORD_LIMIT
+    budget = scan_limit
 
     def lines():
-        nonlocal remaining
-        while line := file.readline(remaining + 1):
+        nonlocal remaining, budget
+        while True:
+            window = remaining if budget is None else min(remaining, budget)
+            line = file.readline(window + 1)
+            if not line:
+                return
+            if budget is not None:
+                budget -= len(line)
+                if budget < 0:
+                    raise _ScanLimitReached
             remaining -= len(line)
             if remaining < 0:
                 raise csv.Error("A table record is too large to preview.")
@@ -29,6 +45,12 @@ def table_preview(file: TextIO, format: TableFormat) -> JSONResponse:
     def shorten(value: str) -> str:
         return value if len(value) <= CELL_LIMIT else value[:CELL_LIMIT] + "…"
 
+    complete = True
+    header: list[str] = []
+    columns: list[dict[str, int | str]] = []
+    head = []
+    tail = deque(maxlen=TAIL_ROWS)
+    row_count = 0
     try:
         source = lines()
         first = next(source, "")
@@ -40,9 +62,6 @@ def table_preview(file: TextIO, format: TableFormat) -> JSONResponse:
         if column_count > HEAD_COLUMNS + TAIL_COLUMNS:
             indexes = indexes[:HEAD_COLUMNS] + indexes[-TAIL_COLUMNS:]
         columns = [{"index": index, "name": shorten(header[index])} for index in indexes]
-        head = []
-        tail = deque(maxlen=TAIL_ROWS)
-        row_count = 0
         remaining = RECORD_LIMIT
         for row in records:
             remaining = RECORD_LIMIT
@@ -53,14 +72,17 @@ def table_preview(file: TextIO, format: TableFormat) -> JSONResponse:
                 head.append(entry)
             else:
                 tail.append(entry)
+    except _ScanLimitReached:
+        complete = False
     except csv.Error as error:
         raise HTTPException(status_code=422, detail=f"Could not preview table: {error}") from error
 
     return JSONResponse(
         {
             "columns": columns,
-            "columnCount": column_count,
+            "columnCount": len(header),
             "rows": head + list(tail),
             "rowCount": row_count,
+            **({"complete": complete} if scan_limit is not None else {}),
         },
     )

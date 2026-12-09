@@ -27,6 +27,8 @@ from operad_studio import __version__
 from operad_studio.paths import AppPaths, find_repo_root, get_paths
 
 CHUNK_SIZE = 1024 * 1024
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8000
 
 
 # ---------------------------------------------------------------------------
@@ -69,8 +71,8 @@ def _build_parser() -> argparse.ArgumentParser:
     doctor.set_defaults(func=_cmd_doctor)
 
     start = sub.add_parser("start", help="serve the built app from one process")
-    start.add_argument("--host", default="127.0.0.1", help="bind address (default: 127.0.0.1)")
-    start.add_argument("--port", type=int, default=8000, help="port (default: 8000)")
+    start.add_argument("--host", default=DEFAULT_HOST, help="bind address (default: 127.0.0.1)")
+    start.add_argument("--port", type=int, default=DEFAULT_PORT, help="port (default: 8000)")
     start.add_argument(
         "--open",
         action=argparse.BooleanOptionalAction,
@@ -78,6 +80,18 @@ def _build_parser() -> argparse.ArgumentParser:
         help="open the browser (default: true)",
     )
     start.set_defaults(func=_cmd_start)
+
+    mcp = sub.add_parser("mcp", help="connect an MCP client to the running app over stdio")
+    mcp.add_argument(
+        "--url", default=f"http://{DEFAULT_HOST}:{DEFAULT_PORT}", help="Studio API origin"
+    )
+    mcp.add_argument("--allow-write", action="store_true", help="enable tools that change Studio")
+    mcp.add_argument(
+        "--allow-destructive",
+        action="store_true",
+        help="enable permanent deletion and pruning (requires --allow-write)",
+    )
+    mcp.set_defaults(func=_cmd_mcp)
 
     version = sub.add_parser("version", help="print the version")
     version.set_defaults(func=_cmd_version)
@@ -97,6 +111,21 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def _cmd_version(_args: argparse.Namespace) -> int:
     print(__version__)
+    return 0
+
+
+def _cmd_mcp(args: argparse.Namespace) -> int:
+    from operad_studio.mcp_server.server import local_origin, serve
+
+    if args.allow_destructive and not args.allow_write:
+        print("operad mcp: --allow-destructive requires --allow-write", file=sys.stderr)
+        return 2
+    try:
+        origin = local_origin(args.url)
+    except ValueError as error:
+        print(f"operad mcp: {error}", file=sys.stderr)
+        return 2
+    serve(origin, allow_write=args.allow_write, allow_destructive=args.allow_destructive)
     return 0
 
 

@@ -1,23 +1,28 @@
 """HTTP routes for starting and inspecting background pipeline runs."""
 
 import asyncio
+import hashlib
 import json
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
 import anyio
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.exc import IntegrityError
 
 from operad_studio.api.data_file_store import DataFileIntegrityError, DataFileNotFoundError
+from operad_studio.api.pagination import ListLimit, ListOffset
 from operad_studio.api.pipeline_store import InvalidStoredDefinitionError, PipelineStore
 from operad_studio.api.project_store import ProjectStore
 from operad_studio.api.routers.artifacts import ArtifactStoreDep
 from operad_studio.api.routers.data_files import DataFileStoreDep
+from operad_studio.api.run_store import RunRequestConflictError, RunSubmission
 from operad_studio.api.schemas import (
     ArtifactInfo,
     RunDetail,
+    RunEventEntry,
+    RunEventPage,
     RunSummary,
     StartedRun,
     StartRunRequest,
@@ -69,6 +74,38 @@ SupervisorDep = Annotated[RunSupervisor, Depends(_get_supervisor)]
 PipelineStoreDep = Annotated[PipelineStore, Depends(_get_pipeline_store)]
 ProjectStoreDep = Annotated[ProjectStore, Depends(_get_project_store)]
 BlockRegistryDep = Annotated[BlockRegistry, Depends(_get_block_registry)]
+SubmissionKey = Annotated[
+    str | None,
+    Header(alias="Idempotency-Key", pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$"),
+]
+
+
+def _submission(key: str | None, operation: str, payload: object) -> RunSubmission | None:
+    if key is None:
+        return None
+    canonical = json.dumps([operation, payload], sort_keys=True, separators=(",", ":"))
+    return RunSubmission(key, hashlib.sha256(canonical.encode()).hexdigest())
+
+
+def _existing_submission(
+    supervisor: RunSupervisor, submission: RunSubmission | None
+) -> StartedRun | None:
+    if submission is None:
+        return None
+    try:
+        return supervisor.store.find_submission(submission)
+    except RunRequestConflictError as error:
+        raise _submission_conflict() from error
+
+
+def _submission_conflict() -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail={
+            "code": "request_key_conflict",
+            "message": "This request key was already used for a different run submission.",
+        },
+    )
 
 
 def _summary(record: RunRecord) -> RunSummary:
@@ -108,6 +145,7 @@ def start_run(
     store: PipelineStoreDep,
     projects: ProjectStoreDep,
     registry: BlockRegistryDep,
+    request_key: SubmissionKey = None,
 ) -> StartedRun:
     """Validate a pipeline and start it in the background.
 
@@ -116,6 +154,9 @@ def start_run(
     optional ``project_id`` gives it access to that project's files and
     artifacts, matching what the same pipeline would see once saved.
     """
+    submission = _submission(request_key, "start", body.model_dump(mode="json"))
+    if existing := _existing_submission(supervisor, submission):
+        return existing
     project_id: str | None = None
     pipeline_id = body.pipeline_id
     try:
@@ -148,15 +189,23 @@ def start_run(
     pipeline = _parse_definition(definition, registry)
     try:
         run_id = supervisor.start(
-            pipeline, project_id=project_id, pipeline_id=pipeline_id, definition=definition
+            pipeline,
+            project_id=project_id,
+            pipeline_id=pipeline_id,
+            definition=definition,
+            submission=submission,
         )
+    except RunRequestConflictError as error:
+        raise _submission_conflict() from error
     except IntegrityError as error:
         # The project or pipeline was deleted between the checks above and
         # persisting the run row.
         raise HTTPException(
             status_code=404, detail="unknown project or pipeline for this run"
         ) from error
-    return StartedRun(run_id=run_id, status=RunStatus.PENDING)
+    return _existing_submission(supervisor, submission) or StartedRun(
+        run_id=run_id, status=RunStatus.PENDING
+    )
 
 
 def _parse_definition(definition: PipelineDefinition, registry: BlockRegistry) -> WiredPipeline:
@@ -178,11 +227,15 @@ def list_runs(
     supervisor: SupervisorDep,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     pipeline_id: str | None = None,
+    project_id: str | None = None,
+    offset: ListOffset = 0,
 ) -> list[RunSummary]:
     """List runs, most recently submitted first."""
     return [
         _summary(record)
-        for record in supervisor.store.list_summaries(limit=limit, pipeline_id=pipeline_id)
+        for record in supervisor.store.list_summaries(
+            limit=limit, pipeline_id=pipeline_id, project_id=project_id, offset=offset
+        )
     ]
 
 
@@ -193,6 +246,34 @@ def get_run(run_id: str, supervisor: SupervisorDep) -> RunDetail:
     if record is None:
         raise HTTPException(status_code=404, detail=f"unknown run {run_id!r}")
     return _detail(record, events=tuple(supervisor.store.events(run_id)))
+
+
+@router.get("/runs/{run_id}/progress")
+def get_run_progress(run_id: str, supervisor: SupervisorDep) -> RunDetail:
+    record = supervisor.store.get_progress(run_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"unknown run {run_id!r}")
+    return _detail(record)
+
+
+@router.get("/runs/{run_id}/events")
+def get_run_events(
+    run_id: str,
+    supervisor: SupervisorDep,
+    after: Annotated[int, Query(ge=0, le=2**63 - 1)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    logs_only: bool = False,
+) -> RunEventPage:
+    store = supervisor.store
+    if not store.exists(run_id):
+        raise HTTPException(status_code=404, detail=f"unknown run {run_id!r}")
+    batch = store.events_after(run_id, after, limit=limit + 1, logs_only=logs_only)
+    items = [RunEventEntry(seq=seq, event=event) for seq, event in batch[:limit]]
+    return RunEventPage(
+        items=items,
+        next_cursor=items[-1].seq if items else after,
+        has_more=len(batch) > limit,
+    )
 
 
 @router.get("/runs/{run_id}/snapshot")
@@ -214,8 +295,12 @@ def rerun_snapshot(
     registry: BlockRegistryDep,
     files: DataFileStoreDep,
     artifacts: ArtifactStoreDep,
+    request_key: SubmissionKey = None,
 ) -> StartedRun:
     """Start a new run from a recorded definition after checking its dependencies."""
+    submission = _submission(request_key, "rerun", run_id)
+    if existing := _existing_submission(supervisor, submission):
+        return existing
     record = supervisor.get(run_id)
     if record is None:
         raise HTTPException(status_code=404, detail=f"unknown run {run_id!r}")
@@ -258,22 +343,28 @@ def rerun_snapshot(
     if problems:
         raise HTTPException(status_code=409, detail=". ".join(problems))
     pipeline = _parse_definition(snapshot.definition, registry)
-    return StartedRun(
-        run_id=supervisor.start(
+    try:
+        new_id = supervisor.start(
             pipeline,
             definition=snapshot.definition,
             project_id=record.project_id,
             pipeline_id=record.pipeline_id,
             expected_inputs=snapshot.inputs,
-        ),
-        status=RunStatus.PENDING,
+            submission=submission,
+        )
+    except RunRequestConflictError as error:
+        raise _submission_conflict() from error
+    return _existing_submission(supervisor, submission) or StartedRun(
+        run_id=new_id, status=RunStatus.PENDING
     )
 
 
 @router.get("/runs/{run_id}/artifacts")
-def list_run_artifacts(run_id: str, supervisor: SupervisorDep) -> list[ArtifactInfo]:
+def list_run_artifacts(
+    run_id: str, supervisor: SupervisorDep, limit: ListLimit = None, offset: ListOffset = 0
+) -> list[ArtifactInfo]:
     """List the artifacts produced by this run."""
-    artifacts = supervisor.store.artifacts(run_id)
+    artifacts = supervisor.store.artifacts(run_id, limit=limit, offset=offset)
     if artifacts is None:
         raise HTTPException(status_code=404, detail=f"unknown run {run_id!r}")
     return artifacts

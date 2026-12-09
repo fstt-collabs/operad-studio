@@ -8,6 +8,7 @@ import type {
   DataFileInfo,
   DatasetLoader,
   Health,
+  McpStatus,
   PipelineDetail,
   PipelineInfo,
   ProjectContext,
@@ -104,6 +105,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   health: () => request<Health>('/health'),
+  mcpStatus: () => request<McpStatus>('/mcp/status'),
   settings: {
     get: () => request<RuntimeSettings>('/settings'),
     update: (data: RuntimeSettings) =>

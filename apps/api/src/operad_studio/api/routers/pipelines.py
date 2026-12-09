@@ -3,11 +3,14 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import AwareDatetime
 
+from operad_studio.api.pagination import ListLimit, ListOffset
 from operad_studio.api.pipeline_store import (
     DuplicatePipelineNameError,
     InvalidStoredDefinitionError,
     PipelineStore,
+    StalePipelineRevisionError,
     UnknownProjectError,
 )
 from operad_studio.api.schemas import (
@@ -54,10 +57,12 @@ def create_pipeline(
 
 
 @router.get("/projects/{project_id}/pipelines")
-def list_pipelines(project_id: str, store: PipelineStoreDep) -> list[PipelineInfo]:
+def list_pipelines(
+    project_id: str, store: PipelineStoreDep, limit: ListLimit = None, offset: ListOffset = 0
+) -> list[PipelineInfo]:
     """List a project's stored pipelines oldest first."""
     try:
-        return store.list(project_id)
+        return store.list(project_id, limit=limit, offset=offset)
     except UnknownProjectError as error:
         raise _no_such_project(error) from error
 
@@ -86,11 +91,21 @@ def get_pipeline(pipeline_id: str, store: PipelineStoreDep) -> PipelineDetail:
 
 @router.put("/pipelines/{pipeline_id}")
 def update_pipeline(
-    pipeline_id: str, body: CreatePipelineRequest, store: PipelineStoreDep
+    pipeline_id: str,
+    body: CreatePipelineRequest,
+    store: PipelineStoreDep,
+    expected_updated_at: AwareDatetime | None = None,
 ) -> PipelineDetail:
     """Replace a pipeline's stored name and definition."""
     try:
-        pipeline = store.update(pipeline_id, body.name, body.definition)
+        pipeline = store.update(
+            pipeline_id,
+            body.name,
+            body.definition,
+            expected_updated_at=expected_updated_at,
+        )
+    except StalePipelineRevisionError as error:
+        raise HTTPException(status_code=412, detail="pipeline has changed") from error
     except DuplicatePipelineNameError as error:
         raise HTTPException(status_code=409, detail="pipeline name is already in use") from error
     if pipeline is None:

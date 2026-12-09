@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO, TextIO
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -116,7 +116,9 @@ class DataFileStore:
             candidate = f"{filename.stem} ({number}){filename.suffix}"
             number += 1
 
-    def list(self, project_id: str) -> list[DataFileInfo]:
+    def list(
+        self, project_id: str, *, limit: int | None = None, offset: int = 0
+    ) -> list[DataFileInfo]:
         """Return a project's files oldest first."""
         with self._sessions() as session:
             if session.get(Project, project_id) is None:
@@ -125,6 +127,8 @@ class DataFileStore:
                 select(DataFile)
                 .where(DataFile.project_id == project_id)
                 .order_by(DataFile.created_at, DataFile.id)
+                .offset(offset)
+                .limit(limit)
             ).all()
             return [self._info(row) for row in rows]
 
@@ -137,6 +141,7 @@ class DataFileStore:
     def delete(self, file_id: str) -> bool:
         """Delete one file's metadata and local bytes."""
         with self._sessions() as session:
+            session.execute(text("BEGIN IMMEDIATE"))
             row = session.get(DataFile, file_id)
             if row is None:
                 return False

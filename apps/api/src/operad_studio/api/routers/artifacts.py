@@ -7,12 +7,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import Response
 
 from operad_studio.api.artifact_retention import ArtifactCleanupConflictError, ArtifactRetention
+from operad_studio.api.pagination import ListLimit, ListOffset
 from operad_studio.api.schemas import (
     ArtifactCleanupPreview,
     ArtifactCleanupRequest,
+    ArtifactInfo,
     ArtifactPinRequest,
 )
-from operad_studio.api.table_preview import TableFormat, table_preview
+from operad_studio.api.table_preview import AGENT_SCAN_LIMIT, TableFormat, table_preview
 from operad_studio.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from operad_studio.artifacts.store import ArtifactStore
 
@@ -33,6 +35,26 @@ def _get_retention(request: Request) -> ArtifactRetention:
 
 
 RetentionDep = Annotated[ArtifactRetention, Depends(_get_retention)]
+
+
+@router.get("/projects/{project_id}/artifacts")
+def list_project_artifacts(
+    project_id: str, retention: RetentionDep, limit: ListLimit = None, offset: ListOffset = 0
+) -> list[ArtifactInfo]:
+    artifacts = retention.list_project_artifacts(project_id, limit=limit, offset=offset)
+    if artifacts is None:
+        raise HTTPException(status_code=404, detail="Unknown project.")
+    return artifacts
+
+
+@router.get("/artifacts/{artifact_id}")
+def get_artifact(
+    artifact_id: str, retention: RetentionDep, project_id: str | None = None
+) -> ArtifactInfo:
+    artifact = retention.get_artifact(artifact_id, project_id)
+    if artifact is None:
+        raise HTTPException(status_code=404, detail="Unknown artifact.")
+    return artifact
 
 
 @router.get("/projects/{project_id}/artifacts/cleanup")
@@ -85,6 +107,7 @@ def get_artifact_content(
     retention: RetentionDep,
     preview: bool = False,
     table: TableFormat | None = None,
+    bounded: bool = False,
 ) -> Response:
     """Return verified artifact bytes or a bounded prefix for preview."""
     if retention.is_pruned(artifact_id):
@@ -92,7 +115,7 @@ def get_artifact_content(
     try:
         if table is not None:
             with store.open_text_preview(artifact_id) as file:
-                return table_preview(file, table)
+                return table_preview(file, table, scan_limit=AGENT_SCAN_LIMIT if bounded else None)
         content = store.read(artifact_id, limit=64 * 1024 + 1 if preview else None)
         filename = store.get_metadata(artifact_id).filename
     except ArtifactNotFoundError:
