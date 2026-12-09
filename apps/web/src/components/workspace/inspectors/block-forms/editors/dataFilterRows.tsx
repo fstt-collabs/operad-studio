@@ -1,8 +1,7 @@
-import { ArrayControl, NoValueControl, UnionControl } from '../controls'
+import { ArrayControl, TextControl, UnionControl } from '../controls'
 import { registerBlockEditor } from '../registry'
 
-// The comparison value only makes sense for some filter operations, and its
-// type changes with the operation, so the schema alone cannot describe it.
+// The schema handles visibility; filter operators also need different ways to enter a value.
 registerBlockEditor({
   blocks: ['data.filter_rows'],
   fields: {
@@ -19,8 +18,8 @@ registerBlockEditor({
             />
           )
         }
-        if (operation === 'is_missing' || operation === 'not_missing') {
-          return <NoValueControl>No comparison value needed for this operation.</NoValueControl>
+        if (operation === 'contains') {
+          return <TextControl spec={spec} value={config[spec.key]} describedBy={describedBy} onChange={setValue} />
         }
         return (
           <UnionControl

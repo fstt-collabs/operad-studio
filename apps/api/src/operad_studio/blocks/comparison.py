@@ -14,7 +14,7 @@ from sklearn.metrics import get_scorer
 from sklearn.model_selection import BaseCrossValidator, check_cv
 
 from operad_studio.blocks.context import BlockContext
-from operad_studio.blocks.contracts import BlockDefinition, Port
+from operad_studio.blocks.contracts import BlockDefinition, Port, visible_when
 from operad_studio.blocks.cross_validation import evaluate_folds
 from operad_studio.blocks.evaluation import split_xy
 from operad_studio.blocks.types import DATASET, MODEL
@@ -51,7 +51,13 @@ class CompareModelsConfig(BaseModel):
         default="holdout",
         description="Score fitted models on holdout rows or refit them on shared folds.",
     )
-    cv: int = Field(default=5, ge=2, le=20, description="Number of folds in cross-validation mode.")
+    cv: int = Field(
+        default=5,
+        ge=2,
+        le=20,
+        description="Number of folds in cross-validation mode.",
+        json_schema_extra=visible_when(mode=["cross_validation"]),
+    )
     candidate_names: dict[str, str] = Field(
         default_factory=dict,
         description="Optional names keyed by source block ID and output port, e.g. train.model.",

@@ -80,7 +80,7 @@ class MlpTrainConfig(BaseModel):
         description="Learning task. 'classification' uses cross-entropy loss.",
     )
     hidden_layers: list[PositiveInt] = Field(
-        default_factory=lambda: [64, 32],
+        default=[64, 32],
         description="Number of units in each hidden layer. Each size must be positive.",
     )
     activation: Literal["relu", "tanh", "gelu"] = Field(
@@ -107,20 +107,29 @@ class MlpPredictConfig(BaseModel):
     )
 
 
+_TABLE_INPUT = {"x-input-types": {"data": ["dataset"]}}
+_TABLE_TARGET = {**_TABLE_INPUT, "x-required-when-visible": True}
+
+
 class CnnTrainConfig(BaseModel):
     """Configuration for CNN training on tables or images."""
 
-    target: str = Field(default="", description="Column to predict when training on a table.")
+    target: str = Field(
+        default="",
+        description="Column to predict when training on a table.",
+        json_schema_extra=_TABLE_TARGET,
+    )
     features: list[str] = Field(
         default_factory=list,
         description="Table feature columns. Empty uses all numeric columns except the target.",
+        json_schema_extra=_TABLE_INPUT,
     )
     task: Literal["regression", "classification"] = Field(
         default="classification",
         description="Learning task.",
     )
     channels: list[PositiveInt] = Field(
-        default_factory=lambda: [16, 32],
+        default=[16, 32],
         min_length=1,
         description="Output channels for each convolution layer.",
     )
@@ -142,10 +151,15 @@ class CnnTrainConfig(BaseModel):
 class TransformerTrainConfig(BaseModel):
     """Configuration for the Transformer training block."""
 
-    target: str = Field(default="", description="Column to predict when training on a table.")
+    target: str = Field(
+        default="",
+        description="Column to predict when training on a table.",
+        json_schema_extra=_TABLE_TARGET,
+    )
     features: list[str] = Field(
         default_factory=list,
         description="Table feature columns. Empty uses all numeric columns except the target.",
+        json_schema_extra=_TABLE_INPUT,
     )
     task: Literal["regression", "classification"] = Field(
         default="regression",

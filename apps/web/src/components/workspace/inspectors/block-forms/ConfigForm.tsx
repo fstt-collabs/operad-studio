@@ -3,8 +3,9 @@ import { SlidersHorizontal } from 'lucide-react'
 import './editors'
 import type { ArtifactInfo, BlockDefinition, DataFileInfo } from '@/api/types'
 import { InspectorSection } from '@/components/workspace/panels/InspectorSection'
-import { getConfigSchema } from '@/lib/blocks'
+import { configValue, getConfigSchema, isConfigFieldVisible } from '@/lib/blocks'
 import { schemaForField, type ColumnSchema } from '@/lib/columns'
+import { sameJsonValue } from '@/lib/json'
 import { ColumnSuggestions } from './ColumnSuggestions'
 import {
   ArrayControl,
@@ -23,9 +24,10 @@ import { descriptionText, describeField, type FieldSpec } from './schema'
 type FieldEntry = { key: string; spec: FieldSpec }
 type FieldCard = { id: string; label: string; fields: FieldEntry[]; defaultOpen?: boolean }
 
-export function ConfigForm({ definition, config, files, columns, artifacts, onChange, registration, issueFocus }: {
+export function ConfigForm({ definition, config, inputTypes, files, columns, artifacts, onChange, registration, issueFocus }: {
   definition: BlockDefinition
   config: Record<string, unknown>
+  inputTypes: ReadonlyMap<string, string>
   files: DataFileInfo[]
   columns: Map<string, ColumnSchema>
   artifacts: ArtifactInfo[]
@@ -49,8 +51,19 @@ export function ConfigForm({ definition, config, files, columns, artifacts, onCh
   const editor = registration ?? editorFor(definition.id)
   const schema = getConfigSchema(definition)
   const fields = Object.entries(schema.properties)
-    .map(([key, field]) => ({ key, spec: describeField(key, field, schema.required.includes(key)) }))
-    .filter(({ key }) => editor?.fields?.[key]?.hidden !== true)
+    .flatMap(([key, field]) => {
+      const visible = isConfigFieldVisible(schema, config, key, inputTypes)
+      const needsReset = field['x-clear-when-hidden'] && config[key] !== undefined
+        && !sameJsonValue(config[key], field.default)
+      if (editor?.fields?.[key]?.hidden || (!visible && !needsReset && issueFocus?.field !== key)) return []
+      const required = schema.required.includes(key) || (visible && field['x-required-when-visible'] === true)
+      return [{ key, spec: describeField(key, field, required) }]
+    })
+  const displayedConfig = { ...config }
+  for (const key of Object.keys(schema.properties)) {
+    const value = configValue(schema, config, key)
+    if (value !== undefined) displayedConfig[key] = value
+  }
 
   const order = editor?.order ?? []
   fields.sort((a, b) => {
@@ -85,7 +98,7 @@ export function ConfigForm({ definition, config, files, columns, artifacts, onCh
                   entry={entry}
                   columnSchema={schemaForField(definition.id, entry.key, columns)}
                   editor={editor}
-                  config={config}
+                  config={displayedConfig}
                   files={files}
                   artifacts={artifacts}
                   onChange={onChange}
@@ -161,13 +174,19 @@ function ConfigField({ entry, columnSchema, editor, config, files, artifacts, on
     }
   }, [hasPicker, spec.key])
   const hasDefault = 'default' in spec.raw
-  const resettable = hasDefault && JSON.stringify(value) !== JSON.stringify(spec.raw.default)
+  const resettable = hasDefault && !sameJsonValue(value, spec.raw.default)
+  const empty = value === undefined || value === null || value === ''
+    || (typeof value === 'object' && Object.keys(value).length === 0)
+  const status = displaySpec.required ? undefined : empty
+    ? 'Optional'
+    : hasDefault && !resettable ? 'Default' : undefined
   return (
     <FieldShell
       spec={displaySpec}
       inline={custom?.inline ?? spec.kind === 'boolean'}
+      status={status}
       resettable={resettable}
-      onReset={() => setValue(spec.raw.default)}
+      onReset={() => setValue(undefined)}
     >
       {columnControl ? (
         <div
