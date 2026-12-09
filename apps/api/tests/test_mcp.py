@@ -310,7 +310,13 @@ def test_table_scan_discards_partial_record() -> None:
             "update_pipeline",
             {
                 "pipeline_id": "saved",
-                "pipeline": {"name": "Saved", "definition": {"name": "Saved", "blocks": []}},
+                "pipeline": {
+                    "name": "Saved",
+                    "definition": {
+                        "name": "Saved",
+                        "blocks": [{"id": "source", "block": "data.load_csv"}],
+                    },
+                },
                 "expected_updated_at": "2026-01-01T00:00:00Z",
             },
         ),
