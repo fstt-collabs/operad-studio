@@ -21,6 +21,7 @@ class Health(BaseModel):
 
 
 MCP_BRIDGE_PROTOCOL = 2
+MCP_RECENT_SECONDS = 8
 
 
 class McpBridgeStatus(BaseModel):
@@ -28,6 +29,8 @@ class McpBridgeStatus(BaseModel):
     read_only: int
     write: int
     destructive: int
+    active: int = 0
+    recent: int = 0
 
 
 class RuntimeSettings(BaseModel):

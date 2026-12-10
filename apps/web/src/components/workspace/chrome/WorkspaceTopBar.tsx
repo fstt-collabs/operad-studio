@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 
 export type OverflowAction = 'import' | 'duplicate' | 'export' | 'delete' | 'settings'
 
-export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, pipelineReady, saving, starting, startingAction, dirty, running, onNameChange, onSave, onRun, onRunDraft, onOverflow }: {
+export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, pipelineReady, saving, starting, startingAction, dirty, saveBlocked, running, onNameChange, onSave, onRun, onRunDraft, onOverflow }: {
   projectName: string
   pipelineName: string
   hasPipeline: boolean
@@ -19,6 +19,7 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, pipeli
   starting: boolean
   startingAction: 'saved' | 'draft' | null
   dirty: boolean
+  saveBlocked: boolean
   running: boolean
   onNameChange: (value: string) => void
   onSave: () => void
@@ -82,7 +83,7 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, pipeli
           {hasPipeline && <DropdownMenuItem variant="destructive" onClick={() => onOverflow('delete')}><Trash2 className="icon-align" />Delete pipeline</DropdownMenuItem>}
         </RowActions>
         <span className="mx-0.5 h-5 w-px bg-border" aria-hidden />
-        <Button size="sm" variant="outline" className="w-[5.25rem] max-[419px]:w-auto" onClick={onSave} disabled={!pipelineReady || saving || starting} aria-busy={saving}>
+        <Button size="sm" variant="outline" className="w-[5.25rem] max-[419px]:w-auto" onClick={onSave} disabled={!pipelineReady || saveBlocked || saving || starting} aria-busy={saving}>
           <span className="inline-flex size-4 shrink-0 items-center justify-center">
             {saving ? <Spinner /> : <Save className="icon-align" aria-hidden />}
           </span>
@@ -106,7 +107,7 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, pipeli
           <Button
             size="sm"
             onClick={onRun}
-            disabled={!pipelineReady || saving || starting || running}
+            disabled={!pipelineReady || saveBlocked || saving || starting || running}
             aria-busy={startingAction === 'saved'}
             className={cn('w-[8rem] max-[419px]:w-auto', running && 'opacity-60')}
             title="Save the pipeline, then run it"

@@ -325,4 +325,6 @@ export type McpStatus = {
   read_only: number
   write: number
   destructive: number
+  active?: number
+  recent?: number
 }

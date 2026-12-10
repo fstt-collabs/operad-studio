@@ -8,6 +8,8 @@ import type { CreateDataFileRequest, CreatePipelineRequest, PipelineDetail } fro
 // execution itself, but each POST should finish before the next is submitted.
 let runStartQueue: Promise<void> = Promise.resolve()
 
+const MCP_BRIDGE_PROTOCOL = 2
+
 function enqueueRunStart(data: Parameters<typeof api.runs.start>[0]) {
   const started = runStartQueue.then(() => api.runs.start(data))
   runStartQueue = started.then(() => undefined, () => undefined)
@@ -22,6 +24,18 @@ export function useProjects() {
   })
 }
 
+export function useMcpStatus() {
+  const status = useQuery({
+    queryKey: ['mcp-status'],
+    queryFn: api.mcpStatus,
+    refetchInterval: 2_000,
+    retry: false,
+    meta: { silent: true },
+  })
+  const unavailable = status.isError || (status.data !== undefined && status.data.protocol !== MCP_BRIDGE_PROTOCOL)
+  return { data: status.data, unavailable }
+}
+
 export function useCreateProject() {
   const client = useQueryClient()
   return useMutation({
@@ -32,13 +46,13 @@ export function useCreateProject() {
   })
 }
 
-export function useProjectContext(projectId: string) {
+export function useProjectContext(projectId: string, agentCanWrite = false) {
   return useQuery({
     queryKey: queryKeys.projectContext(projectId),
     queryFn: () => api.projects.getContext(projectId),
     enabled: projectId.length > 0,
     refetchInterval: (query) =>
-      query.state.data?.runs.some((run) => isActiveStatus(run.status)) ? 2_000 : false,
+      query.state.data?.runs.some((run) => isActiveStatus(run.status)) ? 2_000 : agentCanWrite ? 4_000 : false,
     meta: { errorMessage: 'Could not open this project.' },
   })
 }
@@ -57,6 +71,8 @@ export function usePipeline(pipelineId: string | null) {
     queryKey: queryKeys.pipeline(pipelineId ?? ''),
     queryFn: () => api.pipelines.get(pipelineId as string),
     enabled: pipelineId !== null && pipelineId !== 'new',
+    refetchInterval: ({ state }) => state.error instanceof ApiError && state.error.status === 404 ? false : 4_000,
+    retry: (attempt, error) => !(error instanceof ApiError && error.status === 404) && attempt < 1,
     meta: { errorMessage: 'Could not load the pipeline.' },
   })
 }
@@ -64,15 +80,16 @@ export function usePipeline(pipelineId: string | null) {
 export function useSavePipeline(projectId: string) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: async ({ id, data }: { id: string | null; data: CreatePipelineRequest }): Promise<PipelineDetail> => {
-      if (id) return api.pipelines.update(id, data)
-      const created = await api.pipelines.create(projectId, data)
-      client.setQueryData(queryKeys.pipeline(created.id), created)
-      return created
+    mutationFn: async (params: { id: string; data: CreatePipelineRequest; revision: string }
+      | { id: null; data: CreatePipelineRequest }): Promise<PipelineDetail> => {
+      if (params.id === null) return api.pipelines.create(projectId, params.data)
+      return api.pipelines.update(params.id, params.data, params.revision)
     },
-    onSuccess: (saved) => {
+    onSuccess: async (saved) => {
+      const key = queryKeys.pipeline(saved.id)
+      await client.cancelQueries({ queryKey: key })
+      client.setQueryData<PipelineDetail>(key, saved)
       void client.invalidateQueries({ queryKey: queryKeys.projectContext(projectId) })
-      void client.invalidateQueries({ queryKey: queryKeys.pipeline(saved.id) })
     },
   })
 }
