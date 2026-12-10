@@ -75,6 +75,8 @@ On the Projects page, choose **Export project** from a project's menu to downloa
 
 Use **Export definition** and **Import definition** in the pipeline menu to move a single canvas as JSON. Older unversioned JSON still opens. Review missing inputs and block version changes before running. When an existing pipeline shows **Review block versions** after an update, check its settings and results, then use **Record current versions** and save. This records your review without rewriting the graph.
 
+You can also drop a project ZIP on the Projects page or a pipeline JSON file on the canvas. The import dialog opens with the file selected for review.
+
 ## Uninstall
 
 Run `operad uninstall --dry-run` to see what would be removed. `operad uninstall` removes the app and keeps your data. Add `--data` to also remove the managed projects, datasets, models, outputs, logs, and configuration. ZIP backups are kept either way.

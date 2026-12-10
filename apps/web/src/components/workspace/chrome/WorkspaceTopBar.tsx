@@ -75,8 +75,16 @@ export function WorkspaceTopBar({ projectName, pipelineName, hasPipeline, pipeli
       </div>
       <div className="flex items-center gap-2">
         <RowActions label="More pipeline actions" contentClassName="w-56">
-          <DropdownMenuItem onClick={() => onOverflow('import')}><FileInput className="icon-align" />Import definition</DropdownMenuItem>
-          <DropdownMenuItem disabled={!pipelineReady} onClick={() => onOverflow('export')}><FileOutput className="icon-align" />Export definition</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onOverflow('import')}>
+            <FileInput aria-hidden className="icon-align" />
+            Import definition
+            <span aria-hidden className="ml-auto text-[11px] text-muted-foreground">JSON</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={!pipelineReady} onClick={() => onOverflow('export')}>
+            <FileOutput aria-hidden className="icon-align" />
+            Export definition
+            <span aria-hidden className="ml-auto text-[11px] text-muted-foreground">JSON</span>
+          </DropdownMenuItem>
           <DropdownMenuItem onClick={() => onOverflow('duplicate')}><Copy className="icon-align" />Duplicate pipeline</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => onOverflow('settings')}><Settings2 className="icon-align" />Project settings</DropdownMenuItem>

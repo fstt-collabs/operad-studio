@@ -1,35 +1,33 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { CircleCheck, TriangleAlert } from 'lucide-react'
 import { api } from '@/api/client'
 import { queryKeys } from '@/api/keys'
 import { navigate } from '@/app/router'
 import { DialogButtons } from '@/components/common/DialogButtons'
+import { FileDropField } from '@/components/common/FileDropField'
 import { FormField } from '@/components/common/FormField'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { errorMessage } from '@/lib/errors'
 
-export function ProjectImportDialog({ onClose }: { onClose: () => void }) {
+export function ProjectImportDialog({ initialFile, onClose }: { initialFile?: File; onClose: () => void }) {
   const client = useQueryClient()
-  const [file, setFile] = useState<File>()
+  const [file, setFile] = useState(initialFile)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<Awaited<ReturnType<typeof api.projects.import>> | null>(null)
   const importing = useRef(false)
+  const fileError = file?.name.toLowerCase().endsWith('.json')
+    ? 'For pipeline JSON, use Import definition inside a project.'
+    : file && file.size > 1024 ** 3 ? 'The project archive exceeds 1 GiB.' : null
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!file || importing.current) return
-    if (file.name.toLowerCase().endsWith('.json')) {
-      setError('To import pipeline JSON, open a project and choose Import definition from the pipeline menu.')
-      return
-    }
-    if (file.size > 1024 ** 3) {
-      setError('The project archive exceeds 1 GiB.')
-      return
-    }
+    if (!file || fileError || importing.current) return
     importing.current = true
     setBusy(true)
     setError(null)
@@ -47,24 +45,30 @@ export function ProjectImportDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !importing.current) onClose() }}>
-      <DialogContent showCloseButton={!busy}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" showCloseButton={!busy}>
         <DialogHeader>
-          <DialogTitle>{result ? 'Project imported' : 'Import project'}</DialogTitle>
+          <DialogTitle className="flex items-center gap-2">
+            {result && <CircleCheck aria-hidden className="size-5 text-primary" />}
+            {result ? 'Project imported' : 'Import project'}
+          </DialogTitle>
           <DialogDescription>
             {result
               ? `“${result.project.name}” was created as a new project.`
-              : 'Choose an Operad Studio ZIP. Saved pipelines and data files are copied into a new project. Run history and generated artifacts are not included.'}
+              : 'Restore saved pipelines and data files into a new project. Run history and generated artifacts are excluded.'}
           </DialogDescription>
         </DialogHeader>
         {result ? (
           <>
             {result.warnings.length > 0 && (
-              <div className="space-y-2 text-sm">
-                <p className="font-medium">Review before running</p>
-                <ul className="max-h-52 list-disc overflow-auto pl-5">
-                  {result.warnings.map((warning) => <li key={warning}>{warning}</li>)}
-                </ul>
-              </div>
+              <Alert>
+                <TriangleAlert aria-hidden />
+                <AlertTitle>Review before running</AlertTitle>
+                <AlertDescription>
+                  <ul className="max-h-48 list-disc space-y-1 overflow-auto pl-4">
+                    {result.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+                  </ul>
+                </AlertDescription>
+              </Alert>
             )}
             <DialogFooter>
               <Button variant="outline" onClick={onClose}>Done</Button>
@@ -75,17 +79,24 @@ export function ProjectImportDialog({ onClose }: { onClose: () => void }) {
           </>
         ) : (
           <form onSubmit={submit} className="flex flex-col gap-5">
-            <FormField id="project-archive-file" label="Project archive" error={error}>
-              <Input id="project-archive-file" type="file" accept=".zip,application/zip" disabled={busy}
-                aria-invalid={Boolean(error)}
-                onChange={(event) => { setFile(event.target.files?.[0]); setError(null) }} />
-            </FormField>
+            <FileDropField
+              id="project-archive-file" label="Choose a project archive" hint="ZIP · Up to 1 GiB"
+              accept=".zip,application/zip" file={file} disabled={busy}
+              onFile={(selected) => { setFile(selected); setError(null) }}
+              onError={(message) => { setFile(undefined); setError(message) }}
+            />
             <FormField id="project-archive-name" label="Project name (optional)">
               <Input id="project-archive-name" value={name} maxLength={100} disabled={busy}
                 placeholder="Use the name from the archive"
                 onChange={(event) => { setName(event.target.value); setError(null) }} />
             </FormField>
-            <DialogButtons submitLabel="Import project" busy={busy} busyLabel="Importing…" submitDisabled={!file} cancelDisabled={busy} />
+            {(fileError || error) && (
+              <Alert variant="destructive">
+                <TriangleAlert aria-hidden />
+                <AlertDescription className="wrap-anywhere">{fileError || error}</AlertDescription>
+              </Alert>
+            )}
+            <DialogButtons submitLabel="Import project" busy={busy} busyLabel="Importing…" submitDisabled={!file || Boolean(fileError)} cancelDisabled={busy} />
           </form>
         )}
       </DialogContent>

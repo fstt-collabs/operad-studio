@@ -15,6 +15,7 @@ import {
 import { Copy, FileInput, PanelRight, Plus, Redo2, Route, Spline, Trash2, Undo2, Workflow } from 'lucide-react'
 import type { BlockDefinition, RuntimeSettings, RunStatus, ValidationReport } from '@/api/types'
 import { EmptyState } from '@/components/common/EmptyState'
+import { FileDropOverlay } from '@/components/common/FileDropOverlay'
 import { Spinner } from '@/components/common/Spinner'
 import { Button } from '@/components/ui/button'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
@@ -22,6 +23,8 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { isConnectionCompatible, type CanvasNode, type EdgeStyle } from '@/lib/graph'
 import type { CanvasElement, PortFocus } from '@/components/workspace/types'
 import { RunProgress } from '@/components/workspace/run-output/RunProgress'
+import { useFileDrop } from '@/hooks/useFileDrop'
+import { toast } from 'sonner'
 import { BlockNode } from './BlockNode'
 import { CurvedPipelineEdge, OrthogonalPipelineEdge } from './PipelineEdge'
 
@@ -48,7 +51,7 @@ type Props = {
   onRemove: (targets: readonly CanvasElement[]) => void
   onAddBlockAt: (definition: BlockDefinition, position: { x: number; y: number }) => void
   onBrowse: () => void
-  onImport: () => void
+  onImport: (file?: File) => void
   onLayout: () => void
   onUndo: () => void
   onRedo: () => void
@@ -73,6 +76,11 @@ export function PipelineCanvas(props: Props) {
 function Canvas({ nodes, edges, validation, runStatus, progress, graphResetId, switchViewBehavior, edgeStyle, onToggleEdgeStyle, contentReady, portFocus, issueFocus, onNodesChange, onEdgesChange, onConnect, onMoveSlot, selection, onSelect, onCopy, onRemove, onAddBlockAt, onBrowse, onImport, onLayout, onUndo, onRedo, canUndo, canRedo, definitions }: Props) {
   const [ready, setReady] = useState(false)
   const [dropActive, setDropActive] = useState(false)
+  const fileDrop = useFileDrop({
+    onFile: onImport,
+    onError: (message) => toast.error(message),
+    disabled: !contentReady,
+  })
   const [highlightedSlot, setHighlightedSlot] = useState<string | null>(null)
   const contextTarget = useRef<CanvasElement | null>(null)
   const previousGraphResetId = useRef<number | null>(null)
@@ -161,6 +169,7 @@ function Canvas({ nodes, edges, validation, runStatus, progress, graphResetId, s
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes('application/operad-block')) return
     event.preventDefault()
     const blockId = event.dataTransfer.getData('application/operad-block')
     const definition = definitions.get(blockId)
@@ -169,7 +178,8 @@ function Canvas({ nodes, edges, validation, runStatus, progress, graphResetId, s
   }
 
   return (
-    <div className="relative min-h-0 flex-1 bg-muted">
+    <div className="relative min-h-0 flex-1 bg-muted" {...fileDrop.dropProps}>
+      {fileDrop.dragging && <FileDropOverlay className="absolute inset-0" label="Drop JSON to open pipeline import" />}
       <ContextMenu
         open={menuTarget !== null}
         onOpenChange={(open) => {
@@ -193,7 +203,12 @@ function Canvas({ nodes, edges, validation, runStatus, progress, graphResetId, s
         onConnect={onConnect}
         onInit={() => setReady(true)}
         onDrop={(event) => { setDropActive(false); handleDrop(event) }}
-        onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setDropActive(true) }}
+        onDragOver={(event) => {
+          if (!event.dataTransfer.types.includes('application/operad-block')) return
+          event.preventDefault()
+          event.dataTransfer.dropEffect = 'move'
+          setDropActive(true)
+        }}
         onDragLeave={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropActive(false)
         }}
@@ -292,13 +307,13 @@ function Canvas({ nodes, edges, validation, runStatus, progress, graphResetId, s
             </Button>
           }
           title="Start with a block"
-          description="Pick one from the builder, drag it here, or import a definition."
+          description="Add blocks from the builder, or drop a pipeline JSON file here."
           action={
             <>
               <Button size="sm" onClick={onBrowse}>
                 <PanelRight aria-hidden className="icon-align" />Browse blocks
               </Button>
-              <Button size="sm" variant="outline" onClick={onImport}>
+              <Button size="sm" variant="outline" onClick={() => onImport()}>
                 <FileInput aria-hidden className="icon-align" />Import
               </Button>
             </>

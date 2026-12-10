@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import { useAppSettings } from '@/lib/preferences'
 import { useRoute } from './router'
 import { LandingShell } from '../components/layout/LandingShell'
@@ -9,6 +9,19 @@ import { buttonVariants } from '../components/ui/button'
 export default function App() {
   const route = useRoute()
   const theme = useAppSettings().data?.theme ?? 'system'
+
+  useEffect(() => {
+    // A file released outside a drop zone should not replace the workspace.
+    function preventFileNavigation(event: DragEvent) {
+      if (event.dataTransfer?.types.includes('Files')) event.preventDefault()
+    }
+    window.addEventListener('dragover', preventFileNavigation)
+    window.addEventListener('drop', preventFileNavigation)
+    return () => {
+      window.removeEventListener('dragover', preventFileNavigation)
+      window.removeEventListener('drop', preventFileNavigation)
+    }
+  }, [])
 
   useLayoutEffect(() => {
     const system = window.matchMedia('(prefers-color-scheme: dark)')

@@ -88,6 +88,7 @@ export function ProjectCard({ project, deleting = false, exporting = false, onRe
         <DropdownMenuItem onClick={() => onExport(project)} disabled={exporting}>
           {exporting ? <Spinner /> : <FileDown aria-hidden className="icon-align" />}
           {exporting ? 'Exporting…' : 'Export project'}
+          {!exporting && <span aria-hidden className="ml-auto text-[11px] text-muted-foreground">ZIP</span>}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onClick={() => onDelete(project)} disabled={deleting}>

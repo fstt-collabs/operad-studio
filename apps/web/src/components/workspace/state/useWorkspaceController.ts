@@ -1229,7 +1229,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     openUploadDialog,
     openCommandDialog: () => setDialog({ kind: 'command' }),
     openShortcutsDialog: () => setDialog({ kind: 'shortcuts' }),
-    openImportDialog: () => setDialog({ kind: 'import' }),
+    openImportDialog: (file?: File) => setDialog({ kind: 'import', file }),
     closeDialog: () => setDialog(null),
     renameProjectByName: (nextName: string) => renameProject.mutateAsync(nextName).then(() => undefined),
     cancelRuns: (runs: RunSummary[]) => Promise.all(runs.map((item) => cancelRun.mutateAsync(item.id))).then(() => undefined),

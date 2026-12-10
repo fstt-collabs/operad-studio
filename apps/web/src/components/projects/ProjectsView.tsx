@@ -6,6 +6,7 @@ import { useDeleteProject, useProjects, useRenameProject } from '@/api/hooks'
 import type { ProjectInfo, ProjectSummary } from '@/api/types'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { EmptyState } from '@/components/common/EmptyState'
+import { FileDropOverlay } from '@/components/common/FileDropOverlay'
 import { NameDialog } from '@/components/common/NameDialog'
 import { SearchInput } from '@/components/common/SearchInput'
 import { useLandingActions } from '@/components/layout/landing-actions'
@@ -16,6 +17,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/errors'
 import { downloadBlob } from '@/lib/files'
 import { formatProjectName, plural } from '@/lib/format'
+import { useFileDrop } from '@/hooks/useFileDrop'
 import { ProjectCard } from './ProjectCard'
 import { ProjectImportDialog } from './ProjectImportDialog'
 
@@ -46,10 +48,15 @@ export function ProjectsView() {
   const [deleteTarget, setDeleteTarget] = useState<ProjectInfo | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [renameTarget, setRenameTarget] = useState<ProjectInfo | null>(null)
-  const [importOpen, setImportOpen] = useState(false)
+  const [importSource, setImportSource] = useState<{ file?: File } | null>(null)
   const exporting = useRef(new Set<string>())
   const [exportsInProgress, setExportsInProgress] = useState<string[]>([])
   const renameProject = useRenameProject(renameTarget?.id ?? '')
+  const projectDrop = useFileDrop({
+    onFile: (file) => setImportSource({ file }),
+    onError: (message) => toast.error(message),
+    disabled: importSource !== null || renameTarget !== null || deleteTarget !== null,
+  })
 
   const projects = projectsQuery.data ?? NO_PROJECTS
   const loading = projectsQuery.isPending
@@ -102,11 +109,12 @@ export function ProjectsView() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-1 flex-col gap-4" {...projectDrop.dropProps}>
+      {projectDrop.dragging && <FileDropOverlay className="fixed inset-0" label="Drop a ZIP to open project import" />}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
         <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" onClick={() => setImportOpen(true)}>
+          <Button type="button" variant="outline" onClick={() => setImportSource({})}>
             <FileUp aria-hidden className="size-4 icon-align" />
             Import project
           </Button>
@@ -312,7 +320,12 @@ export function ProjectsView() {
           await renameProject.mutateAsync(name)
         }}
       />
-      {importOpen && <ProjectImportDialog onClose={() => setImportOpen(false)} />}
+      {importSource && (
+        <ProjectImportDialog
+          initialFile={importSource.file}
+          onClose={() => setImportSource(null)}
+        />
+      )}
     </div>
   )
 }
