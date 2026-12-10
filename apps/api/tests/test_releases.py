@@ -12,18 +12,23 @@ from operad_studio import releases
 
 
 @pytest.mark.parametrize(
-    ("tag", "prerelease", "expected"),
+    ("installed", "tag", "prerelease", "expected"),
     [
-        ("v1.10.0", False, "1.10.0"),
-        ("v1.9.0", False, None),
-        ("v1.8.9", False, None),
-        ("v2.0.0-rc.1", True, None),
+        ("1.9.0", "v1.10.0", False, "1.10.0"),
+        ("1.9.0", "v1.9.0", False, None),
+        ("1.9.0", "v1.8.9", False, None),
+        ("1.9.0", "v2.0.0-rc.1", True, None),
+        ("0.0.0-dev", "v0.0.0", False, "0.0.0"),
     ],
 )
 def test_stable_updates_compare_version_components(
-    monkeypatch: pytest.MonkeyPatch, tag: str, prerelease: bool, expected: str | None
+    monkeypatch: pytest.MonkeyPatch,
+    installed: str,
+    tag: str,
+    prerelease: bool,
+    expected: str | None,
 ) -> None:
-    monkeypatch.setattr(releases, "__version__", "1.9.0")
+    monkeypatch.setattr(releases, "__version__", installed)
     installer = releases._asset_names(tag[1:])[0]
     response = json.dumps(
         {
@@ -53,6 +58,7 @@ def test_private_release_check_fails_without_using_github_credentials(
 ) -> None:
     monkeypatch.setenv("GH_TOKEN", "unused-test-token")
     monkeypatch.delenv("OPERAD_STUDIO_REPO", raising=False)
+    monkeypatch.setattr(releases, "__version__", "1.9.0")
 
     def private_release(request: Request, *, timeout: int) -> BytesIO:
         url = "https://api.github.com/repos/owner/private-repo/releases/latest"
@@ -63,6 +69,18 @@ def test_private_release_check_fails_without_using_github_credentials(
     monkeypatch.setattr(releases, "urlopen", private_release)
     with pytest.raises(releases.ReleaseError, match="No public GitHub release is available"):
         releases.available_release("owner/private-repo")
+
+
+def test_current_public_preview_when_there_is_no_stable_release(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(releases, "__version__", "0.0.0-dev")
+    monkeypatch.setattr(
+        releases,
+        "_release_response",
+        lambda repo, endpoint: b"{}" if endpoint == "tags/v0.0.0-dev" else None,
+    )
+    assert releases.available_release() is None
 
 
 @pytest.mark.parametrize("corrupt", ["installer", "wheel"])
