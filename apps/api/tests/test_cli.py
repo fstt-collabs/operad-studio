@@ -8,6 +8,8 @@ from unittest import mock
 
 import pytest
 
+from operad_studio.installer import InstallError, remove_tree
+
 cli_main = importlib.import_module("operad_studio.cli.main")
 
 
@@ -138,6 +140,17 @@ def test_uninstall_rejects_linked_data_before_removing_runtime(tmp_path) -> None
 
 def test_uninstall_rejects_root_alias(tmp_path) -> None:
     assert _uninstall(tmp_path, Path(Path.home().anchor) / "nonexistent" / "..", data=True) == 1
+
+
+def test_recursive_removal_rejects_parent_traversal(tmp_path) -> None:
+    managed = tmp_path / "managed"
+    managed.mkdir()
+    sibling = tmp_path / "keep"
+    sibling.touch()
+
+    with pytest.raises(InstallError, match="Refusing to remove"):
+        remove_tree(managed / "..", managed)
+    assert sibling.is_file()
 
 
 def test_uninstall_does_not_delete_unrelated_launcher(tmp_path) -> None:

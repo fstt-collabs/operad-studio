@@ -65,7 +65,7 @@ def plain_file(path: Path) -> None:
 
 def remove_tree(path: Path, parent: Path) -> None:
     """Only recurse into a checked directory directly below a checked parent."""
-    if path.parent != parent or parent.resolve() != parent:
+    if path.name in {"", ".", ".."} or path.parent != parent or directory(parent) != parent:
         raise InstallError(f"Refusing to remove {path} outside {parent}")
     check_tree(path)
     if path.exists():
