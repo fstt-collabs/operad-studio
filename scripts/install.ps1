@@ -559,6 +559,7 @@ function Install-Release {
     $temp = Join-Path ([IO.Path]::GetTempPath()) "operad-release-$([guid]::NewGuid().ToString('N'))"
     New-Item -ItemType Directory -Force -Path $temp | Out-Null
     $fresh = $null
+    $installLock = $null
 
     try {
         if ($Wheel) {
@@ -597,9 +598,24 @@ function Install-Release {
 
         $appDir = Join-Path $AppHome 'app'
         $venv = Join-Path $appDir 'venv'
-        $fresh = Join-Path $appDir "venv.new.$PID"
+        $previous = Join-Path $appDir 'venv.previous'
         New-Item -ItemType Directory -Force -Path $appDir | Out-Null
-        if (Test-Path -LiteralPath $fresh) { Remove-Item -LiteralPath $fresh -Recurse -Force }
+        $lockPath = Join-Path $appDir '.install-lock'
+        try {
+            $installLock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+        } catch {
+            Fail "another installation is in progress or the install lock could not be acquired: $_"
+        }
+        Get-ChildItem -LiteralPath $appDir -Directory -Filter 'venv.new.*' | Where-Object {
+            $_.Name -match '^venv\.new\.(?:[0-9]+|[0-9a-f]{32})$' -and
+                -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)
+        } | ForEach-Object {
+            Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        if (-not (Test-Path -LiteralPath $venv) -and (Test-Path -LiteralPath $previous -PathType Container)) {
+            Move-Item -LiteralPath $previous -Destination $venv
+        }
+        $fresh = Join-Path $appDir "venv.new.$([guid]::NewGuid().ToString('N'))"
 
         Write-Step "Creating a Python $PythonVersion environment"
         Invoke-External -File $uv `
@@ -615,7 +631,6 @@ function Install-Release {
             -Arguments @('-c', 'import operad_studio') `
             -WorkingDirectory $appDir
 
-        $previous = Join-Path $appDir 'venv.previous'
         if (Test-Path -LiteralPath $venv) {
             if (Test-Path -LiteralPath $previous) { Remove-Item -LiteralPath $previous -Recurse -Force }
             Move-Item -LiteralPath $venv -Destination $previous
@@ -647,6 +662,7 @@ function Install-Release {
         Show-Summary -Kind "release $resolvedVersion" -Launcher $launcher
     } finally {
         if ($fresh) { Remove-Item -LiteralPath $fresh -Recurse -Force -ErrorAction SilentlyContinue }
+        if ($installLock) { $installLock.Dispose() }
         Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

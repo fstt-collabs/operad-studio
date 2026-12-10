@@ -131,8 +131,11 @@ jobs:
           $database = Join-Path $appHome 'data\app.db'
 
           foreach ($purgeData in @($false, $true)) {
+            $staging = Join-Path $appHome 'app\venv.new.123456'
+            $null = New-Item -ItemType Directory -Force -Path $staging
             & .\scripts\install.ps1 -Release -Wheel $wheel -AppHome $appHome -NoPath
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (Test-Path -LiteralPath $staging) { throw 'installation left an abandoned environment' }
             if (-not (Test-Path -LiteralPath $database)) { throw 'installation did not create the database' }
             $python = Join-Path $appHome 'app\venv\Scripts\python.exe'
             & $python -c "import torch; assert torch.version.cuda is None, f'expected CPU-only PyTorch, got CUDA {torch.version.cuda}'"
@@ -290,6 +293,17 @@ jobs:
           launcher="$RUNNER_TEMP/operad bin/operad"
           touch "$dest/data/keep-on-update"
           original_version="$("$launcher" version)"
+          mkdir "$dest/app/venv.new.ABC123"
+          mv "$dest/app/venv" "$dest/app/venv.previous"
+          if DATABASE_URL="sqlite:///$dest/missing-dir/app.db" \
+            bash ./dist/install.sh --release --wheel dist/operad_studio-*.whl \
+              --home "$dest" --bin-dir "$RUNNER_TEMP/operad bin" >"$RUNNER_TEMP/recovery.log" 2>&1; then
+            echo "reinstall succeeded with a database that cannot be opened" >&2
+            exit 1
+          fi
+          grep -q 'database migration failed' "$RUNNER_TEMP/recovery.log"
+          test "$("$launcher" version)" = "$original_version"
+          test ! -e "$dest/app/venv.new.ABC123"
           if DATABASE_URL="sqlite:///$dest/missing-dir/app.db" \
             "$launcher" update >"$RUNNER_TEMP/rollback.log" 2>&1; then
             echo "update succeeded with a database that cannot be opened" >&2
@@ -312,5 +326,6 @@ jobs:
             ${{ runner.temp }}/start.log
             ${{ runner.temp }}/health.json
             ${{ runner.temp }}/update.log
+            ${{ runner.temp }}/recovery.log
             ${{ runner.temp }}/rollback.log
           if-no-files-found: ignore
