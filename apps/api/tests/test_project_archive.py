@@ -8,6 +8,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import pytest
 from fastapi.testclient import TestClient
 
+from operad_studio.api.data_file_store import DataFileStore
 from operad_studio.api.db import SessionLocal
 from operad_studio.api.models import Pipeline
 from operad_studio.migrations.runner import migrate
@@ -98,7 +99,7 @@ def test_archive_errors_leave_no_partial_project(client: TestClient, source) -> 
     project, file, _, contents = source
     exported = client.get(f"/api/projects/{project['id']}/export").content
     before = client.get("/api/projects").json()
-    directory = client.app.state.data_file_store.root
+    directory = DataFileStore().root
     directories = set(directory.iterdir())
 
     cases = [

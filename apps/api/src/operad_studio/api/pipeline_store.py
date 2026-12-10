@@ -125,9 +125,7 @@ class PipelineStore:
                 statement = statement.where(
                     Pipeline.updated_at == expected_updated_at.astimezone(UTC)
                 )
-            previous = session.scalar(
-                select(Pipeline.definition).where(Pipeline.id == pipeline_id)
-            )
+            previous = session.scalar(select(Pipeline.definition).where(Pipeline.id == pipeline_id))
             try:
                 row = session.scalars(
                     statement.values(

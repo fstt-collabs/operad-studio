@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from json import loads
 from math import isfinite
-from typing import Annotated, BinaryIO, Literal
+from typing import IO, Annotated, Literal
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 from zlib import error as CompressionError
@@ -79,7 +79,7 @@ class ImportedProject(BaseModel):
     warnings: list[str]
 
 
-def _copy_verified(source: BinaryIO, destination: BinaryIO, file: ArchivedFile) -> None:
+def _copy_verified(source: IO[bytes], destination: IO[bytes], file: ArchivedFile) -> None:
     digest = sha256()
     size = 0
     while chunk := source.read(CHUNK_SIZE):
@@ -161,7 +161,7 @@ class ProjectArchiveStore:
         self._data_files = data_files
         self._sessions = session_factory
 
-    def export(self, project_id: str, destination: BinaryIO) -> str:
+    def export(self, project_id: str, destination: IO[bytes]) -> str:
         with self._sessions() as session:
             project = session.get(Project, project_id)
             if project is None:
@@ -222,7 +222,7 @@ class ProjectArchiveStore:
             raise ArchiveError("The project archive exceeds the 1 GiB transfer limit.")
         return manifest.name
 
-    def restore(self, source: BinaryIO, name: str | None) -> ImportedProject:
+    def restore(self, source: IO[bytes], name: str | None) -> ImportedProject:
         try:
             with ZipFile(source) as archive:
                 manifest = _read_manifest(archive)

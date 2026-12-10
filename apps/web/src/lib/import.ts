@@ -74,7 +74,7 @@ export function resolvePipelineResources(
   definition: PipelineDefinition, context: ProjectContext,
 ): { definition: PipelineDefinition; warnings: string[] } {
   const files = new Set(context.data_files.map((file) => file.id))
-  const artifacts = new Set(context.artifacts.map((artifact) => artifact.id))
+  const artifacts = new Set(context.artifacts.filter((artifact) => !artifact.pruned_at).map((artifact) => artifact.id))
   const warnings: string[] = []
   const blocks = definition.blocks.map((block) => {
     const { id } = block
