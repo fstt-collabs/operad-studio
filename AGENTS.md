@@ -47,7 +47,7 @@ Markdown has no column limit; paragraphs stay on one line.
 - Issues are short statements of the goal plus dependencies; implementation details belong to the work itself.
 - Commits are focused and prefixed with a scope or change type, `scope: description`; refactors and features are not mixed.
 - Branches are named `scope/short-name`, for example `feat/added-stuff`, using the same scopes as commits.
-- Pull requests merge with a **merge commit** only, never squash or rebase, so each PR becomes one divider with its individual commits beneath it.
+- Merge pull requests with a **merge commit** by default so each PR keeps its individual commits. Use a different merge method only when explicitly requested.
 
 ## Release
 
