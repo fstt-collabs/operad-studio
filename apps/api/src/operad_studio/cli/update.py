@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import errno
 import os
 import subprocess
 import sys
@@ -13,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from operad_studio import __version__
+from operad_studio.installer import InstallError, file_lock, operation_lock, plain_dir
 from operad_studio.paths import get_paths
 from operad_studio.releases import (
     ReleaseError,
@@ -25,23 +25,13 @@ from operad_studio.releases import (
 
 @contextmanager
 def release_app_lock(home: Path) -> Iterator[None]:
-    # Keep the lock outside the environment the installer replaces.
-    with (home / "app" / ".in-use").open("a+b") as stream:
-        try:
-            if os.name == "nt":
-                import msvcrt
-
-                stream.seek(0)
-                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            if exc.errno not in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
-                raise
-            raise ReleaseError("Stop Operad Studio and wait for any update to finish.") from exc
-        yield
+    # Keep compatibility with previews that lock app/.in-use while serving.
+    plain_dir(home / "app")
+    try:
+        with file_lock(home / "app" / ".in-use"):
+            yield
+    except InstallError as exc:
+        raise ReleaseError(str(exc)) from exc
 
 
 def update(args: argparse.Namespace) -> int:
@@ -72,82 +62,90 @@ def update(args: argparse.Namespace) -> int:
             )
         bin_path = str(launcher.parent)
     bin_dir = Path(bin_path).expanduser().resolve()
-    with release_app_lock(home):
-        if (release_install() or {}).get("version") != __version__:
-            raise ReleaseError("The installed release changed. Run `operad update` again.")
-        make_backup = args.backup
-        if (
-            not args.yes
-            and not make_backup
-            and sys.stdin.isatty()
-            and sys.stderr.isatty()
-            and os.environ.get("OPERAD_STUDIO_NONINTERACTIVE") != "1"
-        ):
-            print(
-                "  1) Back up local data, then update\n"
-                "  2) Update without a backup\n"
-                "  Enter) Cancel",
-                file=sys.stderr,
-            )
-            print("Choose [1/2/Enter]: ", end="", flush=True, file=sys.stderr)
-            choice = sys.stdin.readline().strip()
-            if choice not in {"1", "2"}:
-                print("Update cancelled.")
+    with TemporaryDirectory(prefix="operad-update-") as temporary:
+        with operation_lock(home.resolve()), release_app_lock(home):
+            if not _prepare_update(args, home, paths):
                 return 0
-            make_backup = choice == "1"
-        if make_backup:
-            from operad_studio.backup import BackupError, backup_data
-
-            try:
-                print(f"Data backup saved to {backup_data(paths)}", flush=True)
-            except BackupError as exc:
-                raise ReleaseError(str(exc)) from exc
-        with TemporaryDirectory(prefix="operad-update-") as temporary:
             installer, wheel = download_update(release, Path(temporary))
-            if os.name == "nt":
-                powershell = (
-                    Path(os.environ["SYSTEMROOT"])
-                    / "System32/WindowsPowerShell/v1.0/powershell.exe"
-                )
-                command = [
-                    str(powershell),
-                    "-NoProfile",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-File",
-                    str(installer),
-                    "-Release",
-                    "-Version",
-                    release.version,
-                    "-Wheel",
-                    str(wheel),
-                    "-AppHome",
-                    str(home),
-                    "-BinDir",
-                    str(bin_dir),
-                    "-NoPath",
-                ]
-            else:
-                command = [
-                    "bash",
-                    str(installer),
-                    "--release",
-                    "--version",
-                    release.version,
-                    "--wheel",
-                    str(wheel),
-                    "--home",
-                    str(home),
-                    "--bin-dir",
-                    str(bin_dir),
-                ]
-            subprocess.run(
-                command,
-                check=True,
-                env={
-                    **os.environ,
-                    "OPERAD_STUDIO_REPO": release.repo,
-                    "OPERAD_STUDIO_NONINTERACTIVE": "1",
-                },
-            )
+        _run_installer(installer, wheel, release, home, bin_dir)
     return 0
+
+
+def _prepare_update(args, home: Path, paths) -> bool:
+    if (release_install() or {}).get("version") != __version__:
+        raise ReleaseError("The installed release changed. Run `operad update` again.")
+    make_backup = args.backup
+    if (
+        not args.yes
+        and not make_backup
+        and sys.stdin.isatty()
+        and sys.stderr.isatty()
+        and os.environ.get("OPERAD_STUDIO_NONINTERACTIVE") != "1"
+    ):
+        print(
+            "  1) Back up local data, then update\n  2) Update without a backup\n  Enter) Cancel",
+            file=sys.stderr,
+        )
+        print("Choose [1/2/Enter]: ", end="", flush=True, file=sys.stderr)
+        choice = sys.stdin.readline().strip()
+        if choice not in {"1", "2"}:
+            print("Update cancelled.")
+            return False
+        make_backup = choice == "1"
+    if make_backup:
+        from operad_studio.backup import BackupError, backup_data
+
+        try:
+            print(f"Data backup saved to {backup_data(paths)}", flush=True)
+        except BackupError as exc:
+            raise ReleaseError(str(exc)) from exc
+    return True
+
+
+def _run_installer(installer: Path, wheel: Path, release, home: Path, bin_dir: Path) -> None:
+    if os.name == "nt":
+        powershell = (
+            Path(os.environ["SYSTEMROOT"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        )
+        command = [
+            str(powershell),
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(installer),
+            "-Release",
+            "-Version",
+            release.version,
+            "-Wheel",
+            str(wheel),
+            "-AppHome",
+            str(home),
+            "-BinDir",
+            str(bin_dir),
+            "-NoPath",
+        ]
+    else:
+        command = [
+            "bash",
+            str(installer),
+            "--release",
+            "--version",
+            release.version,
+            "--wheel",
+            str(wheel),
+            "--home",
+            str(home),
+            "--bin-dir",
+            str(bin_dir),
+        ]
+    subprocess.run(
+        command,
+        check=True,
+        env={
+            **os.environ,
+            "OPERAD_STUDIO_REPO": release.repo,
+            "OPERAD_STUDIO_NONINTERACTIVE": "1",
+            "OPERAD_STUDIO_UPDATING_FROM": __version__,
+        },
+    )

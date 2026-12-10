@@ -25,13 +25,9 @@ from threading import Thread
 
 from operad_studio import __version__
 from operad_studio.cli.update import release_app_lock, update
+from operad_studio.installer import InstallError, operation_lock, uninstall
 from operad_studio.paths import AppPaths, find_repo_root, get_paths
-from operad_studio.releases import (
-    ReleaseError,
-    installed_launcher,
-    read_install_marker,
-    release_install,
-)
+from operad_studio.releases import ReleaseError, release_install
 
 CHUNK_SIZE = 1024 * 1024
 DEFAULT_HOST = "127.0.0.1"
@@ -59,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
     except subprocess.CalledProcessError as exc:
         print(f"operad: command failed with exit code {exc.returncode}", file=sys.stderr)
         return exc.returncode or 1
-    except (ReleaseError, OSError) as exc:
+    except (InstallError, ReleaseError, OSError) as exc:
         print(f"operad: {exc}", file=sys.stderr)
         return 1
 
@@ -115,10 +111,11 @@ def _build_parser() -> argparse.ArgumentParser:
     update_command.add_argument("--yes", action="store_true", help="do not prompt before updating")
     update_command.set_defaults(func=update)
 
-    uninstall = sub.add_parser("uninstall", help="remove this installed release")
-    uninstall.add_argument("--data", action="store_true", help="also remove local data")
-    uninstall.add_argument("--yes", action="store_true", help="do not ask for confirmation")
-    uninstall.set_defaults(func=_cmd_uninstall)
+    remove = sub.add_parser("uninstall", help="remove this installed release")
+    remove.add_argument("--data", action="store_true", help="also remove local data")
+    remove.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+    remove.add_argument("--dry-run", action="store_true", help="show what would be removed")
+    remove.set_defaults(func=_cmd_uninstall)
 
     return parser
 
@@ -149,13 +146,6 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
 
 
 def _cmd_uninstall(args: argparse.Namespace) -> int:
-    """Remove an installed release, but never user data unless asked.
-
-    Only fixed children of the app home are removed, and only when the home
-    carries the marker written by the installer. A source checkout is never
-    removed from here.
-    """
-
     if find_repo_root() is not None:
         print(
             "operad: uninstall is for installed releases; "
@@ -164,74 +154,13 @@ def _cmd_uninstall(args: argparse.Namespace) -> int:
         )
         return 1
 
-    paths = get_paths()
-    home = paths.home.resolve()
-    if home == Path(home.anchor) or home == Path.home().resolve():
-        print(f"operad: refusing to uninstall from {home}", file=sys.stderr)
-        return 1
-
-    marker = home / ".operad-studio-install"
-    install = read_install_marker(home)
-    if install.get("mode", "").strip() != "release":
-        print(f"operad: no release install marker at {marker}", file=sys.stderr)
-        return 1
-
-    targets = [home / name for name in ("app", "tools", "cache")]
-    if os.name == "nt" and Path(sys.executable).resolve().is_relative_to(home):
-        print(
-            "operad: run the Windows operad.cmd launcher to uninstall the bundled runtime",
-            file=sys.stderr,
-        )
-        return 1
-    if args.data:
-        for path in (
-            paths.data,
-            paths.projects,
-            paths.models,
-            paths.outputs,
-            paths.logs,
-            paths.config,
-        ):
-            resolved = path.resolve()
-            if resolved != home and resolved.is_relative_to(home):
-                targets.append(resolved)
-
-    launcher = installed_launcher(home, install.get("bin"))
-    print(f"Removing Operad Studio from {home}")
-    for target in targets:
-        print(f"  {target}")
-    if launcher is not None:
-        print(f"  {launcher}")
-    if not args.data:
-        print("(local data is kept; pass --data to remove it)")
-
-    if not args.yes:
-        try:
-            reply = input("Remove these paths? [y/N] ")
-        except EOFError:
-            print("operad: not a terminal; pass --yes to confirm", file=sys.stderr)
-            return 1
-        if reply.strip().lower() not in {"y", "yes"}:
-            print("operad: aborted", file=sys.stderr)
-            return 1
-
+    args.home = None
+    args.bin_dir = None
     try:
-        for target in targets:
-            if target.is_symlink() or target.is_dir():
-                shutil.rmtree(target)
-            elif target.exists():
-                target.unlink()
-        if launcher is not None:
-            launcher.unlink(missing_ok=True)
-        marker.unlink(missing_ok=True)
-    except OSError as exc:
+        return uninstall(args, release_only=True)
+    except (InstallError, OSError) as exc:
         print(f"operad: uninstall incomplete: {exc}", file=sys.stderr)
         return 1
-    with contextlib.suppress(OSError):
-        home.rmdir()
-
-    print("Operad Studio uninstalled.")
-    return 0
 
 
 def _cmd_paths(args: argparse.Namespace) -> int:
@@ -276,12 +205,13 @@ def _cmd_doctor(_args: argparse.Namespace) -> int:
 
 
 def _cmd_start(args: argparse.Namespace) -> int:
-    if release_install() is None:
-        return _start_app(args)
-    with release_app_lock(get_paths().home):
-        if (release_install() or {}).get("version") != __version__:
-            raise ReleaseError("The installed release changed. Run `operad start` again.")
-        return _start_app(args)
+    with operation_lock(get_paths().home.resolve()):
+        if release_install() is None:
+            return _start_app(args)
+        with release_app_lock(get_paths().home):
+            if (release_install() or {}).get("version") != __version__:
+                raise ReleaseError("The installed release changed. Run `operad start` again.")
+            return _start_app(args)
 
 
 def _start_app(args: argparse.Namespace) -> int:

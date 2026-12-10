@@ -76,6 +76,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
 
       - name: ShellCheck
         run: shellcheck -x scripts/install.sh scripts/uninstall.sh scripts/build-release.sh docker/entrypoint.sh
@@ -125,6 +128,10 @@ jobs:
           uv build --project apps/api --wheel --out-dir $wheelDir
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $wheel = (Get-ChildItem -LiteralPath $wheelDir -Filter 'operad_studio-*.whl').FullName
+          $assets = Join-Path $env:RUNNER_TEMP 'operad-assets'
+          uv run --no-project --python 3.14 python -I scripts/release_assets.py emit $assets $wheel '0.0.0-dev'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installer = Join-Path $assets 'install.ps1'
           $appHome = Join-Path $env:RUNNER_TEMP 'Operad Studio uninstall'
           $launcher = Join-Path $appHome 'bin\operad.cmd'
           $marker = Join-Path $appHome '.operad-studio-install'
@@ -132,10 +139,57 @@ jobs:
 
           foreach ($purgeData in @($false, $true)) {
             $staging = Join-Path $appHome 'app\venv.new.123456'
-            $null = New-Item -ItemType Directory -Force -Path $staging
-            & .\scripts\install.ps1 -Release -Wheel $wheel -AppHome $appHome -NoPath
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            if (Test-Path -LiteralPath $staging) { throw 'installation left an abandoned environment' }
+            if ($purgeData) {
+              & $installer -Release -Wheel $wheel -AppHome $appHome -NoPath
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            } else {
+              $env:OPERAD_STUDIO_WHEEL = $wheel
+              $env:OPERAD_STUDIO_HOME = $appHome
+              $env:OPERAD_TEST_UV = (Get-Command uv -CommandType Application | Select-Object -First 1).Source
+              $env:OPERAD_TEST_TRANSFER_FAILED = Join-Path $env:RUNNER_TEMP 'python-transfer-failed'
+              $shim = Join-Path $env:RUNNER_TEMP 'uv-shim'
+              $null = New-Item -ItemType Directory -Path $shim
+              @'
+          @echo off
+          if "%~1"=="python" if "%~2"=="install" if defined UV_PYTHON_INSTALL_DIR if not defined UV_PYTHON_INSTALL_MIRROR (
+            > "%OPERAD_TEST_TRANSFER_FAILED%" echo %UV_HTTP_RETRIES% %UV_HTTP_TIMEOUT%
+            exit /b 2
+          )
+          "%OPERAD_TEST_UV%" %*
+          exit /b %ERRORLEVEL%
+          '@ | Set-Content -LiteralPath (Join-Path $shim 'uv.cmd') -Encoding Ascii
+              $originalPath = $env:PATH
+              $env:PATH = "$shim;$originalPath"
+              try {
+                # Invoke-Expression binds the installer's params in the current scope.
+                & { Get-Content -LiteralPath $installer -Raw | Invoke-Expression }
+              } finally {
+                $env:PATH = $originalPath
+                Remove-Item Env:OPERAD_STUDIO_WHEEL, Env:OPERAD_STUDIO_HOME
+              }
+              if ((Get-Content -LiteralPath $env:OPERAD_TEST_TRANSFER_FAILED -Raw).Trim() -ne '5 60') {
+                throw 'the Python transfer did not use the installer retry defaults'
+              }
+              if (-not (Test-Path -LiteralPath $launcher)) { throw 'streamed installer did not finish' }
+            }
+            if (-not $purgeData) {
+              $null = New-Item -ItemType Directory -Force -Path $staging
+              & $installer -Release -Wheel $wheel -AppHome $appHome -NoPath
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              if (Test-Path -LiteralPath $staging) { throw 'installation left an abandoned environment' }
+              $outside = Join-Path $env:RUNNER_TEMP 'uninstall-must-keep'
+              $null = New-Item -ItemType Directory -Force -Path $outside
+              $sentinel = Join-Path $outside 'keep.txt'
+              Set-Content -LiteralPath $sentinel -Value 'keep'
+              $junction = Join-Path $appHome 'data\linked-project'
+              $null = New-Item -ItemType Junction -Path $junction -Target $outside
+              & $launcher uninstall --dry-run --data
+              if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $sentinel)) {
+                throw 'dry run changed a junction target'
+              }
+              $cacheLink = Join-Path $appHome 'cache\linked-cache'
+              $null = New-Item -ItemType Junction -Path $cacheLink -Target $outside
+            }
             if (-not (Test-Path -LiteralPath $database)) { throw 'installation did not create the database' }
             $python = Join-Path $appHome 'app\venv\Scripts\python.exe'
             & $python -c "import torch; assert torch.version.cuda is None, f'expected CPU-only PyTorch, got CUDA {torch.version.cuda}'"
@@ -168,6 +222,7 @@ jobs:
             }
             if ($purgeData -and (Test-Path -LiteralPath $appHome)) { throw 'full uninstall left the app home' }
             if (-not $purgeData -and -not (Test-Path -LiteralPath $database)) { throw 'uninstall removed data' }
+            if (-not (Test-Path -LiteralPath $sentinel)) { throw 'uninstall followed a junction' }
           }
 
   docker:
