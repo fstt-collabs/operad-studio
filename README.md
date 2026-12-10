@@ -41,7 +41,9 @@ Start Studio, then configure your MCP client to launch `operad mcp` as a **stdio
 }
 ```
 
-Open **Agents** (the plug icon in the sidebar) to see connected bridges and copy a client configuration. Access is read-only by default. Add `--allow-write` to let the agent create projects, import small datasets, edit pipelines, submit or cancel runs, and pin artifacts. Permanent deletion and pruning require both `--allow-write` and `--allow-destructive`; deletion tools confirm the target ID and pruning uses a fresh cleanup preview token. If Studio uses a different API port, pass `--url http://127.0.0.1:YOUR_PORT`. When developing with Vite, use the API port rather than the frontend port.
+Open **Agents** (the plug icon in the sidebar) to see live connections, tool activity, and the client configuration. Access is read-only by default. Add `--allow-write` to let the agent create projects, import small datasets, edit pipelines, submit or cancel runs, and pin artifacts. Permanent deletion and pruning require both `--allow-write` and `--allow-destructive`; deletion tools confirm the target ID and pruning uses a fresh cleanup preview token. If Studio uses a different API port, pass `--url http://127.0.0.1:YOUR_PORT`. When developing with Vite, use the API port rather than the frontend port.
+
+If an agent saves a newer version of an open pipeline, the canvas keeps your draft and blocks overwriting the saved version. Use **Load latest** to open the saved version, or **Duplicate draft** to keep your edits in a separate pipeline.
 
 Try: “Find the CSV loader and show me the input columns in my project.” In write mode an agent can also validate and run a graph, inspect logs and results, and replay a saved run snapshot. Runs continue if the agent disconnects. Use a new `request_key` for each intended run and reuse it to retry the same submission without starting another run. List tools with `next_offset` can be continued using that value and the same filters.
 

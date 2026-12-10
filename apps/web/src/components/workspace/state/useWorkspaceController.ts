@@ -10,6 +10,7 @@ import {
   useDeleteDataFile,
   useDeletePipeline,
   useDeleteProject,
+  useMcpStatus,
   usePipeline,
   useProjectContext,
   useRenameProject,
@@ -24,6 +25,7 @@ import type {
   BlockDefinition,
   DataFileInfo,
   PipelineDefinition,
+  PipelineDetail,
   PipelineInfo,
   RunSummary,
   ValidationIssue,
@@ -70,7 +72,9 @@ function workspaceHash(projectId: string, options: { pipeline?: string | null; r
 }
 
 export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab }: WorkspaceProps) {
-  const contextQuery = useProjectContext(projectId)
+  const mcp = useMcpStatus()
+  const agentCanWrite = !mcp.unavailable && !!mcp.data && mcp.data.write + mcp.data.destructive > 0
+  const contextQuery = useProjectContext(projectId, agentCanWrite)
   const catalogQuery = useBlockCatalog()
   const pipelineQuery = usePipeline(pipelineId ?? null)
   const [rememberedRuns, setRememberedRuns] = useState(() => new Map<string, string>())
@@ -110,6 +114,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     changeNodes, undo, redo, canUndo, canRedo,
   } = useCanvasHistory()
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
+  const [savedRevision, setSavedRevision] = useState<string | null>(null)
   const clipboard = useRef<{ definition: PipelineDefinition; offset: number } | null>(null)
   const [portFocus, setPortFocus] = useState<PortFocus>(null)
   const [issueFocus, setIssueFocus] = useState<{ block: string; field: string | null } | null>(null)
@@ -197,6 +202,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     activeDraftContext.current = draftContext
   }, [draftContext])
   const dirty = savedSnapshot === null || draftSnapshot !== savedSnapshot
+  const savedDetail = pipelineQuery.data
+  const pipelineChanged = Boolean(pipelineReady && savedRevision && savedDetail && savedDetail.updated_at !== savedRevision)
+  const pipelineDeleted = pipelineReady && pipelineQuery.error instanceof ApiError && pipelineQuery.error.status === 404
   const latestDirty = useRef(dirty)
   useLayoutEffect(() => { latestDirty.current = dirty }, [dirty])
   const run = live.run
@@ -295,25 +303,33 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     window.location.hash = workspaceHash(projectId, { pipeline: next.id, run: runId, bottom: activeBottomTab })
   }, [context, pipelineId, projectId, runId, activeBottomTab])
 
+  const loadSavedPipeline = useCallback((detail: PipelineDetail) => {
+    loadedPipelineId.current = detail.id
+    clearIssueFocus()
+    setName(detail.name)
+    const graph = definitionToGraph(detail.definition, blocks)
+    resetGraph(graph)
+    setSavedSnapshot(JSON.stringify(graphToDefinition(detail.name, graph.nodes, graph.edges)))
+    setSavedRevision(detail.updated_at)
+  }, [blocks, clearIssueFocus, resetGraph])
+
   useLayoutEffect(() => {
     const target = pipelineId ?? 'new'
     if (loadedPipelineId.current === target) return
     const detail = pipelineQuery.data
     if (target !== 'new' && (!detail || pipelineQuery.isLoading || blocks.length === 0)) return
     const apply = () => {
-      loadedPipelineId.current = target
-      clearIssueFocus()
-      if (target === 'new' || !detail) {
-        const initialName = uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? [])
-        setName(initialName)
-        resetGraph({ nodes: [], edges: [] })
-        setSavedSnapshot(JSON.stringify({ name: initialName, blocks: [], links: [] }))
+      if (target !== 'new' && detail) {
+        loadSavedPipeline(detail)
         return
       }
-      setName(detail.name)
-      const graph = definitionToGraph(detail.definition, blocks)
-      resetGraph(graph)
-      setSavedSnapshot(JSON.stringify(graphToDefinition(detail.name, graph.nodes, graph.edges)))
+      loadedPipelineId.current = target
+      clearIssueFocus()
+      const initialName = uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? [])
+      setName(initialName)
+      resetGraph({ nodes: [], edges: [] })
+      setSavedSnapshot(JSON.stringify({ name: initialName, blocks: [], links: [] }))
+      setSavedRevision(null)
     }
     if (dirty && loadedPipelineId.current !== null) {
       const previousPipeline = loadedPipelineId.current
@@ -331,7 +347,22 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       return
     }
     apply()
-  }, [context, pipelineId, pipelineQuery.data, pipelineQuery.isLoading, blocks, dirty, runId, activeBottomTab, updateRoute, resetGraph, clearIssueFocus])
+  }, [context, pipelineId, pipelineQuery.data, pipelineQuery.isLoading, blocks, dirty, runId, activeBottomTab, updateRoute, resetGraph, clearIssueFocus, loadSavedPipeline])
+
+  function loadLatestPipeline() {
+    if (!savedDetail || !pipelineChanged || action) return
+    if (dirty) {
+      setDialog({
+        kind: 'confirm',
+        title: 'Load the saved pipeline?',
+        message: 'This will discard your unsaved canvas changes. To keep them, cancel and duplicate the pipeline first.',
+        confirmLabel: 'Discard and load',
+        onConfirm: () => loadSavedPipeline(savedDetail),
+      })
+      return
+    }
+    loadSavedPipeline(savedDetail)
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -369,6 +400,13 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
 
   const runStatus = run?.status
   const refetchContext = contextQuery.refetch
+  const previousAgentCanWrite = useRef(agentCanWrite)
+  useEffect(() => {
+    if (previousAgentCanWrite.current !== agentCanWrite) {
+      previousAgentCanWrite.current = agentCanWrite
+      void refetchContext()
+    }
+  }, [agentCanWrite, refetchContext])
   useEffect(() => {
     if (runStatus && !isActiveStatus(runStatus)) void refetchContext()
   }, [run?.id, runStatus, refetchContext])
@@ -523,12 +561,23 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     }
     const currentId = pipelineId && pipelineId !== 'new' ? pipelineId : null
     const payload = { name: name.trim(), definition: draft }
+    if (pipelineDeleted) {
+      showNotice('error', 'The saved pipeline was deleted. Duplicate your draft to keep it.', 'save-pipeline')
+      return null
+    }
+    if (currentId && (!savedRevision || pipelineChanged)) {
+      showNotice('error', 'The saved pipeline changed. Load the latest version or duplicate your draft.', 'save-pipeline')
+      return null
+    }
     try {
-      const saved = await savePipeline.mutateAsync({ id: currentId, data: payload })
+      const saved = await savePipeline.mutateAsync(currentId && savedRevision
+        ? { id: currentId, data: payload, revision: savedRevision }
+        : { id: null, data: payload })
       const active = activeDraftContext.current
       if (active.projectId === projectId && active.pipelineId === pipelineId &&
           loadedPipelineId.current === (pipelineId ?? 'new')) {
         setSavedSnapshot(JSON.stringify(payload.definition))
+        setSavedRevision(saved.updated_at)
         // Adopt the new ID even if the draft changed while saving: the
         // saved snapshot above keeps those edits dirty, but staying on
         // "new" would create a duplicate on the next save.
@@ -540,6 +589,13 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       }
       return saved.id
     } catch (err) {
+      if (currentId && err instanceof ApiError && (err.status === 412 || err.status === 404)) {
+        void pipelineQuery.refetch()
+        showNotice('error', err.status === 412
+          ? 'The saved pipeline changed. Load the latest version or duplicate your draft.'
+          : 'The saved pipeline was deleted. Duplicate your draft to keep it.', 'save-pipeline')
+        return null
+      }
       showNotice('error', errorMessage(err, 'Could not save the pipeline'), 'save-pipeline')
       return null
     }
@@ -720,6 +776,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
           recentlyDeletedPipeline.current = pipeline.id
           loadedPipelineId.current = null
           setSavedSnapshot(null)
+          setSavedRevision(null)
           updateRoute({ pipeline: null, run: null })
         }
       },
@@ -741,12 +798,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
           })
           showNotice('success', 'Pipeline duplicated.')
           if (window.location.hash !== sourceRoute || activeDraftContext.current !== draftContext) return
-          const graph = definitionToGraph(copy.definition, blocks)
-          loadedPipelineId.current = copy.id
-          setName(copy.name)
-          resetGraph(graph)
-          clearSelection()
-          setSavedSnapshot(JSON.stringify(graphToDefinition(copy.name, graph.nodes, graph.edges)))
+          loadSavedPipeline(copy)
           updateRoute({ pipeline: copy.id, run: null })
         } catch (err) {
           showNotice('error', errorMessage(err, 'Could not duplicate the pipeline'), 'duplicate-pipeline')
@@ -780,6 +832,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setName(draftName)
     resetGraph(graph)
     setSavedSnapshot(null)
+    setSavedRevision(null)
     clearSelection()
     setRightOpen(true)
     updateRoute({ pipeline: 'new', run: selectedRun, ...(selectedRun ? { bottom: 'logs' } : {}) })
@@ -871,10 +924,17 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     // pipeline must not silently persist unsaved canvas edits, and the
     // local name only changes once the save has succeeded.
     const detail = await api.pipelines.get(pipeline.id)
-    await savePipeline.mutateAsync({ id: pipeline.id, data: { name: nextName, definition: detail.definition } })
-    if (pipeline.id === pipelineId) {
+    const saved = await savePipeline.mutateAsync({
+      id: pipeline.id,
+      data: { name: nextName, definition: detail.definition },
+      revision: detail.updated_at,
+    })
+    // Adopt a rename only if the open graph was based on the renamed revision.
+    if (loadedPipelineId.current === pipeline.id && detail.updated_at === savedRevision) {
       setName(nextName)
-      setSavedSnapshot(JSON.stringify({ ...detail.definition, name: nextName }))
+      const graph = definitionToGraph(saved.definition, blocks)
+      setSavedSnapshot(JSON.stringify(graphToDefinition(nextName, graph.nodes, graph.edges)))
+      setSavedRevision(saved.updated_at)
     }
   }
 
@@ -930,6 +990,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       resetGraph({ nodes: [], edges: [] })
       clearSelection()
       setSavedSnapshot(null)
+      setSavedRevision(null)
     })
   }
 
@@ -1077,6 +1138,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     edgeCount: edges.length,
     pipelineReady,
     pipelineLoadError: pipelineQuery.isError,
+    pipelineChanged,
+    pipelineDeleted,
+    loadLatestPipeline,
     saving: action === 'save',
     starting: action === 'saved' || action === 'draft',
     startingAction: action === 'saved' || action === 'draft' ? action : null,

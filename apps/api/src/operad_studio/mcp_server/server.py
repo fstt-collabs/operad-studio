@@ -4,16 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Sequence
 from contextlib import asynccontextmanager, suppress
+from math import ceil
+from time import monotonic
+from typing import Any
 from uuid import uuid4
 
 import httpx
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import ContentBlock, ToolAnnotations
 from pydantic import TypeAdapter
 
-from operad_studio.api.schemas import MCP_BRIDGE_PROTOCOL, Health
+from operad_studio.api.schemas import MCP_BRIDGE_PROTOCOL, MCP_RECENT_SECONDS, Health
 from operad_studio.mcp_server.client import StudioClient, local_origin
 from operad_studio.mcp_server.tools import (
     register_destructive_tools,
@@ -30,6 +34,24 @@ _LOG = logging.getLogger(__name__)
 class StudioStatus(Health):
     write_enabled: bool
     destructive_enabled: bool
+
+
+class StudioMcp(FastMCP):
+    active_calls = 0
+    recent_until = 0.0
+    activity_changed: asyncio.Event
+
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any]
+    ) -> Sequence[ContentBlock] | dict[str, Any]:
+        self.active_calls += 1
+        self.activity_changed.set()
+        try:
+            return await super().call_tool(name, arguments)
+        finally:
+            self.active_calls -= 1
+            self.recent_until = monotonic() + MCP_RECENT_SECONDS
+            self.activity_changed.set()
 
 
 def serve(origin: str, *, allow_write: bool, allow_destructive: bool = False) -> None:
@@ -49,12 +71,17 @@ async def _serve(origin: str, *, allow_write: bool, allow_destructive: bool) -> 
         async def heartbeat() -> None:
             previously_connected = True
             while True:
+                server.activity_changed.clear()
                 try:
                     status = await api.get(
                         TypeAdapter(dict[str, int]),
                         connection,
                         method="PUT",
-                        body={"mode": mode},
+                        body={
+                            "mode": mode,
+                            "busy": server.active_calls > 0,
+                            "recent_seconds": max(0, ceil(server.recent_until - monotonic())),
+                        },
                     )
                     if status.get("protocol") != MCP_BRIDGE_PROTOCOL:
                         raise ToolError(
@@ -65,7 +92,10 @@ async def _serve(origin: str, *, allow_write: bool, allow_destructive: bool) -> 
                     if previously_connected:
                         _LOG.warning("MCP status: %s", error)
                     previously_connected = False
-                await asyncio.sleep(4)
+                    await asyncio.sleep(4)
+                    continue
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(server.activity_changed.wait(), timeout=4)
 
         @asynccontextmanager
         async def lifespan(_server: FastMCP):
@@ -79,7 +109,7 @@ async def _serve(origin: str, *, allow_write: bool, allow_destructive: bool) -> 
                 with suppress(httpx.RequestError):
                     await http.delete(connection, timeout=1)
 
-        server = FastMCP(
+        server = StudioMcp(
             "Operad Studio",
             log_level="WARNING",
             instructions=(
@@ -93,6 +123,7 @@ async def _serve(origin: str, *, allow_write: bool, allow_destructive: bool) -> 
             ),
             lifespan=lifespan,
         )
+        server.activity_changed = asyncio.Event()
 
         @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
         async def get_studio_status() -> StudioStatus:
