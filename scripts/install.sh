@@ -305,6 +305,9 @@ resolve_release_version() {
         if [[ -z "$VERSION" || "$VERSION" == "$(basename "$WHEEL")" ]]; then
             die "could not infer a version from $WHEEL; pass --version"
         fi
+        if [[ "$VERSION" == *.dev0 ]]; then
+            VERSION="${VERSION%.dev0}-dev"
+        fi
         return
     fi
 
@@ -318,7 +321,11 @@ resolve_release_version() {
 install_release() (
     resolve_release_version
     local tag="v$VERSION"
-    local wheel_name="operad_studio-${VERSION}-py3-none-any.whl"
+    local wheel_version="$VERSION"
+    if [[ "$VERSION" == *-dev ]]; then
+        wheel_version="${VERSION%-dev}.dev0"
+    fi
+    local wheel_name="operad_studio-${wheel_version}-py3-none-any.whl"
     local tmp fresh=""
     tmp="$(mktemp -d)"
     trap 'safe_rm_rf "$tmp"; if [[ -n "$fresh" ]]; then safe_rm_rf "$fresh"; fi' EXIT

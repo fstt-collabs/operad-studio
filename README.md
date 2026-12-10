@@ -4,13 +4,13 @@ Operad Studio is a visual tool for building data and machine learning pipelines.
 
 ## Install
 
-The installer sets up the app and the `operad` command from a public GitHub release. You don't need a GitHub account or a separate Python or Node.js installation.
+The installer sets up the app and the `operad` command from the public `v0.0.0-dev` preview. You don't need a GitHub account or a separate Python or Node.js installation.
 
 **Linux and macOS (Apple Silicon, macOS 14+)**
 
 ```sh
-curl -q -fsSL https://github.com/fstt-collabs/operad-studio/releases/latest/download/install.sh -o install.sh &&
-  bash ./install.sh --release
+curl -q -fsSL https://github.com/fstt-collabs/operad-studio/releases/download/v0.0.0-dev/install.sh -o install.sh &&
+  bash ./install.sh --release --version 0.0.0-dev
 ```
 
 Current PyTorch dependencies target Apple Silicon on macOS; Intel Mac installs aren't supported by the documented release setup.
@@ -18,7 +18,8 @@ Current PyTorch dependencies target Apple Silicon on macOS; Intel Mac installs a
 **Windows (PowerShell)**
 
 ```powershell
-irm https://github.com/fstt-collabs/operad-studio/releases/latest/download/install.ps1 | iex
+Invoke-WebRequest https://github.com/fstt-collabs/operad-studio/releases/download/v0.0.0-dev/install.ps1 -OutFile install.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Release -Version 0.0.0-dev
 ```
 
 ## Start

@@ -81,6 +81,22 @@ def installed_launcher(home: Path, recorded_bin: str | None = None) -> Path | No
     return None
 
 
+def _release_response(repo: str, endpoint: str) -> bytes | None:
+    request = Request(
+        f"https://api.github.com/repos/{repo}/releases/{endpoint}",
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "Operad-Studio"},
+    )
+    try:
+        with urlopen(request, timeout=15) as response:
+            return response.read()
+    except HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise ReleaseError(f"GitHub returned HTTP {exc.code} while checking for updates.") from exc
+    except (OSError, HTTPException) as exc:
+        raise ReleaseError("Could not reach GitHub to check for updates.") from exc
+
+
 def available_release(recorded_repo: str | None = None) -> Release | None:
     repo = os.environ.get("OPERAD_STUDIO_REPO") or recorded_repo or _DEFAULT_REPO
     if not re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+", repo) or repo.split("/")[1] in {
@@ -89,21 +105,28 @@ def available_release(recorded_repo: str | None = None) -> Release | None:
     }:
         raise ReleaseError("OPERAD_STUDIO_REPO must be a GitHub owner/repository.")
     installed = __version__
-    if not re.fullmatch(_SEMVER, installed):
-        raise ReleaseError("The installed version is not a stable release version.")
-    request = Request(
-        f"https://api.github.com/repos/{repo}/releases/latest",
-        headers={"Accept": "application/vnd.github+json", "User-Agent": "Operad-Studio"},
-    )
+    installed_base = installed.removesuffix("-dev")
+    installed_is_stable = installed_base == installed
+    if not re.fullmatch(_SEMVER, installed_base):
+        raise ReleaseError("The installed version is not a supported release version.")
+
+    response = _release_response(repo, "latest")
+    if response is None:
+        # GitHub's latest endpoint excludes prereleases, including our preview.
+        if not installed_is_stable and _release_response(repo, f"tags/v{installed}") is not None:
+            return None
+        raise ReleaseError(f"No public GitHub release is available for {repo}.")
+
     try:
-        with urlopen(request, timeout=15) as response:
-            metadata = json.load(response)
+        metadata = json.loads(response)
         if metadata["draft"] or metadata["prerelease"]:
             return None
         tag = metadata["tag_name"]
         if not isinstance(tag, str) or not re.fullmatch(f"v{_SEMVER}", tag):
             raise ValueError
-        if tuple(map(int, tag[1:].split("."))) <= tuple(map(int, installed.split("."))):
+        installed_version = (tuple(map(int, installed_base.split("."))), installed_is_stable)
+        latest_version = (tuple(map(int, tag[1:].split("."))), True)
+        if latest_version <= installed_version:
             return None
         notes = metadata["body"] or ""
         if not isinstance(notes, str):
@@ -111,12 +134,6 @@ def available_release(recorded_repo: str | None = None) -> Release | None:
         names = {asset["name"] for asset in metadata["assets"]}
         if not set(_asset_names(tag[1:])).issubset(names):
             raise ReleaseError(f"Release {tag} is missing update assets.")
-    except HTTPError as exc:
-        if exc.code == 404:
-            raise ReleaseError(f"No public GitHub release is available for {repo}.") from exc
-        raise ReleaseError(f"GitHub returned HTTP {exc.code} while checking for updates.") from exc
-    except (OSError, HTTPException) as exc:
-        raise ReleaseError("Could not reach GitHub to check for updates.") from exc
     except (KeyError, TypeError, ValueError) as exc:
         raise ReleaseError("GitHub returned invalid release metadata.") from exc
     return Release(repo, tag, notes)

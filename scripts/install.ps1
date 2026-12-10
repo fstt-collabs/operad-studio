@@ -14,7 +14,8 @@
     The release asset with the same name is the user-facing installer.
 
 .EXAMPLE
-    irm https://github.com/fstt-collabs/operad-studio/releases/latest/download/install.ps1 | iex
+    Invoke-WebRequest https://github.com/fstt-collabs/operad-studio/releases/download/v0.0.0-dev/install.ps1 -OutFile install.ps1
+    .\install.ps1 -Release -Version 0.0.0-dev
 
 .EXAMPLE
     .\scripts\install.ps1 -Force
@@ -529,7 +530,7 @@ function Resolve-ReleaseVersion {
     if ($Wheel) {
         $base = Split-Path -Leaf $Wheel
         if ($base -match '^operad_studio-(.+)-py3-none-any\.whl$') {
-            return $Matches[1]
+            return ($Matches[1] -replace '\.dev0$', '-dev')
         }
         Fail "could not infer a version from $Wheel; pass -Version"
     }
@@ -553,7 +554,8 @@ function Resolve-ReleaseVersion {
 function Install-Release {
     $resolvedVersion = Resolve-ReleaseVersion
     $tag = "v$resolvedVersion"
-    $wheelName = "operad_studio-$resolvedVersion-py3-none-any.whl"
+    $wheelVersion = $resolvedVersion -replace '-dev$', '.dev0'
+    $wheelName = "operad_studio-$wheelVersion-py3-none-any.whl"
     $temp = Join-Path ([IO.Path]::GetTempPath()) "operad-release-$([guid]::NewGuid().ToString('N'))"
     New-Item -ItemType Directory -Force -Path $temp | Out-Null
     $fresh = $null
