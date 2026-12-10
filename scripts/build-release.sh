@@ -108,9 +108,9 @@ log "Building the wheel"
     "$UV" build --wheel --out-dir "$API_DIST"
 )
 
-WHEEL_COUNT="$(find "$API_DIST" -maxdepth 1 -name 'operad_studio-*.whl' -print | wc -l | tr -d '[:space:]')"
-[[ "$WHEEL_COUNT" == "1" ]] || die "expected one wheel in $API_DIST, found $WHEEL_COUNT"
-WHEEL="$(find "$API_DIST" -maxdepth 1 -name 'operad_studio-*.whl' -print -quit)"
+wheels=("$API_DIST"/operad_studio-*.whl)
+[[ "${#wheels[@]}" -eq 1 && -f "${wheels[0]}" ]] || die "expected one wheel in $API_DIST"
+WHEEL="${wheels[0]}"
 WHEEL_NAME="$(basename "$WHEEL")"
 EXPECTED_NAME="operad_studio-${VERSION}-py3-none-any.whl"
 [[ "$WHEEL_NAME" == "$EXPECTED_NAME" ]] ||

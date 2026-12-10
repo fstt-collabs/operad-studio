@@ -7,6 +7,14 @@ export type Health = {
   database: string
 }
 
+export type UpdateStatus = {
+  status: 'disabled' | 'current' | 'available' | 'unavailable'
+  version: string | null
+  notes: string | null
+  url: string | null
+  message: string | null
+}
+
 export type RuntimeSettings = {
   max_run_workers: number
   max_block_workers: number

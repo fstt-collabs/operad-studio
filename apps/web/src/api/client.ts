@@ -20,6 +20,7 @@ import type {
   RuntimeSettings,
   StartedRun,
   StartRunRequest,
+  UpdateStatus,
   ValidatePipelineRequest,
   ValidationIssue,
   ValidationReport,
@@ -105,6 +106,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   health: () => request<Health>('/health'),
+  updates: () => request<UpdateStatus>('/updates'),
   mcpStatus: () => request<McpStatus>('/mcp/status'),
   settings: {
     get: () => request<RuntimeSettings>('/settings'),
