@@ -369,8 +369,28 @@ install_release() (
     export UV_CACHE_DIR="$APP_HOME/cache/uv"
 
     local app_dir="$APP_HOME/app"
-    local venv="$app_dir/venv"
+    local venv="$app_dir/venv" previous="$app_dir/venv.previous"
     mkdir -p "$app_dir"
+
+    local python
+    if ! python="$("$uv" python find --managed-python --no-project "$PYTHON_VERSION")"; then
+        "$uv" python install "$PYTHON_VERSION"
+        python="$("$uv" python find --managed-python --no-project "$PYTHON_VERSION")"
+    fi
+    # The subshell retains fd 9 after Python acquires the lock, including during rollback.
+    exec 9>>"$app_dir/.install-lock"
+    "$python" -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>/dev/null ||
+        die "another installation is in progress or the install lock could not be acquired"
+
+    local staging
+    for staging in "$app_dir"/venv.new.[[:alnum:]][[:alnum:]][[:alnum:]][[:alnum:]][[:alnum:]][[:alnum:]]; do
+        if [[ -d "$staging" && ! -L "$staging" ]]; then
+            safe_rm_rf "$staging" || log "Could not remove abandoned environment: $staging"
+        fi
+    done
+    if [[ ! -e "$venv" && ! -L "$venv" && -d "$previous" && ! -L "$previous" ]]; then
+        mv "$previous" "$venv"
+    fi
     fresh="$(mktemp -d "$app_dir/venv.new.XXXXXX")"
 
     log "Creating a Python $PYTHON_VERSION environment"
@@ -380,7 +400,6 @@ install_release() (
     "$uv" pip install --python "$fresh/bin/python" --torch-backend cpu "$wheel_path" >/dev/null
     "$fresh/bin/python" -c "import operad_studio" >/dev/null
 
-    local previous="$app_dir/venv.previous"
     if [[ -d "$venv" ]]; then
         safe_rm_rf "$previous"
         mv "$venv" "$previous"
