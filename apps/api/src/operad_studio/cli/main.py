@@ -1,6 +1,6 @@
 """The ``operad`` command for end users.
 
-It exposes starting the app, inspecting the data layout, and uninstalling.
+It exposes starting the app, inspecting the data layout, and managing releases.
 Development tasks live in ``scripts/dev.py`` and the justfile. The CLI stays
 dependency-light so it can run before a venv exists and so the Docker dev
 image can use the same entry point.
@@ -24,7 +24,14 @@ from pathlib import Path
 from threading import Thread
 
 from operad_studio import __version__
+from operad_studio.cli.update import release_app_lock, update
 from operad_studio.paths import AppPaths, find_repo_root, get_paths
+from operad_studio.releases import (
+    ReleaseError,
+    installed_launcher,
+    read_install_marker,
+    release_install,
+)
 
 CHUNK_SIZE = 1024 * 1024
 DEFAULT_HOST = "127.0.0.1"
@@ -52,6 +59,9 @@ def main(argv: list[str] | None = None) -> int:
     except subprocess.CalledProcessError as exc:
         print(f"operad: command failed with exit code {exc.returncode}", file=sys.stderr)
         return exc.returncode or 1
+    except (ReleaseError, OSError) as exc:
+        print(f"operad: {exc}", file=sys.stderr)
+        return 1
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -95,6 +105,12 @@ def _build_parser() -> argparse.ArgumentParser:
 
     version = sub.add_parser("version", help="print the version")
     version.set_defaults(func=_cmd_version)
+
+    update_command = sub.add_parser("update", help="update this installed release")
+    update_command.add_argument(
+        "--check", action="store_true", help="check and print release notes"
+    )
+    update_command.set_defaults(func=update)
 
     uninstall = sub.add_parser("uninstall", help="remove this installed release")
     uninstall.add_argument("--data", action="store_true", help="also remove local data")
@@ -152,18 +168,8 @@ def _cmd_uninstall(args: argparse.Namespace) -> int:
         return 1
 
     marker = home / ".operad-studio-install"
-    try:
-        mode = next(
-            (
-                line.split("=", 1)[1].strip()
-                for line in marker.read_text(encoding="utf-8").splitlines()
-                if line.startswith("mode=")
-            ),
-            "",
-        )
-    except OSError:
-        mode = ""
-    if mode != "release":
+    install = read_install_marker(home)
+    if install.get("mode", "").strip() != "release":
         print(f"operad: no release install marker at {marker}", file=sys.stderr)
         return 1
 
@@ -187,7 +193,7 @@ def _cmd_uninstall(args: argparse.Namespace) -> int:
             if resolved != home and resolved.is_relative_to(home):
                 targets.append(resolved)
 
-    launcher = _installed_launcher(home)
+    launcher = installed_launcher(home, install.get("bin"))
     print(f"Removing Operad Studio from {home}")
     for target in targets:
         print(f"  {target}")
@@ -223,29 +229,6 @@ def _cmd_uninstall(args: argparse.Namespace) -> int:
 
     print("Operad Studio uninstalled.")
     return 0
-
-
-def _installed_launcher(home: Path) -> Path | None:
-    override = os.environ.get("OPERAD_BIN_DIR", "").strip()
-    if override:
-        bin_dir = Path(override).expanduser().resolve()
-    elif os.name == "nt":
-        bin_dir = home / "bin"
-    else:
-        bin_dir = Path.home() / ".local" / "bin"
-
-    names = ("operad.cmd", "operad") if os.name == "nt" else ("operad",)
-    for name in names:
-        candidate = bin_dir / name
-        if not candidate.is_file():
-            continue
-        try:
-            content = candidate.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        if str(home) in content:
-            return candidate
-    return None
 
 
 def _cmd_paths(args: argparse.Namespace) -> int:
@@ -290,6 +273,15 @@ def _cmd_doctor(_args: argparse.Namespace) -> int:
 
 
 def _cmd_start(args: argparse.Namespace) -> int:
+    if release_install() is None:
+        return _start_app(args)
+    with release_app_lock(get_paths().home):
+        if (release_install() or {}).get("version") != __version__:
+            raise ReleaseError("The installed release changed. Run `operad start` again.")
+        return _start_app(args)
+
+
+def _start_app(args: argparse.Namespace) -> int:
     paths = get_paths().ensure()
     env = _app_env(paths)
     env["APP_ENV"] = "production"

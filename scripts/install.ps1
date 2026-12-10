@@ -11,7 +11,7 @@
       release - run standalone (or with -Release): download a release wheel and
                 install it into a self-contained app home using uv-managed Python
 
-    The release asset with the same name is the user-facing one-liner installer.
+    The release asset with the same name is the user-facing installer.
 
 .EXAMPLE
     irm https://github.com/fstt-collabs/operad-studio/releases/latest/download/install.ps1 | iex
@@ -92,18 +92,12 @@ function Invoke-Download {
     throw "could not download $Uri`n$lastError"
 }
 
-function Get-RemoteText {
-    param([Parameter(Mandatory = $true)][string]$Uri)
+function Get-ReleaseAsset {
+    param([string]$Tag, [string]$Name, [string]$Destination)
 
-    # Download first: GitHub serves release text assets as octet-stream, and
-    # Invoke-RestMethod may hand back bytes instead of a string in that case.
-    $temp = Join-Path ([IO.Path]::GetTempPath()) "operad-text-$([guid]::NewGuid().ToString('N'))"
-    try {
-        Invoke-Download -Uri $Uri -OutFile $temp
-        return (Get-Content -LiteralPath $temp -Raw)
-    } finally {
-        Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
-    }
+    $base = "https://github.com/$Repo/releases"
+    $uri = if ($Tag) { "$base/download/$Tag/$Name" } else { "$base/latest/download/$Name" }
+    Invoke-Download -Uri $uri -OutFile $Destination
 }
 
 function Invoke-External {
@@ -192,6 +186,7 @@ function Write-InstallMarker {
     if ($VersionLabel) { $lines += "version=$VersionLabel" }
     if ($Mode -eq 'release') {
         $lines += "bin=$BinDir"
+        $lines += "repo=$Repo"
         $pathEntry = "user-path=$BinDir"
         if ($AddedToUserPath -or ((Test-Path -LiteralPath $marker) -and
                 (Get-Content -LiteralPath $marker -Encoding utf8) -contains $pathEntry)) {
@@ -381,7 +376,16 @@ function Write-Launcher {
         $cmdLines += "if not defined OPERAD_STUDIO_ROOT set `"OPERAD_STUDIO_ROOT=$RepoRoot`""
     }
     if (-not $RepoRoot) {
-        $cmdLines += 'if /i "%~1"=="uninstall" goto :uninstall'
+        # The base interpreter is outside the venv that update replaces. Encode
+        # its path to avoid Windows PowerShell's native stdout code page.
+        $encoded = & $Python -I -c 'import base64, sys; print(base64.b64encode(sys._base_executable.encode()).decode())'
+        if ($LASTEXITCODE -ne 0) { Fail 'could not locate the managed Python interpreter' }
+        $basePython = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded))
+        $sitePackages = Join-Path (Split-Path -Parent (Split-Path -Parent $Python)) 'Lib\site-packages'
+        $cmdLines += @(
+            'if /i "%~1"=="uninstall" goto :uninstall'
+            'if /i "%~1"=="update" goto :update'
+        )
     }
     $cmdLines += "`"$Python`" -m operad_studio %*"
     if (-not $RepoRoot) {
@@ -394,6 +398,13 @@ function Write-Launcher {
             '"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%OPERAD_UNINSTALLER%" --stage'
             'if errorlevel 1 exit /b %ERRORLEVEL%'
             '"%OPERAD_UNINSTALL_STAGE%" %*'
+            ':update'
+            # Parse the exit before the installer rewrites this batch file.
+            '('
+            "`"$basePython`" -I -c `"import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); runpy.run_module('operad_studio',run_name='__main__')`" `"$sitePackages`" %*"
+            'if errorlevel 1 exit /b 1'
+            'exit /b 0'
+            ')'
         )
     }
 
@@ -413,7 +424,7 @@ function Write-Launcher {
         $sh += "export OPERAD_STUDIO_ROOT=`"`${OPERAD_STUDIO_ROOT:-$rootPosix}`"`n"
     }
     if (-not $RepoRoot) {
-        $sh += 'if [ "$1" = uninstall ]; then exec "$(dirname "$0")/operad.cmd" "$@"; fi' + [char]10
+        $sh += 'case "${1-}" in uninstall|update) exec "$(dirname "$0")/operad.cmd" "$@";; esac' + [char]10
     }
     $sh += "exec `"$pythonPosix`" -m operad_studio `"`$@`"`n"
     [IO.File]::WriteAllText($shPath, $sh, [Text.UTF8Encoding]::new($false))
@@ -524,10 +535,17 @@ function Resolve-ReleaseVersion {
     }
 
     Write-Step 'Resolving the latest release'
-    $url = "https://github.com/$Repo/releases/latest/download/version.txt"
-    $resolved = Get-RemoteText -Uri $url
+    $temp = Join-Path ([IO.Path]::GetTempPath()) "operad-version-$([guid]::NewGuid().ToString('N'))"
+    try {
+        Get-ReleaseAsset -Name 'version.txt' -Destination $temp
+        $resolved = Get-Content -LiteralPath $temp -Raw
+    } catch {
+        throw "could not fetch the latest public GitHub release for $Repo`n$_"
+    } finally {
+        Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
+    }
     if (-not $resolved -or [string]::IsNullOrWhiteSpace($resolved)) {
-        Fail "could not resolve the latest version from $url"
+        Fail 'could not resolve the latest release version'
     }
     return $resolved.Trim().TrimStart('v')
 }
@@ -535,10 +553,10 @@ function Resolve-ReleaseVersion {
 function Install-Release {
     $resolvedVersion = Resolve-ReleaseVersion
     $tag = "v$resolvedVersion"
-    $releaseBase = "https://github.com/$Repo/releases"
     $wheelName = "operad_studio-$resolvedVersion-py3-none-any.whl"
     $temp = Join-Path ([IO.Path]::GetTempPath()) "operad-release-$([guid]::NewGuid().ToString('N'))"
     New-Item -ItemType Directory -Force -Path $temp | Out-Null
+    $fresh = $null
 
     try {
         if ($Wheel) {
@@ -546,24 +564,23 @@ function Install-Release {
             if (-not (Test-Path -LiteralPath $wheelPath)) { Fail "wheel not found: $wheelPath" }
         } else {
             $wheelPath = Join-Path $temp $wheelName
-            $wheelUrl = if ($env:OPERAD_STUDIO_WHEEL_URL) {
-                $env:OPERAD_STUDIO_WHEEL_URL
-            } else {
-                "$releaseBase/download/$tag/$wheelName"
-            }
             Write-Step "Downloading $wheelName"
-            Invoke-Download -Uri $wheelUrl -OutFile $wheelPath
+            if ($env:OPERAD_STUDIO_WHEEL_URL) {
+                Invoke-Download -Uri $env:OPERAD_STUDIO_WHEEL_URL -OutFile $wheelPath
+            } else {
+                Get-ReleaseAsset -Tag $tag -Name $wheelName -Destination $wheelPath
+            }
         }
 
         if (-not $SkipChecksum -and -not $Wheel) {
-            $sumsUrl = "$releaseBase/download/$tag/SHA256SUMS"
+            $sumsPath = Join-Path $temp 'SHA256SUMS'
             try {
-                $sums = Get-RemoteText -Uri $sumsUrl
+                Get-ReleaseAsset -Tag $tag -Name 'SHA256SUMS' -Destination $sumsPath
             } catch {
                 Fail 'checksums are unavailable; pass -SkipChecksum to continue'
             }
 
-            $line = ($sums -split "\r?\n" |
+            $line = (Get-Content -LiteralPath $sumsPath |
                 Where-Object { $_ -match "\s\*?$([regex]::Escape($wheelName))\s*$" } |
                 Select-Object -First 1)
             if (-not $line) { Fail "no checksum for $wheelName" }
@@ -601,7 +618,17 @@ function Install-Release {
             if (Test-Path -LiteralPath $previous) { Remove-Item -LiteralPath $previous -Recurse -Force }
             Move-Item -LiteralPath $venv -Destination $previous
         }
-        Move-Item -LiteralPath $fresh -Destination $venv
+        $python = Join-Path $venv 'Scripts\python.exe'
+        $activated = $false
+        try {
+            Move-Item -LiteralPath $fresh -Destination $venv
+            $activated = $true
+            if (-not $SkipMigrate) { Invoke-Migrate -Python $python }
+        } catch {
+            if ($activated) { Remove-Item -LiteralPath $venv -Recurse -Force }
+            if (Test-Path -LiteralPath $previous) { Move-Item -LiteralPath $previous -Destination $venv }
+            throw
+        }
         Remove-Item -LiteralPath $previous -Recurse -Force -ErrorAction SilentlyContinue
         [IO.File]::WriteAllText(
             (Join-Path $appDir 'VERSION'),
@@ -609,17 +636,15 @@ function Install-Release {
             [Text.UTF8Encoding]::new($false)
         )
 
-        $python = Join-Path $venv 'Scripts\python.exe'
         Write-ReleaseUninstaller
         $launcher = Write-Launcher -Python $python
         Write-InstallMarker -Mode 'release' -VersionLabel $resolvedVersion
-        if (-not $SkipMigrate) { Invoke-Migrate -Python $python }
-
         if (Add-ToUserPath -Directory $BinDir) {
             Write-InstallMarker -Mode 'release' -VersionLabel $resolvedVersion -AddedToUserPath
         }
         Show-Summary -Kind "release $resolvedVersion" -Launcher $launcher
     } finally {
+        if ($fresh) { Remove-Item -LiteralPath $fresh -Recurse -Force -ErrorAction SilentlyContinue }
         Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
