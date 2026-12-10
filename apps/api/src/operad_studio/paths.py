@@ -13,6 +13,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from operad_studio.installer import default_home as _default_home
+
 APP_NAME = "operad-studio"
 
 _ENV_LOADED = False
@@ -20,20 +22,6 @@ _ENV_LOADED = False
 
 def _expand(value: str) -> Path:
     return Path(value).expanduser().resolve()
-
-
-def _default_home() -> Path:
-    if sys.platform == "win32":
-        base = os.environ.get("LOCALAPPDATA")
-        if base:
-            return Path(base) / APP_NAME
-        return Path.home() / "AppData" / "Local" / APP_NAME
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / APP_NAME
-    base = os.environ.get("XDG_DATA_HOME")
-    if base:
-        return Path(base) / APP_NAME
-    return Path.home() / ".local" / "share" / APP_NAME
 
 
 def _default_config_dir() -> Path:

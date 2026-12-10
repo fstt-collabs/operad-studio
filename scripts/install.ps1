@@ -26,6 +26,7 @@ $status = & {
     $archive = $null
     $downloadedUv = $null
     $uvStream = $null
+    $tls = [Net.ServicePointManager]::SecurityProtocol
     try {
         if ($PSScriptRoot) {
             $candidate = Split-Path -Parent $PSScriptRoot
@@ -61,7 +62,15 @@ $status = & {
             $uvStream = [IO.File]::Open($tempBinary, [IO.FileMode]::CreateNew)
             $downloadedUv = $tempBinary
             [Console]::Error.WriteLine("Downloading uv $uvVersion")
-            Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/astral-sh/uv/releases/download/$uvVersion/uv-$target.zip" -OutFile $archive
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            $url = "https://github.com/astral-sh/uv/releases/download/$uvVersion/uv-$target.zip"
+            Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $archive
+            $checksum = (Invoke-WebRequest -UseBasicParsing -Uri "$url.sha256").Content
+            if ($checksum -is [byte[]]) { $checksum = [Text.Encoding]::ASCII.GetString($checksum) }
+            $expected = ($checksum.Trim() -split '\s+')[0]
+            if ($expected -notmatch '^[a-f0-9]{64}$' -or (Get-FileHash -LiteralPath $archive).Hash -ne $expected) {
+                throw 'uv download checksum mismatch'
+            }
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             $zip = [IO.Compression.ZipFile]::OpenRead($archive)
             try {
@@ -99,6 +108,7 @@ $status = & {
         [Console]::Error.WriteLine("error: $($_.Exception.Message)")
         return 1
     } finally {
+        [Net.ServicePointManager]::SecurityProtocol = $tls
         if ($uvStream) { $uvStream.Dispose() }
         if ($archive) { [IO.File]::Delete($archive) }
         if ($downloadedUv) { [IO.File]::Delete($downloadedUv) }

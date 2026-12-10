@@ -31,15 +31,28 @@ main() {
         esac
         [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
         tmp="$(mktemp -d)"
-        # Only a fixed file can be written here. Never recursively clean a
+        # Only fixed files can be written here. Never recursively clean a
         # path from the shell, even when download or extraction fails.
         printf -v quoted_tmp '%q' "$tmp"
         # Capture the local path now; the trap runs after main's locals expire.
         # shellcheck disable=SC2064
-        trap "rm -f -- $quoted_tmp/uv; rmdir -- $quoted_tmp || true" EXIT
+        trap "rm -f -- $quoted_tmp/uv $quoted_tmp/uv.tar.gz; rmdir -- $quoted_tmp || true" EXIT
         printf 'Downloading uv %s\n' "$version" >&2
-        curl -q -fsSL "https://github.com/astral-sh/uv/releases/download/$version/uv-$target.tar.gz" |
-            tar -xzOf - "uv-$target/uv" >"$tmp/uv"
+        local url="https://github.com/astral-sh/uv/releases/download/$version/uv-$target.tar.gz"
+        local expected actual
+        curl -q -fsSL "$url" -o "$tmp/uv.tar.gz"
+        expected="$(curl -q -fsSL "$url.sha256")"
+        if command -v sha256sum >/dev/null; then
+            actual="$(sha256sum "$tmp/uv.tar.gz")"
+        else
+            actual="$(shasum -a 256 "$tmp/uv.tar.gz")"
+        fi
+        if [[ ! "${expected%%[[:space:]]*}" =~ ^[[:xdigit:]]{64}$ ||
+              "${expected%%[[:space:]]*}" != "${actual%% *}" ]]; then
+            printf 'error: uv download checksum mismatch\n' >&2
+            return 1
+        fi
+        tar -xzOf "$tmp/uv.tar.gz" "uv-$target/uv" >"$tmp/uv"
         chmod 0700 "$tmp/uv"
         uv="$tmp/uv"
     fi

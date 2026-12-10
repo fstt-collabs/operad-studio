@@ -11,9 +11,9 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 API = ROOT / "apps/api"
 PACKAGE = API / "src/operad_studio"
-sys.path.insert(0, str(PACKAGE))
+sys.path.insert(0, str(API / "src"))
 
-from installer import (
+from operad_studio.installer import (
     InstallError,
     atomic_text,
     directory,

@@ -162,7 +162,7 @@ def check_legacy_app_stopped(home: Path) -> None:
 
 
 def default_home() -> Path:
-    if WINDOWS:
+    if sys.platform == "win32":
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
     elif sys.platform == "darwin":
         base = Path.home() / "Library/Application Support"
@@ -215,6 +215,7 @@ def owns_launcher(path: Path, home: Path) -> bool:
 def user_path(bin_dir: Path, *, remove: bool = False) -> bool:
     if os.name != "nt":
         return False
+    import ctypes
     import winreg
 
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
@@ -233,7 +234,11 @@ def user_path(bin_dir: Path, *, remove: bool = False) -> bool:
         else:
             return False
         winreg.SetValueEx(key, "Path", 0, kind, ";".join(entries))
-        return True
+    # Let Explorer and newly opened terminals pick up the registry change.
+    ctypes.windll.user32.SendMessageTimeoutW(
+        0xFFFF, 0x001A, 0, ctypes.c_wchar_p("Environment"), 2, 200, None
+    )
+    return True
 
 
 def uninstall(args, *, release_only: bool = False) -> int:
@@ -714,14 +719,26 @@ def marker_text(fields: dict[str, str]) -> str:
 
 def windows_stage(stage: Path) -> int:
     # Transfer control away from the installed batch file before removing it.
-    # cmd parses the final block before it deletes this temporary file.
+    # cmd.exe still reads this temporary batch file when returning the status.
+    # Schedule its removal after the batch exits.
     python = sys.executable.replace("%", "%%")
     worker = str(Path(__file__).resolve()).replace("%", "%%")
+    cleanup = (
+        "import sys,time; from pathlib import Path; "
+        "time.sleep(2); Path(sys.argv[1]).unlink(missing_ok=True)"
+    )
+    spawn = (
+        "import subprocess,sys; "
+        f"subprocess.Popen([sys.executable,'-I','-c',{cleanup!r},sys.argv[1]], "
+        "creationflags=subprocess.DETACHED_PROCESS, stdin=subprocess.DEVNULL, "
+        "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"
+    )
     command = (
         "@echo off\r\nsetlocal DisableDelayedExpansion\r\n"
         f'"{python}" -I "{worker}" %*\r\n'
         'set "operad_status=%ERRORLEVEL%"\r\n'
-        '(del /q "%~f0" & exit /b %operad_status%)\r\n'
+        f'"{python}" -I -c "{spawn}" "%~f0"\r\n'
+        "exit /b %operad_status%\r\n"
     )
     with stage.open("x", encoding="utf-8", newline="") as output:
         output.write(command)

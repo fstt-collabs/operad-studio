@@ -133,6 +133,7 @@ with zipfile.ZipFile(wheel) as archive:
     required = [
         "operad_studio/api/main.py",
         "operad_studio/cli/main.py",
+        "operad_studio/installer.py",
         "operad_studio/migrations/env.py",
         "operad_studio/migrations/versions/0001_baseline.py",
         "operad_studio/static/index.html",
