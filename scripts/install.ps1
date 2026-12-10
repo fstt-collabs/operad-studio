@@ -28,7 +28,7 @@ $status = & {
     $uvStream = $null
     $tls = [Net.ServicePointManager]::SecurityProtocol
     try {
-        if ($PSScriptRoot) {
+        if ($payload.StartsWith('@') -and $PSScriptRoot) {
             $candidate = Split-Path -Parent $PSScriptRoot
             $worker = Join-Path $candidate 'apps/api/src/operad_studio/installer.py'
             if (Test-Path -LiteralPath $worker -PathType Leaf) { $checkout = $candidate }
@@ -114,4 +114,4 @@ $status = & {
         if ($downloadedUv) { [IO.File]::Delete($downloadedUv) }
     }
 }
-if ($PSScriptRoot) { exit $status }
+if ($PSCommandPath) { exit $status }

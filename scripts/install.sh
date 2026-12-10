@@ -7,9 +7,8 @@ main() {
     local source="${BASH_SOURCE[0]:-}" script_dir="" checkout="" worker=""
     local remove=0
     if [[ "${1-}" == uninstall ]]; then remove=1; shift; fi
-    if [[ -f "$source" ]]; then
+    if [[ "$payload" == @* && -f "$source" ]]; then
         script_dir="$(cd -- "$(dirname -- "$source")" && pwd -P)"
-        [[ "${source##*/}" != uninstall.sh ]] || remove=1
         worker="$script_dir/../apps/api/src/operad_studio/installer.py"
         if [[ -f "$worker" ]]; then
             checkout="$(cd -- "$script_dir/.." && pwd -P)"
@@ -43,9 +42,9 @@ main() {
         curl -q -fsSL "$url" -o "$tmp/uv.tar.gz"
         expected="$(curl -q -fsSL "$url.sha256")"
         if command -v sha256sum >/dev/null; then
-            actual="$(sha256sum "$tmp/uv.tar.gz")"
+            actual="$(sha256sum <"$tmp/uv.tar.gz")"
         else
-            actual="$(shasum -a 256 "$tmp/uv.tar.gz")"
+            actual="$(shasum -a 256 <"$tmp/uv.tar.gz")"
         fi
         if [[ ! "${expected%%[[:space:]]*}" =~ ^[[:xdigit:]]{64}$ ||
               "${expected%%[[:space:]]*}" != "${actual%% *}" ]]; then

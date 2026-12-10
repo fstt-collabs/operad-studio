@@ -95,9 +95,13 @@ def test_uninstall_keeps_data_by_default(tmp_path) -> None:
 
 def test_uninstall_can_remove_data(tmp_path) -> None:
     home, _ = _fake_install(tmp_path)
+    backup = home / "backups" / "project.bak.zip"
+    backup.parent.mkdir()
+    backup.touch()
 
     assert _uninstall(tmp_path, home, data=True) == 0
     assert not (home / "data").exists()
+    assert backup.is_file()
 
 
 def test_incomplete_uninstall_keeps_launcher_and_marker(tmp_path, capsys) -> None:

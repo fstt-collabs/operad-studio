@@ -411,8 +411,11 @@ def reset_choice(args, status: int, home: Path) -> str:
         "  Enter) Keep data and stop\nChoose [1/2/Enter]: "
     )
     try:
-        with open("CONIN$" if WINDOWS else "/dev/tty", encoding="utf-8") as terminal:
-            print(prompt, end="", file=sys.stderr, flush=True)
+        with (
+            open("CONIN$" if WINDOWS else "/dev/tty", encoding="utf-8") as terminal,
+            open("CONOUT$" if WINDOWS else "/dev/tty", "w", encoding="utf-8") as output,
+        ):
+            print(prompt, end="", file=output, flush=True)
             return terminal.readline().strip()
     except OSError:
         return ""

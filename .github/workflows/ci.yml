@@ -139,8 +139,16 @@ jobs:
 
           foreach ($purgeData in @($false, $true)) {
             $staging = Join-Path $appHome 'app\venv.new.123456'
-            & $installer -Release -Wheel $wheel -AppHome $appHome -NoPath
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($purgeData) {
+              & $installer -Release -Wheel $wheel -AppHome $appHome -NoPath
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            } else {
+              $env:OPERAD_STUDIO_WHEEL = $wheel
+              $env:OPERAD_STUDIO_HOME = $appHome
+              Get-Content -LiteralPath $installer -Raw | Invoke-Expression
+              Remove-Item Env:OPERAD_STUDIO_WHEEL, Env:OPERAD_STUDIO_HOME
+              if (-not (Test-Path -LiteralPath $launcher)) { throw 'streamed installer did not finish' }
+            }
             if (-not $purgeData) {
               $null = New-Item -ItemType Directory -Force -Path $staging
               & $installer -Release -Wheel $wheel -AppHome $appHome -NoPath
