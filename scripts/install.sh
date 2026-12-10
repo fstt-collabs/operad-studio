@@ -253,16 +253,16 @@ lock_install() {
 }
 
 apply_migrations() {
-    local python="$1"
+    local python="$1" reset="$2" backup="$3"
     local args=(-m operad_studio.migrations)
     log "Applying database migrations"
-    if [[ "$RESET" -eq 1 ]]; then args+=(--reset-data); fi
-    if [[ "$BACKUP" -eq 1 ]]; then args+=(--backup); fi
+    if [[ "$reset" -eq 1 ]]; then args+=(--reset-data); fi
+    if [[ "$backup" -eq 1 ]]; then args+=(--backup); fi
     OPERAD_STUDIO_HOME="$APP_HOME" "$python" "${args[@]}" >/dev/null
 }
 
 confirm_reset() {
-    [[ "$1" -eq "$INCOMPATIBLE_DATABASE" && "$RESET" -eq 0 && "$NON_INTERACTIVE" != 1 ]] ||
+    [[ "$1" -eq "$INCOMPATIBLE_DATABASE" && "$2" -eq 0 && "$NON_INTERACTIVE" != 1 ]] ||
         return 1
     { exec 8<>/dev/tty; } 2>/dev/null || return 1
     printf '\nReset and reinstall Operad Studio in "%s"?\n' "$APP_HOME" >&8
@@ -276,8 +276,8 @@ confirm_reset() {
     read -r answer <&8 || answer=
     exec 8>&-
     case "$answer" in
-        1) BACKUP=1 ;;
-        2) BACKUP=0 ;;
+        1) printf '1\n' ;;
+        2) printf '0\n' ;;
         *) return 1 ;;
     esac
 }
@@ -296,11 +296,10 @@ finish_source_reset() {
 
 install_source() (
     local repo_root="$1"
+    local source_reset="${2:-$RESET}" source_backup="${3:-$BACKUP}"
     local uv
     uv="$(ensure_uv)"
 
-    export UV_PYTHON_INSTALL_DIR="$APP_HOME/tools/python"
-    export UV_CACHE_DIR="$APP_HOME/cache/uv"
     export UV_PROJECT_ENVIRONMENT="$repo_root/apps/api/.venv"
     local bootstrap
     if ! bootstrap="$("$uv" python find --no-project)"; then
@@ -310,7 +309,7 @@ install_source() (
     lock_install "$bootstrap" "$repo_root/apps/api/.venv-install-lock"
 
     local venv="$UV_PROJECT_ENVIRONMENT" backup
-    if [[ "$RESET" -eq 1 ]]; then
+    if [[ "$source_reset" -eq 1 ]]; then
         backup="$(mktemp -d "$repo_root/apps/api/.venv-before-reset.XXXXXX")"
         if [[ -e "$venv" || -L "$venv" ]]; then
             if ! mv "$venv" "$backup/venv"; then
@@ -329,7 +328,7 @@ install_source() (
 
     if [[ "$SKIP_WEB" -eq 0 ]]; then
         local dist="$repo_root/apps/web/dist"
-        if [[ "$FORCE" -eq 1 || "$RESET" -eq 1 || ! -f "$dist/index.html" ]]; then
+        if [[ "$FORCE" -eq 1 || "$source_reset" -eq 1 || ! -f "$dist/index.html" ]]; then
             if [[ -n "${OPERAD_STUDIO_WEB_DIST_URL:-}" ]]; then
                 log "Downloading the prebuilt web UI"
                 local tmp
@@ -353,18 +352,17 @@ install_source() (
 
     if [[ "$SKIP_MIGRATE" -eq 0 ]]; then
         local status=0
-        apply_migrations "$venv/bin/python" || status=$?
+        apply_migrations "$venv/bin/python" "$source_reset" "$source_backup" || status=$?
         if [[ "$status" -ne 0 ]]; then
-            if confirm_reset "$status"; then
+            if source_backup="$(confirm_reset "$status" "$source_reset")"; then
                 exec 9>&-
-                RESET=1
-                install_source "$repo_root"
+                install_source "$repo_root" 1 "$source_backup"
                 return
             fi
             die "database migration failed"
         fi
     fi
-    if [[ "$RESET" -eq 1 ]]; then
+    if [[ "$source_reset" -eq 1 ]]; then
         finish_source_reset 0 "$venv" "$backup"
         trap - EXIT
     fi
@@ -424,6 +422,7 @@ resolve_release_version() {
 }
 
 install_release() (
+    local release_reset="$RESET" release_backup="$BACKUP"
     resolve_release_version
     local tag="v$VERSION"
     local wheel_version="$VERSION"
@@ -470,9 +469,6 @@ install_release() (
     local uv
     uv="$(ensure_uv)"
 
-    export UV_PYTHON_INSTALL_DIR="$APP_HOME/tools/python"
-    export UV_CACHE_DIR="$APP_HOME/cache/uv"
-
     local app_dir="$APP_HOME/app"
     local venv="$app_dir/venv" previous="$app_dir/venv.previous"
     mkdir -p "$app_dir"
@@ -512,11 +508,10 @@ install_release() (
     fi
     if [[ "$SKIP_MIGRATE" -eq 0 ]]; then
         local status=0
-        apply_migrations "$venv/bin/python" || status=$?
-        if confirm_reset "$status"; then
-            RESET=1
+        apply_migrations "$venv/bin/python" "$release_reset" "$release_backup" || status=$?
+        if release_backup="$(confirm_reset "$status" "$release_reset")"; then
             status=0
-            apply_migrations "$venv/bin/python" || status=$?
+            apply_migrations "$venv/bin/python" 1 "$release_backup" || status=$?
         fi
         if [[ "$status" -ne 0 ]]; then
             safe_rm_rf "$venv"
@@ -589,6 +584,8 @@ main() {
 
     validate_target_dir "app home" "$APP_HOME"
     validate_target_dir "bin directory" "$BIN_DIR"
+    export UV_PYTHON_INSTALL_DIR="$APP_HOME/tools/python"
+    export UV_CACHE_DIR="$APP_HOME/cache/uv"
 
     mkdir -p \
         "$APP_HOME"/{data,projects,models,outputs,cache,logs,config,tools} \
