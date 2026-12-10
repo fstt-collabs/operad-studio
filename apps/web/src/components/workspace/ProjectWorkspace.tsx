@@ -1,7 +1,8 @@
 import { useCallback, type CSSProperties } from 'react'
-import { ChevronUp, LoaderCircle, PanelRight } from 'lucide-react'
+import { ChevronUp, GitCompareArrows, LoaderCircle, PanelRight } from 'lucide-react'
 import { PanelReveal } from '@/components/common/PanelReveal'
 import { ResizeHandle } from '@/components/common/ResizeHandle'
+import { Button } from '@/components/ui/button'
 import { BottomPanel } from './panels/BottomPanel'
 import { BuildSidebar } from './panels/BuildSidebar'
 import { ResourceSidebar } from './panels/ResourceSidebar'
@@ -82,6 +83,7 @@ function WorkspaceLayout() {
           starting={ws.starting}
           startingAction={ws.startingAction}
           dirty={ws.dirty}
+          saveBlocked={ws.pipelineChanged || ws.pipelineDeleted}
           running={ws.pipelineRunning}
           onNameChange={ws.setName}
           onSave={ws.saveDraft}
@@ -89,6 +91,27 @@ function WorkspaceLayout() {
           onRunDraft={ws.startDraftRunFlow}
           onOverflow={ws.handleOverflow}
         />
+        {(ws.pipelineChanged || ws.pipelineDeleted) && (
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b bg-muted/50 px-3 py-2">
+            <p role="status" className="flex min-w-0 items-center gap-2 text-xs">
+              <GitCompareArrows className="size-4 shrink-0 text-primary" aria-hidden />
+              <span>{ws.pipelineDeleted ? 'The saved pipeline was deleted.' : 'The saved pipeline changed outside this canvas.'}
+                {ws.dirty && ' Your draft is still here.'}</span>
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {(ws.dirty || ws.pipelineDeleted) && (
+                <Button size="xs" variant="ghost" disabled={ws.saving || ws.starting} onClick={() => ws.handleOverflow('duplicate')}>
+                  Duplicate draft
+                </Button>
+              )}
+              {!ws.pipelineDeleted && (
+                <Button size="xs" variant="outline" disabled={ws.saving || ws.starting} onClick={ws.loadLatestPipeline}>
+                  Load latest
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="relative flex min-h-0 min-w-0 flex-1">
             {ws.leftOpen && (

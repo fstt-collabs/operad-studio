@@ -167,8 +167,8 @@ export const api = {
       request<PipelineInfo[]>(`/projects/${encodeURIComponent(projectId)}/pipelines`),
     get: (pipelineId: string) =>
       request<PipelineDetail>(`/pipelines/${encodeURIComponent(pipelineId)}`),
-    update: (pipelineId: string, data: CreatePipelineRequest) =>
-      request<PipelineDetail>(`/pipelines/${encodeURIComponent(pipelineId)}`, {
+    update: (pipelineId: string, data: CreatePipelineRequest, revision: string) =>
+      request<PipelineDetail>(`/pipelines/${encodeURIComponent(pipelineId)}?${new URLSearchParams({ expected_updated_at: revision })}`, {
         method: 'PUT',
         body: JSON.stringify(data),
       }),
