@@ -523,7 +523,11 @@ def release_install(
     fresh = Path(mkdtemp(prefix="venv.new.", dir=app))
     try:
         version_spec = os.environ.get("OPERAD_STUDIO_PYTHON") or "3.14"
-        subprocess.run([uv, "python", "install", version_spec], env=env, check=True)
+        subprocess.run(
+            [uv, "python", "install", "--no-bin", "--no-registry", version_spec],
+            env=env,
+            check=True,
+        )
         subprocess.run(
             [
                 uv,

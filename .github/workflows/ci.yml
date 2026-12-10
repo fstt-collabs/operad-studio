@@ -145,7 +145,8 @@ jobs:
             } else {
               $env:OPERAD_STUDIO_WHEEL = $wheel
               $env:OPERAD_STUDIO_HOME = $appHome
-              Get-Content -LiteralPath $installer -Raw | Invoke-Expression
+              # Invoke-Expression binds the installer's params in the current scope.
+              & { Get-Content -LiteralPath $installer -Raw | Invoke-Expression }
               Remove-Item Env:OPERAD_STUDIO_WHEEL, Env:OPERAD_STUDIO_HOME
               if (-not (Test-Path -LiteralPath $launcher)) { throw 'streamed installer did not finish' }
             }

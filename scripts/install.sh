@@ -58,7 +58,7 @@ main() {
     if [[ -z "$python" ]]; then
         python="$("$uv" python find --no-project --system '>=3.13' || true)"
         if [[ -z "$python" ]]; then
-            "$uv" python install 3.14
+            "$uv" python install --no-bin --no-registry 3.14
             python="$("$uv" python find --no-project --managed-python 3.14)"
         fi
     fi

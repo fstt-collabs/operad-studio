@@ -90,7 +90,7 @@ $status = & {
             & $uv python find --no-project --system '>=3.13' 2>$null
         }
         if (-not $python) {
-            & $uv python install 3.14 | Out-Host
+            & $uv python install --no-bin --no-registry 3.14 | Out-Host
             if ($LASTEXITCODE -ne 0) { throw 'could not install Python' }
             $python = & $uv python find --no-project --managed-python 3.14
             if ($LASTEXITCODE -ne 0) { throw 'could not locate Python' }
