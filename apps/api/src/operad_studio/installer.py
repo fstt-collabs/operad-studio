@@ -25,9 +25,14 @@ DATA_DIRS = ("data", "projects", "models", "outputs", "logs", "config")
 MARKER = ".operad-studio-install"
 WORKER = "operad-uninstall.py"
 WINDOWS = os.name == "nt"
+PYTHON_INSTALL_FAILED = 4
 
 
 class InstallError(RuntimeError):
+    pass
+
+
+class PythonInstallError(InstallError):
     pass
 
 
@@ -523,11 +528,12 @@ def release_install(
     fresh = Path(mkdtemp(prefix="venv.new.", dir=app))
     try:
         version_spec = os.environ.get("OPERAD_STUDIO_PYTHON") or "3.14"
-        subprocess.run(
+        result = subprocess.run(
             [uv, "python", "install", "--no-bin", "--no-registry", version_spec],
             env=env,
-            check=True,
         )
+        if result.returncode:
+            raise PythonInstallError(f"Could not install Python {version_spec}.")
         subprocess.run(
             [
                 uv,
@@ -800,6 +806,9 @@ def main(argv: list[str] | None = None) -> int:
             default=os.environ.get("OPERAD_STUDIO_NONINTERACTIVE") == "1",
         )
         return install(parser.parse_args(argv))
+    except PythonInstallError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return PYTHON_INSTALL_FAILED
     except (InstallError, OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

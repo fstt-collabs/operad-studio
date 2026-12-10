@@ -145,9 +145,31 @@ jobs:
             } else {
               $env:OPERAD_STUDIO_WHEEL = $wheel
               $env:OPERAD_STUDIO_HOME = $appHome
-              # Invoke-Expression binds the installer's params in the current scope.
-              & { Get-Content -LiteralPath $installer -Raw | Invoke-Expression }
-              Remove-Item Env:OPERAD_STUDIO_WHEEL, Env:OPERAD_STUDIO_HOME
+              $env:OPERAD_TEST_UV = (Get-Command uv -CommandType Application | Select-Object -First 1).Source
+              $env:OPERAD_TEST_TRANSFER_FAILED = Join-Path $env:RUNNER_TEMP 'python-transfer-failed'
+              $shim = Join-Path $env:RUNNER_TEMP 'uv-shim'
+              $null = New-Item -ItemType Directory -Path $shim
+              @'
+          @echo off
+          if "%~1"=="python" if "%~2"=="install" if defined UV_PYTHON_INSTALL_DIR if not defined UV_PYTHON_INSTALL_MIRROR (
+            echo interrupted Python archive transfer > "%OPERAD_TEST_TRANSFER_FAILED%"
+            exit /b 2
+          )
+          "%OPERAD_TEST_UV%" %*
+          exit /b %ERRORLEVEL%
+          '@ | Set-Content -LiteralPath (Join-Path $shim 'uv.cmd') -Encoding Ascii
+              $originalPath = $env:PATH
+              $env:PATH = "$shim;$originalPath"
+              try {
+                # Invoke-Expression binds the installer's params in the current scope.
+                & { Get-Content -LiteralPath $installer -Raw | Invoke-Expression }
+              } finally {
+                $env:PATH = $originalPath
+                Remove-Item Env:OPERAD_STUDIO_WHEEL, Env:OPERAD_STUDIO_HOME
+              }
+              if (-not (Test-Path -LiteralPath $env:OPERAD_TEST_TRANSFER_FAILED)) {
+                throw 'the Python transfer failure was not simulated'
+              }
               if (-not (Test-Path -LiteralPath $launcher)) { throw 'streamed installer did not finish' }
             }
             if (-not $purgeData) {
