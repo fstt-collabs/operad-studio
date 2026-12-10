@@ -19,6 +19,16 @@
 
 .EXAMPLE
     .\scripts\install.ps1 -Force
+
+.PARAMETER Reset
+    Rebuild the installation and delete local projects, data, models and outputs.
+    Requires migrations to be enabled.
+
+.PARAMETER Backup
+    Create a .bak.zip before resetting. Requires -Reset.
+
+.PARAMETER NonInteractive
+    Do not prompt if an existing database blocks installation.
 #>
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'The installer reports progress directly to the console.')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Parameters are read by the installer functions.')]
@@ -38,6 +48,9 @@ param(
 
     [switch]$SkipWeb,
     [switch]$SkipMigrate,
+    [switch]$Reset,
+    [switch]$Backup,
+    [switch]$NonInteractive,
     [switch]$Force,
     [switch]$SkipChecksum,
     [switch]$NoPath
@@ -460,15 +473,26 @@ function Add-ToUserPath {
 }
 
 function Invoke-Migrate {
-    param([Parameter(Mandatory = $true)][string]$Python)
+    param(
+        [Parameter(Mandatory = $true)][string]$Python,
+        [switch]$ResetDatabase
+    )
 
     Write-Step 'Applying database migrations'
     $previous = $env:OPERAD_STUDIO_HOME
     $env:OPERAD_STUDIO_HOME = $AppHome
     try {
+        $arguments = @('-m', 'operad_studio.migrations')
+        if ($ResetDatabase) { $arguments += '--reset-data' }
+        if ($ResetDatabase -and $Backup) { $arguments += '--backup' }
         Invoke-External -File $Python `
-            -Arguments @('-m', 'operad_studio.migrations') `
+            -Arguments $arguments `
             -WorkingDirectory $AppHome
+    } catch {
+        if (-not $ResetDatabase -and $LASTEXITCODE -eq 3) {
+            $_.Exception.Data['IncompatibleDatabase'] = $true
+        }
+        throw
     } finally {
         if ($null -eq $previous) {
             Remove-Item Env:OPERAD_STUDIO_HOME -ErrorAction SilentlyContinue
@@ -478,8 +502,110 @@ function Invoke-Migrate {
     }
 }
 
+function Open-InstallLock {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    try {
+        return [IO.File]::Open($Path, 'OpenOrCreate', 'ReadWrite', 'None')
+    } catch {
+        Fail "another installation is in progress or the install lock could not be acquired: $_"
+    }
+}
+
+function Confirm-Reset {
+    if ($NonInteractive -or $env:OPERAD_STUDIO_NONINTERACTIVE -eq '1' -or
+        [Console]::IsInputRedirected -or [Console]::IsErrorRedirected) {
+        return $false
+    }
+    Write-Host ''
+    Write-Host "Reset and reinstall Operad Studio in `"$AppHome`"?"
+    Write-Host 'A reset deletes local projects, datasets, models and outputs.'
+    Write-Host '  1) Create a backup ZIP, then reset and reinstall'
+    Write-Host '  2) Reset and reinstall without a backup'
+    Write-Host '  Enter) Keep data and stop'
+    try {
+        $answer = Read-Host 'Choose [1/2/Enter]'
+        if ($answer -notin @('1', '2')) { return $false }
+        $script:Backup = $answer -eq '1'
+        return $true
+    } catch {
+        return $false
+    }
+}
+
 function Install-Source {
     param([Parameter(Mandatory = $true)][string]$RepoRoot)
+
+    $apiDir = Join-Path $RepoRoot 'apps\api'
+    $venv = Join-Path $apiDir '.venv'
+    $lock = Open-InstallLock -Path (Join-Path $apiDir '.venv-install-lock')
+    try {
+        if ($Reset) {
+            Reset-SourceEnvironment -RepoRoot $RepoRoot -Venv $venv
+        } else {
+            try {
+                Install-SourceEnvironment -RepoRoot $RepoRoot
+            } catch {
+                if (-not $_.Exception.Data['IncompatibleDatabase'] -or -not (Confirm-Reset)) {
+                    throw
+                }
+                Reset-SourceEnvironment -RepoRoot $RepoRoot -Venv $venv
+            }
+        }
+        $launcher = Write-Launcher -Python (Join-Path $venv 'Scripts\python.exe') -RepoRoot $RepoRoot
+        Write-InstallMarker -Mode 'source'
+        $null = Add-ToUserPath -Directory $BinDir
+        Show-Summary -Kind 'source checkout' -Launcher $launcher
+    } finally {
+        $lock.Dispose()
+    }
+}
+
+function Reset-SourceEnvironment {
+    param(
+        [Parameter(Mandatory = $true)][string]$RepoRoot,
+        [Parameter(Mandatory = $true)][string]$Venv
+    )
+
+    $existing = Get-Item -LiteralPath $Venv -Force -ErrorAction SilentlyContinue
+    if ($existing -and ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        Fail "refusing to reset a linked Python environment: $Venv"
+    }
+    $backup = Join-Path (Split-Path -Parent $Venv) ".venv-before-reset.$([guid]::NewGuid().ToString('N'))"
+    New-Item -ItemType Directory -Path $backup | Out-Null
+    $previous = Join-Path $backup 'venv'
+    if ($existing) {
+        try {
+            Move-Item -LiteralPath $Venv -Destination $previous
+        } catch {
+            [IO.Directory]::Delete($backup)
+            throw
+        }
+    }
+    try {
+        Install-SourceEnvironment -RepoRoot $RepoRoot -Clean
+    } catch {
+        try {
+            if (Test-Path -LiteralPath $Venv) {
+                Remove-Item -LiteralPath $Venv -Recurse -Force
+            }
+            if (Test-Path -LiteralPath $previous) {
+                Move-Item -LiteralPath $previous -Destination $Venv
+            }
+        } catch {
+            Fail "could not restore the previous environment; check ${backup}: $_"
+        }
+        Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
+        throw
+    }
+    Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+function Install-SourceEnvironment {
+    param(
+        [Parameter(Mandatory = $true)][string]$RepoRoot,
+        [switch]$Clean
+    )
 
     $uv = Get-Uv
     Initialize-AppEnvironment
@@ -493,7 +619,7 @@ function Install-Source {
     if (-not $SkipWeb) {
         $dist = Join-Path $RepoRoot 'apps\web\dist'
         $index = Join-Path $dist 'index.html'
-        if ($Force -or -not (Test-Path -LiteralPath $index)) {
+        if ($Force -or $Clean -or -not (Test-Path -LiteralPath $index)) {
             if ($env:OPERAD_STUDIO_WEB_DIST_URL) {
                 Write-Step 'Downloading the prebuilt web UI'
                 $archive = Join-Path ([IO.Path]::GetTempPath()) "operad-web-$([guid]::NewGuid().ToString('N')).tar.gz"
@@ -514,12 +640,7 @@ function Install-Source {
         Fail "uv did not create the Python environment at $python"
     }
 
-    $launcher = Write-Launcher -Python $python -RepoRoot $RepoRoot
-    Write-InstallMarker -Mode 'source'
-    if (-not $SkipMigrate) { Invoke-Migrate -Python $python }
-
-    $null = Add-ToUserPath -Directory $BinDir
-    Show-Summary -Kind 'source checkout' -Launcher $launcher
+    if (-not $SkipMigrate) { Invoke-Migrate -Python $python -ResetDatabase:$Clean }
 }
 
 function Resolve-ReleaseVersion {
@@ -538,10 +659,15 @@ function Resolve-ReleaseVersion {
     Write-Step 'Resolving the latest release'
     $temp = Join-Path ([IO.Path]::GetTempPath()) "operad-version-$([guid]::NewGuid().ToString('N'))"
     try {
-        Get-ReleaseAsset -Name 'version.txt' -Destination $temp
+        try {
+            Get-ReleaseAsset -Name 'version.txt' -Destination $temp
+        } catch {
+            Write-Step 'Trying the developer preview (0.0.0-dev)'
+            Get-ReleaseAsset -Tag 'v0.0.0-dev' -Name 'version.txt' -Destination $temp
+        }
         $resolved = Get-Content -LiteralPath $temp -Raw
     } catch {
-        throw "could not fetch the latest public GitHub release for $Repo`n$_"
+        throw "could not fetch a public GitHub release for $Repo`n$_"
     } finally {
         Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
     }
@@ -600,12 +726,7 @@ function Install-Release {
         $venv = Join-Path $appDir 'venv'
         $previous = Join-Path $appDir 'venv.previous'
         New-Item -ItemType Directory -Force -Path $appDir | Out-Null
-        $lockPath = Join-Path $appDir '.install-lock'
-        try {
-            $installLock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
-        } catch {
-            Fail "another installation is in progress or the install lock could not be acquired: $_"
-        }
+        $installLock = Open-InstallLock -Path (Join-Path $appDir '.install-lock')
         Get-ChildItem -LiteralPath $appDir -Directory -Filter 'venv.new.*' | Where-Object {
             $_.Name -match '^venv\.new\.(?:[0-9]+|[0-9a-f]{32})$' -and
                 -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)
@@ -640,7 +761,16 @@ function Install-Release {
         try {
             Move-Item -LiteralPath $fresh -Destination $venv
             $activated = $true
-            if (-not $SkipMigrate) { Invoke-Migrate -Python $python }
+            if (-not $SkipMigrate) {
+                try {
+                    Invoke-Migrate -Python $python -ResetDatabase:$Reset
+                } catch {
+                    if ($Reset -or -not $_.Exception.Data['IncompatibleDatabase'] -or -not (Confirm-Reset)) {
+                        throw
+                    }
+                    Invoke-Migrate -Python $python -ResetDatabase
+                }
+            }
         } catch {
             if ($activated) { Remove-Item -LiteralPath $venv -Recurse -Force }
             if (Test-Path -LiteralPath $previous) { Move-Item -LiteralPath $previous -Destination $venv }
@@ -713,6 +843,12 @@ try {
         'source'
     } else {
         'release'
+    }
+    if ($Reset -and $SkipMigrate) {
+        Fail '-Reset requires migrations to be enabled'
+    }
+    if ($Backup -and -not $Reset) {
+        Fail '-Backup requires -Reset'
     }
 
     if (-not $AppHome) {

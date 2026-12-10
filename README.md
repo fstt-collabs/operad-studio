@@ -40,9 +40,11 @@ Run `operad doctor` to check the installation or `operad paths` to find your dat
 
 The **About** button shows when a newer stable release is available and opens its release notes. You can also run `operad update --check` to read the notes in your terminal. Updates come from GitHub’s public stable release feed; re-publishing the same preview version won’t trigger a notification.
 
-Stop the app with Ctrl+C, then run `operad update` and `operad start`. The update keeps your app home and launcher directory and applies database migrations. If `operad update` isn't available yet, rerun the latest release installer using the same install directories.
+Stop the app with Ctrl+C, then run `operad update` and `operad start`. In a terminal, the updater offers to back up and update, update without a backup, or cancel. For scripts, `operad update --backup` creates a ZIP first and `operad update --yes` updates without prompting. Updates keep your data and never reset it. If `operad update` isn't available yet, rerun the release installer using the same install directories.
 
-This preview uses a single database baseline. If setup reports an unsupported Alembic revision from an older preview, install into a new app home (`--home` on Linux and macOS, `-AppHome` on Windows). The installer leaves the older database unchanged.
+If the installer finds an incompatible database, it offers to back up and reset, reset without a backup, or keep your data and stop (the default). Reset rebuilds the installation and deletes local projects, datasets, models and outputs. A backup saves those files and the SQLite database as a `.bak.zip` in the app home's `backups` directory. To keep your current installation and start fresh alongside it, use a new app home (`--home` on Linux and macOS, `-AppHome` on Windows).
+
+For scripted installs, use `--non-interactive` (Linux/macOS) or `-NonInteractive` (Windows) to suppress the prompt. To explicitly request a clean reinstall, stop Studio and use `--reset --backup` or `-Reset -Backup`. Omit the backup flag only if you don't need a copy of the old data.
 
 ## Connect an agent
 
@@ -79,6 +81,8 @@ just dev
 ```
 
 Open the [web UI](http://127.0.0.1:5173) or the [API reference](http://127.0.0.1:8000/api/docs). The frontend lives in [`apps/web`](apps/web); the FastAPI backend, SQLite migrations, and `operad` CLI live in [`apps/api`](apps/api). For Docker development, run `just up` and `just dev-docker`, then use the printed addresses.
+
+If an older local database blocks `just setup`, run `./scripts/install.sh --source` (Linux/macOS) or `.\scripts\install.ps1 -Source` (Windows). The source installer offers the same reset prompt before rebuilding the development environment and starting with a fresh database.
 
 Run `just check` and `just test` before submitting changes. `just --list` shows all recipes.
 

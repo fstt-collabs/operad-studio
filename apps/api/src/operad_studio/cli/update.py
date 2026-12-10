@@ -60,7 +60,8 @@ def update(args: argparse.Namespace) -> int:
     if os.name == "nt" and sys.prefix != sys.base_prefix:
         raise ReleaseError("Run `operad update` via the installed Windows launcher.")
 
-    home = get_paths().home
+    paths = get_paths()
+    home = paths.home
     bin_path = marker.get("bin") or os.environ.get("OPERAD_BIN_DIR")
     if not bin_path:
         # Older Unix installers didn't record the launcher directory.
@@ -74,6 +75,33 @@ def update(args: argparse.Namespace) -> int:
     with release_app_lock(home):
         if (release_install() or {}).get("version") != __version__:
             raise ReleaseError("The installed release changed. Run `operad update` again.")
+        make_backup = args.backup
+        if (
+            not args.yes
+            and not make_backup
+            and sys.stdin.isatty()
+            and sys.stderr.isatty()
+            and os.environ.get("OPERAD_STUDIO_NONINTERACTIVE") != "1"
+        ):
+            print(
+                "  1) Back up local data, then update\n"
+                "  2) Update without a backup\n"
+                "  Enter) Cancel",
+                file=sys.stderr,
+            )
+            print("Choose [1/2/Enter]: ", end="", flush=True, file=sys.stderr)
+            choice = sys.stdin.readline().strip()
+            if choice not in {"1", "2"}:
+                print("Update cancelled.")
+                return 0
+            make_backup = choice == "1"
+        if make_backup:
+            from operad_studio.backup import BackupError, backup_data
+
+            try:
+                print(f"Data backup saved to {backup_data(paths)}", flush=True)
+            except BackupError as exc:
+                raise ReleaseError(str(exc)) from exc
         with TemporaryDirectory(prefix="operad-update-") as temporary:
             installer, wheel = download_update(release, Path(temporary))
             if os.name == "nt":
@@ -114,6 +142,12 @@ def update(args: argparse.Namespace) -> int:
                     str(bin_dir),
                 ]
             subprocess.run(
-                command, check=True, env={**os.environ, "OPERAD_STUDIO_REPO": release.repo}
+                command,
+                check=True,
+                env={
+                    **os.environ,
+                    "OPERAD_STUDIO_REPO": release.repo,
+                    "OPERAD_STUDIO_NONINTERACTIVE": "1",
+                },
             )
     return 0

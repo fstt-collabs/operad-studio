@@ -14,15 +14,32 @@ from operad_studio.api.config import get_settings
 from operad_studio.paths import get_paths
 
 _DIRECTORY = Path(__file__).resolve().parent
+RESET_STAGING_DIR = ".reset-data-pending"
 
 
 class MigrationError(RuntimeError):
     """A database state that requires the user to choose a recovery path."""
 
 
-def migrate() -> None:
+class IncompatibleDatabaseError(MigrationError):
+    """A database schema the current version cannot upgrade."""
+
+
+def check_pending_reset(home: Path) -> None:
+    staging = home / RESET_STAGING_DIR
+    if staging.exists() or staging.is_symlink():
+        raise MigrationError(
+            f"A data reset was interrupted. Original data may be in {staging}. "
+            "Recover it before retrying the installation."
+        )
+
+
+def migrate(*, reset_in_progress: bool = False) -> None:
     """Apply migrations to a fresh database without overwriting an unknown schema."""
-    get_paths().ensure()
+    paths = get_paths()
+    if not reset_in_progress:
+        check_pending_reset(paths.home)
+    paths.ensure()
     engine = create_engine(get_settings().database_url)
     try:
         with engine.begin() as connection:
@@ -44,12 +61,12 @@ def migrate() -> None:
                 unsupported = sorted(set(revisions) - active_revisions)
                 if unsupported:
                     names = ", ".join(repr(revision) for revision in unsupported)
-                    raise MigrationError(
+                    raise IncompatibleDatabaseError(
                         f"{database} has unsupported Alembic revision(s) {names}. "
                         "Restore a compatible backup or use the app version that created it."
                     )
             elif set(inspect(connection).get_table_names()) - {"alembic_version"}:
-                raise MigrationError(
+                raise IncompatibleDatabaseError(
                     f"{database} contains tables but has no Alembic revision. "
                     "It was left unchanged; restore a compatible backup or use a separate app home."
                 )

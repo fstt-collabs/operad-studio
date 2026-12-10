@@ -20,7 +20,11 @@ from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 
 cli = import_module("operad_studio.cli.main")
-from operad_studio.migrations.runner import MigrationError, migrate
+from operad_studio.migrations.runner import (
+    IncompatibleDatabaseError,
+    MigrationError,
+    migrate,
+)
 from operad_studio.paths import AppPaths, find_repo_root, get_paths
 
 # The API is always on this machine; environment proxies must not intercept it.
@@ -85,6 +89,16 @@ def main(argv: list[str] | None = None) -> int:
         return int(args.func(args) or 0)
     except MigrationError as exc:
         print(f"dev: {exc}", file=sys.stderr)
+        if args.func is _setup and isinstance(exc, IncompatibleDatabaseError):
+            installer = (
+                r".\scripts\install.ps1 -Source"
+                if os.name == "nt"
+                else "./scripts/install.sh --source"
+            )
+            print(
+                f"dev: Run {installer} to review clean reinstall options.",
+                file=sys.stderr,
+            )
         return 1
 
 

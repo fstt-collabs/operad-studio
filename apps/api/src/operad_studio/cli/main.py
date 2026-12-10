@@ -107,9 +107,12 @@ def _build_parser() -> argparse.ArgumentParser:
     version.set_defaults(func=_cmd_version)
 
     update_command = sub.add_parser("update", help="update this installed release")
-    update_command.add_argument(
-        "--check", action="store_true", help="check and print release notes"
+    update_mode = update_command.add_mutually_exclusive_group()
+    update_mode.add_argument("--check", action="store_true", help="check and print release notes")
+    update_mode.add_argument(
+        "--backup", action="store_true", help="back up local data before updating"
     )
+    update_command.add_argument("--yes", action="store_true", help="do not prompt before updating")
     update_command.set_defaults(func=update)
 
     uninstall = sub.add_parser("uninstall", help="remove this installed release")
