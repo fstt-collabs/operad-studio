@@ -156,6 +156,8 @@ jobs:
                 $lock.Dispose()
               }
             }
+            & $launcher update --help
+            if ($LASTEXITCODE -ne 0) { throw 'the update launcher could not load the CLI' }
             & $launcher uninstall @flags
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             foreach ($name in @('app', 'tools', 'cache', 'bin', '.operad-studio-install')) {
@@ -183,8 +185,12 @@ jobs:
           cache-to: type=gha,mode=max
 
   release-smoke:
-    name: Release install smoke test
-    runs-on: ubuntu-24.04
+    name: Release install and update (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
     needs: [python, web]
     steps:
       - uses: actions/checkout@v7
@@ -206,17 +212,54 @@ jobs:
       - name: Install the wheel into a temporary home
         run: |
           dest="$RUNNER_TEMP/operad"
-          wheel="$(find dist -maxdepth 1 -name 'operad_studio-*.whl' -print -quit)"
-          ./dist/install.sh --release --wheel "$wheel" \
-            --home "$dest" --bin-dir "$dest/bin"
-          "$dest/bin/operad" version
-          "$dest/bin/operad" doctor
+          ./dist/install.sh --release --wheel dist/operad_studio-*.whl \
+            --home "$dest" --bin-dir "$RUNNER_TEMP/operad bin"
+          launcher="$RUNNER_TEMP/operad bin/operad"
+          "$launcher" version
+          "$launcher" doctor
           "$dest/app/venv/bin/python" -c "import torch; assert torch.version.cuda is None, f'expected CPU-only PyTorch, got CUDA {torch.version.cuda}'"
+
+      - name: Prepare a newer release on a mock GitHub feed
+        run: |
+          printf '__version__ = "9999.0.0"\n' > apps/api/src/operad_studio/__init__.py
+          export OPERAD_MOCK_RELEASE="$RUNNER_TEMP/next-release"
+          ./scripts/build-release.sh --skip-web --out-dir "$OPERAD_MOCK_RELEASE"
+          mkdir "$RUNNER_TEMP/mock-http"
+          cat > "$RUNNER_TEMP/mock-http/sitecustomize.py" <<'PY'
+          import io
+          import json
+          import os
+          import urllib.request
+          from pathlib import Path
+
+          release = Path(os.environ["OPERAD_MOCK_RELEASE"])
+          urlopen = urllib.request.urlopen
+
+          def mock_release(request, *args, **kwargs):
+              url = getattr(request, "full_url", request)
+              if url == "https://api.github.com/repos/fstt-collabs/operad-studio/releases/latest":
+                  assert not request.has_header("Authorization")
+                  return io.BytesIO(json.dumps({
+                      "tag_name": "v9999.0.0",
+                      "body": "Smoke test release notes",
+                      "draft": False,
+                      "prerelease": False,
+                      "assets": [{"name": path.name} for path in release.iterdir()],
+                  }).encode())
+              base = "https://github.com/fstt-collabs/operad-studio/releases/download/v9999.0.0/"
+              if url.startswith(base):
+                  return (release / url.removeprefix(base)).open("rb")
+              return urlopen(request, *args, **kwargs)
+
+          urllib.request.urlopen = mock_release
+          PY
+          echo "PYTHONPATH=$RUNNER_TEMP/mock-http" >> "$GITHUB_ENV"
+          echo "OPERAD_MOCK_RELEASE=$OPERAD_MOCK_RELEASE" >> "$GITHUB_ENV"
 
       - name: Start the installed app and check the API and SPA
         run: |
-          dest="$RUNNER_TEMP/operad"
-          "$dest/bin/operad" start --port 8123 --no-open >"$RUNNER_TEMP/start.log" 2>&1 &
+          launcher="$RUNNER_TEMP/operad bin/operad"
+          "$launcher" start --port 8123 --no-open >"$RUNNER_TEMP/start.log" 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
 
@@ -230,13 +273,44 @@ jobs:
           cat "$RUNNER_TEMP/health.json"
           grep -q '"status":"ok"' "$RUNNER_TEMP/health.json"
           curl -fsS http://127.0.0.1:8123/ | grep -q '<div id="root">'
+          curl -fsS http://127.0.0.1:8123/api/updates | grep -q 'Smoke test release notes'
+          "$launcher" update --check | grep -q 'Smoke test release notes'
+          if "$launcher" update >"$RUNNER_TEMP/update.log" 2>&1; then
+            echo "update succeeded while the app was running" >&2
+            exit 1
+          fi
+          grep -q 'Stop Operad Studio' "$RUNNER_TEMP/update.log"
+          kill "$pid"
+          wait "$pid" || true
+          trap - EXIT
+
+      - name: Update the stopped app
+        run: |
+          dest="$RUNNER_TEMP/operad"
+          launcher="$RUNNER_TEMP/operad bin/operad"
+          touch "$dest/data/keep-on-update"
+          original_version="$("$launcher" version)"
+          if DATABASE_URL="sqlite:///$dest/missing-dir/app.db" \
+            "$launcher" update >"$RUNNER_TEMP/rollback.log" 2>&1; then
+            echo "update succeeded with a database that cannot be opened" >&2
+            exit 1
+          fi
+          grep -q 'database migration failed' "$RUNNER_TEMP/rollback.log"
+          test "$("$launcher" version)" = "$original_version"
+
+          "$launcher" update
+          test "$("$launcher" version)" = "9999.0.0"
+          test -f "$dest/data/keep-on-update"
+          "$launcher" update --check | grep -q 'is up to date'
 
       - name: Upload diagnostics
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: release-smoke-logs
+          name: release-smoke-logs-${{ matrix.os }}
           path: |
             ${{ runner.temp }}/start.log
             ${{ runner.temp }}/health.json
+            ${{ runner.temp }}/update.log
+            ${{ runner.temp }}/rollback.log
           if-no-files-found: ignore

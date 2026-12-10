@@ -25,6 +25,7 @@ from operad_studio.api.routers import (
     pipelines,
     projects,
     runs,
+    updates,
 )
 from operad_studio.api.routers import (
     settings as settings_router,
@@ -132,6 +133,7 @@ def create_app() -> FastAPI:
     app.include_router(artifacts.router, prefix="/api")
     app.include_router(runs.router, prefix="/api")
     app.include_router(settings_router.router, prefix="/api")
+    app.include_router(updates.router, prefix="/api")
     app.include_router(mcp_status.router, prefix="/api")
 
     _mount_spa(app, settings.resolved_static_dir)
