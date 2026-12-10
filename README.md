@@ -15,8 +15,7 @@ The [developer preview (`0.0.0-dev`)](https://github.com/fstt-collabs/operad-stu
 **Linux and macOS (Apple Silicon, macOS 14+)**
 
 ```sh
-curl -q -fsSL https://github.com/fstt-collabs/operad-studio/releases/download/v0.0.0-dev/install.sh -o install.sh &&
-  bash ./install.sh --release --version 0.0.0-dev
+curl -fsSL https://github.com/fstt-collabs/operad-studio/releases/download/v0.0.0-dev/install.sh | bash
 ```
 
 Current PyTorch dependencies target Apple Silicon on macOS; Intel Mac installs aren't supported by the documented release setup.
@@ -24,9 +23,10 @@ Current PyTorch dependencies target Apple Silicon on macOS; Intel Mac installs a
 **Windows (PowerShell)**
 
 ```powershell
-Invoke-WebRequest https://github.com/fstt-collabs/operad-studio/releases/download/v0.0.0-dev/install.ps1 -OutFile install.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Release -Version 0.0.0-dev
+irm https://github.com/fstt-collabs/operad-studio/releases/download/v0.0.0-dev/install.ps1 | iex
 ```
+
+Run either command in a terminal to answer installer prompts. To pass options on Windows, download `install.ps1` from the release and run it as a file.
 
 ## Start
 
