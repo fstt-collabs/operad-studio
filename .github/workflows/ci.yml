@@ -140,8 +140,16 @@ jobs:
           foreach ($purgeData in @($false, $true)) {
             $staging = Join-Path $appHome 'app\venv.new.123456'
             if ($purgeData) {
-              & $installer -Release -Wheel $wheel -AppHome $appHome -NoPath
+              $oldTool = Join-Path $appHome 'tools\uv.exe'
+              $null = New-Item -ItemType Directory -Force -Path (Split-Path $oldTool)
+              Set-Content -LiteralPath $oldTool -Value 'incomplete install'
+              & $installer -Release -Wheel $wheel -AppHome $appHome -NoPath -Repair
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              $kept = Get-ChildItem -LiteralPath $appHome -Force -Directory -Filter '.operad-runtime-before-repair-*'
+              if (-not $kept -or -not (Test-Path -LiteralPath (Join-Path $kept.FullName 'tools\uv.exe'))) {
+                throw 'repair did not preserve the old runtime'
+              }
+              Move-Item -LiteralPath $kept.FullName -Destination $env:RUNNER_TEMP
             } else {
               $env:OPERAD_STUDIO_WHEEL = $wheel
               $env:OPERAD_STUDIO_HOME = $appHome

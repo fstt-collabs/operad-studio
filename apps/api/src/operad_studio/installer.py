@@ -16,6 +16,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory, gettempdir, mkdtemp, mkstemp
 from urllib.error import HTTPError
+from urllib.parse import unquote
 from urllib.request import urlopen
 
 PREVIEW = "0.0.0-dev"
@@ -159,11 +160,12 @@ def file_lock(path: Path):
 
 
 def check_legacy_app_stopped(home: Path) -> None:
-    lock = home / "app" / ".in-use"
-    if lock.exists() or linked(lock):
-        plain_dir(lock.parent)
-        with file_lock(lock):
-            pass
+    for name in (".in-use", ".install-lock"):
+        lock = home / "app" / name
+        if lock.exists() or linked(lock):
+            plain_dir(lock.parent)
+            with file_lock(lock):
+                pass
 
 
 def default_home() -> Path:
@@ -246,6 +248,18 @@ def user_path(bin_dir: Path, *, remove: bool = False) -> bool:
     return True
 
 
+def check_custom_data(home: Path, targets: list[Path]) -> None:
+    for name in DATA_DIRS:
+        override = os.environ.get(f"OPERAD_STUDIO_{name.upper()}_DIR")
+        if not override:
+            continue
+        path = Path(override).expanduser().resolve()
+        if path != home / name and any(path.is_relative_to(target) for target in targets):
+            raise InstallError(
+                f"The selected directories include custom {name} storage: {override}"
+            )
+
+
 def uninstall(args, *, release_only: bool = False) -> int:
     home = directory(args.home or os.environ.get("OPERAD_STUDIO_HOME") or default_home())
     with operation_lock(home):
@@ -288,13 +302,7 @@ def uninstall(args, *, release_only: bool = False) -> int:
             if WINDOWS and Path(sys.executable).resolve().is_relative_to(home):
                 raise InstallError("Run uninstall via the installed operad.cmd launcher.")
         targets = [home / name for name in names]
-        for name in DATA_DIRS:
-            override = os.environ.get(f"OPERAD_STUDIO_{name.upper()}_DIR")
-            if not override:
-                continue
-            path = Path(override).expanduser().resolve()
-            if path != home / name and any(path.is_relative_to(target) for target in targets):
-                raise InstallError(f"Removal would include a custom {name} directory: {override}")
+        check_custom_data(home, targets)
         for target in targets:
             check_tree(target)
         print(f"Removing Operad Studio from {home}")
@@ -405,16 +413,7 @@ def migrate(venv: Path, env: dict[str, str], reset: bool, backup: bool) -> int:
     return subprocess.run(command, env=env, stdout=subprocess.DEVNULL).returncode
 
 
-def reset_choice(args, status: int, home: Path) -> str:
-    if status != 3 or args.reset or args.non_interactive:
-        return ""
-    prompt = (
-        f'\nReset and reinstall Operad Studio in "{home}"?\n'
-        "A reset deletes local projects, datasets, models and outputs.\n"
-        "  1) Create a backup ZIP, then reset and reinstall\n"
-        "  2) Reset and reinstall without a backup\n"
-        "  Enter) Keep data and stop\nChoose [1/2/Enter]: "
-    )
+def terminal_choice(prompt: str) -> str:
     try:
         with (
             open("CONIN$" if WINDOWS else "/dev/tty", encoding="utf-8") as terminal,
@@ -424,6 +423,80 @@ def reset_choice(args, status: int, home: Path) -> str:
             return terminal.readline().strip()
     except OSError:
         return ""
+
+
+def reset_choice(args, status: int, home: Path) -> str:
+    if status != 3 or args.reset or args.non_interactive:
+        return ""
+    return terminal_choice(
+        f'\nReset and reinstall Operad Studio in "{home}"?\n'
+        "A reset deletes local projects, datasets, models and outputs.\n"
+        "  1) Create a backup ZIP, then reset and reinstall\n"
+        "  2) Reset and reinstall without a backup\n"
+        "  Enter) Keep data and stop\nChoose [1/2/Enter]: "
+    )
+
+
+def runtime_is_broken(home: Path, marker: dict[str, str], *, source: bool) -> bool:
+    for path in (home / "tools/python", home / "cache/uv"):
+        if linked(path) or (path.exists() and not path.is_dir()):
+            return True
+    if source:
+        return False
+    environments = [home / "app" / name for name in ("venv", "venv.previous")]
+    found = [path for path in environments if path.exists() or linked(path)]
+    return any(
+        linked(path) or not (path / "pyvenv.cfg").is_file() or not python_in(path).is_file()
+        for path in found
+    ) or (bool(marker.get("version")) and not found)
+
+
+def choose_runtime_repair(args, home: Path, targets: list[Path]) -> str:
+    if args.repair:
+        return "1"
+    paths = "".join(f"  {path}\n" for path in targets)
+    if not args.non_interactive:
+        choice = terminal_choice(
+            f"\nOperad Studio found an incomplete or damaged installation:\n{paths}"
+            "  1) Replace the runtime and keep the old files aside\n"
+            "  2) Replace the runtime and remove the old files after installation succeeds\n"
+            "  Enter) Leave the existing installation alone and stop\n"
+            "Projects, data, models, outputs and backups are kept.\n"
+            "Choose [1/2/Enter]: "
+        )
+        if choice in {"1", "2"}:
+            return choice
+    raise InstallError(
+        f"Runtime repair required at {home}. No runtime files were changed. "
+        "Use --repair (Bash) or -Repair (PowerShell) to replace the runtime "
+        "and keep the old files aside."
+    )
+
+
+def stage_runtime(home: Path, targets: list[Path]) -> Path:
+    check_custom_data(home, targets)
+    database_url = os.environ.get("DATABASE_URL", "")
+    sqlite = re.fullmatch(r"sqlite(?:\+[^:/]+)?:///(.*?)(?:\?.*)?", database_url)
+    if sqlite and sqlite[1]:
+        database = Path(unquote(sqlite[1]).removeprefix("file:")).expanduser().resolve()
+        if any(database.is_relative_to(target) for target in targets):
+            raise InstallError(f"The selected directories include a custom database: {database}")
+    for target in targets:
+        check_tree(target)
+    check_legacy_app_stopped(home)
+    staging = Path(mkdtemp(prefix=".operad-runtime-before-repair-", dir=home))
+    print(f"Saving the previous runtime in {staging}", flush=True)
+    moved = []
+    try:
+        for target in targets:
+            target.rename(staging / target.name)
+            moved.append(target)
+    except OSError:
+        for target in reversed(moved):
+            (staging / target.name).rename(target)
+        staging.rmdir()
+        raise
+    return staging
 
 
 def web_build(web: Path, work: Path) -> None:
@@ -664,16 +737,19 @@ def install(args) -> int:
             raise InstallError("The installation changed. Run `operad update` again.")
         for name in (*RUNTIME_DIRS, *DATA_DIRS):
             plain_dir(home / name)
-        if not marker:
-            for name in RUNTIME_DIRS:
-                path = home / name
-                if path.exists() and any(path.iterdir()):
-                    raise InstallError(
-                        f"Refusing to take over a non-empty, unmarked directory: {path}"
-                    )
+        targets = [home / name for name in RUNTIME_DIRS if (home / name).exists()]
+        repair = ""
+        unmarked_runtime = not marker and any(any(path.iterdir()) for path in targets)
+        if targets and (
+            args.repair
+            or unmarked_runtime
+            or runtime_is_broken(home, marker, source=root is not None)
+        ):
+            repair = choose_runtime_repair(args, home, targets)
         check_legacy_app_stopped(home)
-        for child in (home / "tools/python", home / "cache/uv"):
-            plain_dir(child)
+        if not repair:
+            for child in (home / "tools/python", home / "cache/uv"):
+                plain_dir(child)
         for name in ("operad", "operad.cmd", WORKER) if WINDOWS else ("operad",):
             candidate = bin_dir / name
             if (candidate.exists() or linked(candidate)) and not owns_launcher(candidate, home):
@@ -681,6 +757,21 @@ def install(args) -> int:
         work = Path(temp)
         release = None if root else release_wheel(args, work)
         uv = Path(args.uv).resolve()
+        staging = None
+        if repair:
+            if any(Path(sys.executable).resolve().is_relative_to(path) for path in targets):
+                raise InstallError(
+                    "Run the installer using Python outside the runtime being replaced."
+                )
+            if any(uv.is_relative_to(path) for path in targets):
+                staged_uv = work / uv.name
+                shutil.copy2(uv, staged_uv)
+                uv = staged_uv
+            staging = stage_runtime(home, targets)
+            if marker:
+                # An interrupted repair is retryable without another prompt.
+                marker.pop("version", None)
+                atomic_text(home / MARKER, marker_text(marker))
         env = {
             **os.environ,
             "OPERAD_STUDIO_HOME": str(home),
@@ -718,6 +809,11 @@ def install(args) -> int:
         ):
             fields["user-path"] = str(bin_dir)
         atomic_text(home / MARKER, marker_text(fields))
+        if repair == "2" and staging is not None:
+            try:
+                remove_tree(staging, home)
+            except (InstallError, OSError) as exc:
+                print(f"Could not remove the previous runtime at {staging}: {exc}", file=sys.stderr)
     print(
         f"\nInstalled Operad Studio ({summary}).\n\n"
         f"  app data  {home}\n  command   {bin_dir / 'operad'}"
@@ -790,6 +886,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--save-uv", action="store_true", help=argparse.SUPPRESS)
         parser.add_argument("--version", default=os.environ.get("OPERAD_STUDIO_VERSION"))
         parser.add_argument("--wheel", default=os.environ.get("OPERAD_STUDIO_WHEEL"))
+        parser.add_argument(
+            "--repair",
+            action="store_true",
+            help="replace the runtime and keep its previous files aside",
+        )
         for flag in (
             "skip-web",
             "skip-migrate",
