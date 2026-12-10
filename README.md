@@ -46,6 +46,8 @@ If the installer finds an incompatible database, it offers to back up and reset,
 
 For scripted installs, use `--non-interactive` (Linux/macOS) or `-NonInteractive` (Windows) to suppress the prompt. To explicitly request a clean reinstall, stop Studio and use `--reset --backup` or `-Reset -Backup`. Omit the backup flag only if you don't need a copy of the old data.
 
+If an interrupted install leaves a damaged runtime, rerun the installer. You can replace the runtime and keep the old runtime files aside, remove them after a successful reinstall, or press Enter to stop. This repair keeps projects, data, models, outputs, and backups. To replace the runtime and keep the old files without a prompt, use `--repair` (Linux/macOS) or `-Repair` (Windows).
+
 ## Connect an agent
 
 Start Studio, then configure your MCP client to launch `operad mcp` as a **stdio** server. Use the full launcher path if the client doesn't inherit your terminal's `PATH`.

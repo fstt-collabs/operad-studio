@@ -9,6 +9,7 @@ param(
     [string]$BinDir,
     [switch]$SkipWeb,
     [switch]$SkipMigrate,
+    [switch]$Repair,
     [switch]$Reset,
     [switch]$Backup,
     [switch]$NonInteractive,
@@ -93,7 +94,7 @@ $status = & {
         foreach ($entry in @(
             @{Flag='--source'; Set=$Source}, @{Flag='--release'; Set=$Release},
             @{Flag='--skip-web'; Set=$SkipWeb}, @{Flag='--skip-migrate'; Set=$SkipMigrate},
-            @{Flag='--reset'; Set=$Reset}, @{Flag='--backup'; Set=$Backup},
+            @{Flag='--repair'; Set=$Repair}, @{Flag='--reset'; Set=$Reset}, @{Flag='--backup'; Set=$Backup},
             @{Flag='--non-interactive'; Set=$NonInteractive}, @{Flag='--force'; Set=$Force},
             @{Flag='--skip-checksum'; Set=$SkipChecksum}, @{Flag='--no-path'; Set=$NoPath}
         )) {
