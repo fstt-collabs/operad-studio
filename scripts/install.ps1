@@ -28,6 +28,8 @@ $status = & {
     $uvStream = $null
     $tls = [Net.ServicePointManager]::SecurityProtocol
     $originalMirror = $env:UV_PYTHON_INSTALL_MIRROR
+    $originalRetries = $env:UV_HTTP_RETRIES
+    $originalTimeout = $env:UV_HTTP_TIMEOUT
     $mirrorRoot = $null
     $mirrorFiles = [Collections.Generic.List[string]]::new()
     $mirrorDirs = [Collections.Generic.List[string]]::new()
@@ -78,6 +80,10 @@ $status = & {
     }
 
     try {
+        if (-not $originalRetries) { $env:UV_HTTP_RETRIES = '5' }
+        if (-not ($originalTimeout -or $env:UV_REQUEST_TIMEOUT -or $env:HTTP_TIMEOUT)) {
+            $env:UV_HTTP_TIMEOUT = '60'
+        }
         if ($payload.StartsWith('@') -and $PSScriptRoot) {
             $candidate = Split-Path -Parent $PSScriptRoot
             $worker = Join-Path $candidate 'apps/api/src/operad_studio/installer.py'
@@ -178,6 +184,8 @@ $status = & {
         return 1
     } finally {
         $env:UV_PYTHON_INSTALL_MIRROR = $originalMirror
+        $env:UV_HTTP_RETRIES = $originalRetries
+        $env:UV_HTTP_TIMEOUT = $originalTimeout
         [Net.ServicePointManager]::SecurityProtocol = $tls
         if ($uvStream) { $uvStream.Dispose() }
         if ($archive) { [IO.File]::Delete($archive) }

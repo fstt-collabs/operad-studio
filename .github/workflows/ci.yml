@@ -152,7 +152,7 @@ jobs:
               @'
           @echo off
           if "%~1"=="python" if "%~2"=="install" if defined UV_PYTHON_INSTALL_DIR if not defined UV_PYTHON_INSTALL_MIRROR (
-            echo interrupted Python archive transfer > "%OPERAD_TEST_TRANSFER_FAILED%"
+            > "%OPERAD_TEST_TRANSFER_FAILED%" echo %UV_HTTP_RETRIES% %UV_HTTP_TIMEOUT%
             exit /b 2
           )
           "%OPERAD_TEST_UV%" %*
@@ -167,8 +167,8 @@ jobs:
                 $env:PATH = $originalPath
                 Remove-Item Env:OPERAD_STUDIO_WHEEL, Env:OPERAD_STUDIO_HOME
               }
-              if (-not (Test-Path -LiteralPath $env:OPERAD_TEST_TRANSFER_FAILED)) {
-                throw 'the Python transfer failure was not simulated'
+              if ((Get-Content -LiteralPath $env:OPERAD_TEST_TRANSFER_FAILED -Raw).Trim() -ne '5 60') {
+                throw 'the Python transfer did not use the installer retry defaults'
               }
               if (-not (Test-Path -LiteralPath $launcher)) { throw 'streamed installer did not finish' }
             }
