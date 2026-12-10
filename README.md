@@ -42,6 +42,8 @@ The **About** button shows when a newer stable release is available and opens it
 
 Stop the app with Ctrl+C, then run `operad update` and `operad start`. The update keeps your app home and launcher directory and applies database migrations. If `operad update` isn't available yet, rerun the latest release installer using the same install directories.
 
+This preview uses a single database baseline. If setup reports an unsupported Alembic revision from an older preview, install into a new app home (`--home` on Linux and macOS, `-AppHome` on Windows). The installer leaves the older database unchanged.
+
 ## Connect an agent
 
 Start Studio, then configure your MCP client to launch `operad mcp` as a **stdio** server. Use the full launcher path if the client doesn't inherit your terminal's `PATH`.
