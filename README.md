@@ -1,10 +1,16 @@
 # Operad Studio
 
-Operad Studio is a visual tool for building data and machine learning pipelines. Connect blocks to load and transform data, train models, and visualize results. The app runs in your browser and keeps your projects and data on your machine.
+Operad Studio is a local app for building data and machine learning pipelines on a visual canvas. Connect blocks to load and prepare data, train and compare models, and inspect predictions, metrics, and plots.
+
+- Load CSV, JSON, or Excel files, or prepare image and text data for PyTorch blocks.
+- Train scikit-learn and PyTorch models and reuse fitted models and other artifacts in later pipelines.
+- Follow runs with per-block progress and logs, and rerun a saved pipeline snapshot.
+
+Studio is designed for one person on their own machine. The browser connects to a local server, and projects, data, and results stay on disk.
 
 ## Install
 
-The installer sets up the app and the `operad` command from the public `v0.0.0-dev` preview. You don't need a GitHub account or a separate Python or Node.js installation.
+The [developer preview (`0.0.0-dev`)](https://github.com/fstt-collabs/operad-studio/releases/tag/v0.0.0-dev) includes the app and the `operad` command. The installer sets up Python and the app dependencies; Node.js is only needed for development.
 
 **Linux and macOS (Apple Silicon, macOS 14+)**
 
@@ -24,7 +30,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Release -Vers
 
 ## Start
 
-Run `operad start`, then open <http://127.0.0.1:8000>. Create a project, add a data file, and build a pipeline by connecting blocks.
+Run `operad start`, then open <http://127.0.0.1:8000>. Create a project and upload a CSV. On the canvas, add a CSV loader, select your file, connect it to a visualization or preprocessing block, and run the pipeline to inspect the results.
 
 If `operad` isn't found, open a new terminal or add the installer's launcher directory to `PATH`: `~/.local/bin` on Linux and macOS, or `%LOCALAPPDATA%\operad-studio\bin` on Windows.
 
@@ -32,7 +38,7 @@ Run `operad doctor` to check the installation or `operad paths` to find your dat
 
 ## Update
 
-The app’s About button indicates when a newer release is available. The notification opens the notes from that GitHub release. You can also run `operad update --check` to read the notes in your terminal. Update checks and downloads are anonymous and require a public release.
+The **About** button shows when a newer stable release is available and opens its release notes. You can also run `operad update --check` to read the notes in your terminal. Updates come from GitHub’s public stable release feed; re-publishing the same preview version won’t trigger a notification.
 
 Stop the app with Ctrl+C, then run `operad update` and `operad start`. The update keeps your app home and launcher directory and applies database migrations. If `operad update` isn't available yet, rerun the latest release installer using the same install directories.
 
@@ -51,11 +57,11 @@ Start Studio, then configure your MCP client to launch `operad mcp` as a **stdio
 }
 ```
 
-Open **Agents** (the plug icon in the sidebar) to see live connections, tool activity, and the client configuration. Access is read-only by default. Add `--allow-write` to let the agent create projects, import small datasets, edit pipelines, submit or cancel runs, and pin artifacts. Permanent deletion and pruning require both `--allow-write` and `--allow-destructive`; deletion tools confirm the target ID and pruning uses a fresh cleanup preview token. If Studio uses a different API port, pass `--url http://127.0.0.1:YOUR_PORT`. When developing with Vite, use the API port rather than the frontend port.
+Open **Agents** (the plug icon in the sidebar) to see connections, tool activity, and client configuration. Access is read-only by default. Add `--allow-write` to let the agent edit projects and pipelines and manage runs. Permanent deletion and pruning also require `--allow-destructive`. If Studio uses a different API port, pass `--url http://127.0.0.1:YOUR_PORT`.
 
 If an agent saves a newer version of an open pipeline, the canvas keeps your draft and blocks overwriting the saved version. Use **Load latest** to open the saved version, or **Duplicate draft** to keep your edits in a separate pipeline.
 
-Try: “Find the CSV loader and show me the input columns in my project.” In write mode an agent can also validate and run a graph, inspect logs and results, and replay a saved run snapshot. Runs continue if the agent disconnects. Use a new `request_key` for each intended run and reuse it to retry the same submission without starting another run. List tools with `next_offset` can be continued using that value and the same filters.
+Try: “Find the CSV loader and show me the input columns in my project.”
 
 ## Uninstall
 
@@ -70,15 +76,14 @@ just setup
 just dev
 ```
 
-Open the [web UI](http://127.0.0.1:5173) or the [live API reference](http://127.0.0.1:8000/api/docs). For Docker development, run `just up` and `just dev-docker`, then use the printed addresses.
+Open the [web UI](http://127.0.0.1:5173) or the [API reference](http://127.0.0.1:8000/api/docs). The frontend lives in [`apps/web`](apps/web); the FastAPI backend, SQLite migrations, and `operad` CLI live in [`apps/api`](apps/api). For Docker development, run `just up` and `just dev-docker`, then use the printed addresses.
 
 Run `just check` and `just test` before submitting changes. `just --list` shows all recipes.
 
-Run `just seed-showcase --serve` to open an isolated set of example projects with completed runs. For a clean screenshot workspace, pass `--home` with a new directory.
-
-- **Seed: Handwritten digit recognition → Compare digit classifiers after PCA** learns a 24-component projection from the training images, applies it to the held-out images, and compares SVM and random forest by macro F1. The project also saves a PyTorch checkpoint in one pipeline and reloads it in another to score 360 held-out images.
-- **Seed: Bike sharing demand → Compare daily bike rental models** compares three regressors on the latest 183 days of [Capital Bikeshare data](https://doi.org/10.24432/C5W894). It excludes the counts that sum to the target, exports rankings by mean absolute error, and plots gradient boosting residuals on the held-out days.
-
-Open a ranking under **Artifacts** to preview or download the CSV. In **Export dataset**, select **Project** instead to make the result available under **Data Files** for another pipeline.
+Run `just seed-showcase --serve` to open isolated examples with completed runs: handwritten digit recognition with PCA and model comparison, and bike rental demand with regression rankings and residual plots. See the [example dataset sources](scripts/showcase/fixtures/README.md).
 
 Build release assets with `just release` (Bash; use WSL or CI on Windows). To publish, match the [package version](apps/api/src/operad_studio/__init__.py) to the `v*` tag and dispatch the [Release workflow](.github/workflows/release.yml) from that tag.
+
+## License
+
+Operad Studio is licensed under the [GNU Affero General Public License v3.0](LICENSE). See [Copyright](COPYRIGHT.md) and [Third-party notices](THIRD_PARTY_NOTICES.md).
