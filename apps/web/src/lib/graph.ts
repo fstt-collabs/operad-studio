@@ -13,6 +13,7 @@ import { stableJson } from './json.ts'
 export type PipelineNodeData = {
   definition: BlockDefinition
   config: Record<string, unknown>
+  blockVersion?: string | null
   runStatus?: RunStatus
   runError?: string | null
   runOutputs?: Record<string, unknown>
@@ -53,6 +54,7 @@ export function createNode(
     data: {
       definition,
       config: instance.config,
+      blockVersion: instance.block_version ?? null,
     },
   }
 }
@@ -115,7 +117,9 @@ export function definitionToGraph(
   if (positioned) return { nodes, edges }
   const positions = layoutGraph(nodes, edges)
   return {
-    nodes: nodes.map((node) => ({ ...node, position: positions.get(node.id) ?? node.position })),
+    nodes: nodes.map((node, index) => definition.blocks[index].position == null
+      ? { ...node, position: positions.get(node.id) ?? node.position }
+      : node),
     edges,
   }
 }
@@ -142,6 +146,7 @@ export function graphToDefinition(name: string, nodes: CanvasNode[], edges: Edge
       block: node.data.definition.id,
       config: node.data.config,
       position: { x: Math.round(node.position.x), y: Math.round(node.position.y) },
+      block_version: node.data.blockVersion ?? null,
     })),
     links,
   }
@@ -171,15 +176,20 @@ export function samePipelineGraph(left: PipelineDefinition, right: PipelineDefin
 
 export function uniquePipelineName(used: string[], base = 'New pipeline'): string {
   const names = new Set(used.map((name) => name.trim().toLowerCase()))
-  if (!names.has(base.toLowerCase())) return base
+  const chars = [...base]
+  let name = chars.slice(0, 100).join('').trimEnd()
   let index = 2
-  while (names.has(`${base} ${index}`.toLowerCase())) index += 1
-  return `${base} ${index}`
+  while (names.has(name.toLowerCase())) {
+    const suffix = ` ${index++}`
+    name = `${chars.slice(0, 100 - suffix.length).join('').trimEnd()}${suffix}`
+  }
+  return name
 }
 
 export function nextBlockId(nodes: readonly Pick<CanvasNode, 'id'>[], base = 'block'): string {
   const used = new Set(nodes.map((node) => node.id))
-  const normalized = base.trim().replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'block'
+  const clean = base.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '')
+  const normalized = /^[a-z]/.test(clean) ? clean : clean ? `block_${clean}` : 'block'
   if (!used.has(normalized)) return normalized
   let index = 2
   while (used.has(`${normalized}_${index}`)) index += 1

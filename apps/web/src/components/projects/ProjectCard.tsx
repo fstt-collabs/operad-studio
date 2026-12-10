@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { Activity, FileText, Layers, Pencil, Trash2, Workflow } from 'lucide-react'
+import { Activity, FileDown, FileText, Layers, Pencil, Trash2, Workflow } from 'lucide-react'
 import { RowActions } from '@/components/common/RowActions'
 import { Spinner } from '@/components/common/Spinner'
 import { Stat } from '@/components/common/Stat'
@@ -21,11 +21,13 @@ function accentFor(id: string): string {
 type ProjectCardProps = {
   project: ProjectSummary
   deleting?: boolean
+  exporting?: boolean
   onRename: (project: ProjectSummary) => void
+  onExport: (project: ProjectSummary) => void
   onDelete: (project: ProjectSummary) => void
 }
 
-export function ProjectCard({ project, deleting = false, onRename, onDelete }: ProjectCardProps) {
+export function ProjectCard({ project, deleting = false, exporting = false, onRename, onExport, onDelete }: ProjectCardProps) {
   return (
     <li
       className="surface relative flex min-h-36 transition-[border-color] duration-150 hover:border-accent/40 focus-within:border-ring"
@@ -82,6 +84,10 @@ export function ProjectCard({ project, deleting = false, onRename, onDelete }: P
         <DropdownMenuItem onClick={() => onRename(project)}>
           <Pencil aria-hidden className="icon-align" />
           Rename
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => onExport(project)} disabled={exporting}>
+          {exporting ? <Spinner /> : <FileDown aria-hidden className="icon-align" />}
+          {exporting ? 'Exporting…' : 'Export project'}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onClick={() => onDelete(project)} disabled={deleting}>

@@ -15,6 +15,7 @@ from operad_studio.api.config import get_settings
 from operad_studio.api.data_file_store import DataFileStore
 from operad_studio.api.db import SessionLocal
 from operad_studio.api.pipeline_store import PipelineStore
+from operad_studio.api.project_archive import ProjectArchiveStore
 from operad_studio.api.project_store import ProjectStore
 from operad_studio.api.routers import (
     artifacts,
@@ -87,7 +88,8 @@ def create_app() -> FastAPI:
         app.state.block_registry = registry
         app.state.supervisor = supervisor
         app.state.project_store = ProjectStore(data_files=data_files, artifacts=artifacts)
-        app.state.pipeline_store = PipelineStore()
+        app.state.project_archives = ProjectArchiveStore(registry, data_files)
+        app.state.pipeline_store = PipelineStore(registry=registry)
         app.state.data_file_store = data_files
         app.state.artifact_store = artifacts
         app.state.artifact_retention = retention

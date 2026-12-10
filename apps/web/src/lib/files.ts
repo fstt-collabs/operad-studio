@@ -53,3 +53,11 @@ export async function readTextPreview(url: string, signal: AbortSignal): Promise
   const content = new TextDecoder().decode(bytes.subarray(0, limit), { stream: truncated })
   return { content, truncated }
 }
+export function downloadBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = name.replace(/[\\/:*?"<>|]/g, '_')
+  anchor.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
+}

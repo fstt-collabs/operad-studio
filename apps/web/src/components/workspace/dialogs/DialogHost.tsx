@@ -29,6 +29,7 @@ type Props = {
   projectId: string
   projectName: string
   context: ProjectContext
+  dirty: boolean
   blocks: BlockDefinition[]
   libraryBlocks: BlockDefinition[]
   validation: ValidationReport | null
@@ -125,7 +126,7 @@ export function DialogHost(props: Props) {
       )}
       {dialog?.kind === 'import' && (
         <DialogContent key="import" className="sm:max-w-xl">
-          <ImportDialog blocks={props.blocks} onImport={props.onImport} onClose={onClose} />
+          <ImportDialog blocks={props.blocks} context={props.context} dirty={props.dirty} onImport={props.onImport} onClose={onClose} />
         </DialogContent>
       )}
       {dialog?.kind === 'run-warning' && (

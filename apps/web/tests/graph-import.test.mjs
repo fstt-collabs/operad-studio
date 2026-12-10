@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { definitionToGraph, graphToDefinition, samePipelineGraph } from '../src/lib/graph.ts'
-import { parsePipelineDefinition } from '../src/lib/import.ts'
+import { definitionToGraph, graphToDefinition, samePipelineGraph, uniquePipelineName } from '../src/lib/graph.ts'
+import { parsePipelineDefinition, resolvePipelineResources, serializePipelineDefinition } from '../src/lib/import.ts'
 
 const dataset = { kind: 'dataset' }
 const model = { kind: 'model' }
@@ -169,4 +169,37 @@ test('import rejects duplicate, self, cyclic, incompatible, and crowded links', 
     )),
     /cycle/,
   )
+})
+
+test('versioned pipeline transfer retains the recorded block version and canvas positions', () => {
+  const definition = pipe([
+    { id: 'source', block: 'src', block_version: 'old', config: {}, position: { x: 10, y: 35 } },
+    { id: 'target', block: 'mid', config: {} },
+  ], [{ source: { block: 'source', port: 'data' }, target: { block: 'target', port: 'data' } }])
+  const text = serializePipelineDefinition(definition)
+  const restored = parsePipelineDefinition(text, catalog)
+  const graph = definitionToGraph(restored, catalog)
+  const exported = graphToDefinition(restored.name, graph.nodes, graph.edges)
+  assert.deepEqual(exported.blocks[0], definition.blocks[0])
+  assert.equal(exported.blocks[1].block_version, null)
+  assert.throws(() => parsePipelineDefinition(text.replace('"version": 1', '"version": 3'), catalog), /Unsupported pipeline format version 3/)
+})
+
+test('import catches API-incompatible IDs and duplicate names stay within the limit', () => {
+  assert.throws(() => parse(pipe([{ id: 'Load-1', block: 'src', config: {} }], [])), /lowercase letter/)
+  const name = 'n'.repeat(100)
+  const next = uniquePipelineName([name], name)
+  assert.equal(next.length, 100)
+  assert.match(next, / 2$/)
+})
+
+test('standalone import identifies missing resources by block', () => {
+  const definition = pipe([
+    { id: 'first', block: 'src', config: { file_id: 'included' } },
+    { id: 'second', block: 'src', config: { file_id: 'outside', artifact_id: 'outside' } },
+  ], [])
+  const { definition: imported, warnings } = resolvePipelineResources(definition, { data_files: [{ id: 'included' }], artifacts: [] })
+  assert.equal(warnings.length, 2)
+  assert.ok(warnings.every((warning) => warning.startsWith('second:')))
+  assert.deepEqual(imported.blocks.map(({ config }) => config), [{ file_id: 'included' }, {}])
 })

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 from pydantic import ValidationError
@@ -16,6 +17,8 @@ from operad_studio.api.errors import UnknownProjectError
 from operad_studio.api.models import Pipeline, Project
 from operad_studio.api.schemas import PipelineDetail, PipelineInfo
 from operad_studio.api.timestamps import as_utc
+from operad_studio.blocks import BlockRegistry
+from operad_studio.blocks.registry import UnknownBlockError
 from operad_studio.pipelines.models import PipelineDefinition
 
 
@@ -38,8 +41,14 @@ class PipelineStore:
     state of its own; ``session_factory`` is injectable for tests.
     """
 
-    def __init__(self, session_factory: Callable[[], Session] = SessionLocal) -> None:
+    def __init__(
+        self,
+        session_factory: Callable[[], Session] = SessionLocal,
+        *,
+        registry: BlockRegistry | None = None,
+    ) -> None:
         self._sessions = session_factory
+        self._registry = registry
 
     def create(self, project_id: str, name: str, definition: PipelineDefinition) -> PipelineDetail:
         """Store a new pipeline for an existing project."""
@@ -51,7 +60,7 @@ class PipelineStore:
             id=uuid4().hex,
             project_id=project_id,
             name=stripped,
-            definition=definition.model_dump(mode="json"),
+            definition=self._record_versions(definition).model_dump(mode="json"),
             created_at=now,
             updated_at=now,
         )
@@ -116,11 +125,16 @@ class PipelineStore:
                 statement = statement.where(
                     Pipeline.updated_at == expected_updated_at.astimezone(UTC)
                 )
+            previous = session.scalar(
+                select(Pipeline.definition).where(Pipeline.id == pipeline_id)
+            )
             try:
                 row = session.scalars(
                     statement.values(
                         name=stripped,
-                        definition=definition.model_dump(mode="json"),
+                        definition=self._record_versions(definition, previous).model_dump(
+                            mode="json"
+                        ),
                         updated_at=datetime.now(UTC),
                     ).returning(Pipeline)
                 ).one_or_none()
@@ -146,6 +160,40 @@ class PipelineStore:
             session.delete(row)
             session.commit()
         return True
+
+    def _record_versions(
+        self,
+        definition: PipelineDefinition,
+        previous: dict[str, Any] | None = None,
+    ) -> PipelineDefinition:
+        if self._registry is None:
+            return definition
+        old_blocks: dict[tuple[str, str], str | None] = {}
+        stored = previous.get("blocks") if isinstance(previous, dict) else None
+        if isinstance(stored, list):
+            for item in stored:
+                if isinstance(item, dict):
+                    instance_id = item.get("id")
+                    block_id = item.get("block")
+                    version = item.get("block_version")
+                    if isinstance(instance_id, str) and isinstance(block_id, str):
+                        old_blocks[instance_id, block_id] = (
+                            version if isinstance(version, str) else None
+                        )
+        blocks = []
+        for block in definition.blocks:
+            key = (block.id, block.block)
+            if "block_version" in block.model_fields_set:
+                version = block.block_version
+            elif key in old_blocks:
+                version = old_blocks[key]
+            else:
+                try:
+                    version = self._registry.get(block.block).version
+                except UnknownBlockError:
+                    version = None
+            blocks.append(block.model_copy(update={"block_version": version}))
+        return definition.model_copy(update={"blocks": tuple(blocks)})
 
     @staticmethod
     def _detail(row: Pipeline) -> PipelineDetail:

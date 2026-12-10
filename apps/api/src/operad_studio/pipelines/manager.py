@@ -149,7 +149,24 @@ class PipelineManager:
                     block=instance.id,
                 )
                 continue
-            _validate_config(instance, definitions[instance.id], issues)
+            installed = definitions[instance.id]
+            if (
+                issues is not None
+                and instance.block_version
+                and instance.block_version != installed.version
+            ):
+                issues.append(
+                    ValidationIssue(
+                        code="block_version_changed",
+                        severity="warning",
+                        block=instance.id,
+                        message=(
+                            f"{installed.name} changed from {instance.block_version} to "
+                            f"{installed.version}. Review its settings before running."
+                        ),
+                    )
+                )
+            _validate_config(instance, installed, issues)
 
         bindings: dict[str, dict[tuple[str, str | None], InputBinding]] = {
             instance.id: {} for instance in definition.blocks
