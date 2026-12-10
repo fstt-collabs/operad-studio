@@ -36,21 +36,19 @@ def test_repair_unmarked_install(tmp_path, monkeypatch, choice, fails, expected,
     monkeypatch.setattr(installer, "release_install", install_release)
     wheel = tmp_path / "operad_studio-0.0.0.dev0-py3-none-any.whl"
     wheel.touch()
-    code = installer.main(
-        [
-            "--release",
-            "--home",
-            str(home),
-            "--bin-dir",
-            str(home / "bin"),
-            "--uv",
-            str(tmp_path / "uv"),
-            "--wheel",
-            str(wheel),
-            "--no-path",
-        ]
-    )
-    assert code == expected
+    argv = [
+        "--release",
+        "--home",
+        str(home),
+        "--bin-dir",
+        str(home / "bin"),
+        "--uv",
+        str(tmp_path / "uv"),
+        "--wheel",
+        str(wheel),
+        "--no-path",
+    ]
+    assert installer.main(argv) == expected
     assert (data / "app.db").read_bytes() == b"existing database"
     assert (home / "backups/archive.bak.zip").is_file()
     archives = list(home.glob(".operad-runtime-before-repair-*/tools/uv.exe"))
@@ -64,6 +62,15 @@ def test_repair_unmarked_install(tmp_path, monkeypatch, choice, fails, expected,
         assert bool(archives) is keeps_runtime
         if archives:
             assert archives[0].read_bytes() == b"partial runtime"
+    if fails:
+
+        def unexpected_prompt(prompt):
+            pytest.fail(f"Retry prompted again: {prompt}")
+
+        monkeypatch.setattr(installer, "terminal_choice", unexpected_prompt)
+        monkeypatch.setattr(installer, "release_install", lambda *args: Path("unused"))
+        assert installer.main(argv) == 0
+        assert not archives[0].exists()
 
 
 def test_repair_refuses_to_move_custom_database(tmp_path, monkeypatch):

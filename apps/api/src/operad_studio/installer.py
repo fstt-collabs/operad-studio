@@ -473,7 +473,7 @@ def choose_runtime_repair(args, home: Path, targets: list[Path]) -> str:
     )
 
 
-def stage_runtime(home: Path, targets: list[Path]) -> Path:
+def check_runtime_data(home: Path, targets: list[Path]) -> None:
     check_custom_data(home, targets)
     database_url = os.environ.get("DATABASE_URL", "")
     sqlite = re.fullmatch(r"sqlite(?:\+[^:/]+)?:///(.*?)(?:\?.*)?", database_url)
@@ -481,6 +481,10 @@ def stage_runtime(home: Path, targets: list[Path]) -> Path:
         database = Path(unquote(sqlite[1]).removeprefix("file:")).expanduser().resolve()
         if any(database.is_relative_to(target) for target in targets):
             raise InstallError(f"The selected directories include a custom database: {database}")
+
+
+def stage_runtime(home: Path, targets: list[Path]) -> Path:
+    check_runtime_data(home, targets)
     for target in targets:
         check_tree(target)
     check_legacy_app_stopped(home)
@@ -732,6 +736,9 @@ def install(args) -> int:
         raise InstallError("The bootstrap Python must be outside the release app home.")
     with operation_lock(home), TemporaryDirectory(prefix="operad-install-") as temp:
         marker = installation(home)
+        discard = marker.get("repair-discard")
+        if discard and not re.fullmatch(r"\.operad-runtime-before-repair-[a-z0-9_]{8}", discard):
+            raise InstallError(f"Invalid runtime repair path in {home / MARKER}")
         updating_from = os.environ.get("OPERAD_STUDIO_UPDATING_FROM")
         if updating_from and (args.reset or marker.get("version") != updating_from):
             raise InstallError("The installation changed. Run `operad update` again.")
@@ -740,8 +747,9 @@ def install(args) -> int:
         targets = [home / name for name in RUNTIME_DIRS if (home / name).exists()]
         repair = ""
         unmarked_runtime = not marker and any(any(path.iterdir()) for path in targets)
+        requested_repair = args.repair and marker.get("repair-in-progress") != "1"
         if targets and (
-            args.repair
+            requested_repair
             or unmarked_runtime
             or runtime_is_broken(home, marker, source=root is not None)
         ):
@@ -757,7 +765,7 @@ def install(args) -> int:
         work = Path(temp)
         release = None if root else release_wheel(args, work)
         uv = Path(args.uv).resolve()
-        staging = None
+        fields = {"home": str(home), "bin": str(bin_dir), "mode": "source" if root else "release"}
         if repair:
             if any(Path(sys.executable).resolve().is_relative_to(path) for path in targets):
                 raise InstallError(
@@ -768,10 +776,15 @@ def install(args) -> int:
                 shutil.copy2(uv, staged_uv)
                 uv = staged_uv
             staging = stage_runtime(home, targets)
-            if marker:
-                # An interrupted repair is retryable without another prompt.
-                marker.pop("version", None)
-                atomic_text(home / MARKER, marker_text(marker))
+            if repair == "2":
+                discard = staging.name
+            # A download retry must not move the runtime again or lose the
+            # explicit choice to remove the previous files after success.
+            marker = {**(marker or fields), "repair-in-progress": "1"}
+            marker.pop("version", None)
+            if discard:
+                marker["repair-discard"] = discard
+            atomic_text(home / MARKER, marker_text(marker))
         env = {
             **os.environ,
             "OPERAD_STUDIO_HOME": str(home),
@@ -781,7 +794,6 @@ def install(args) -> int:
         for name in (*DATA_DIRS, "cache", "tools"):
             (home / name).mkdir(parents=True, exist_ok=True)
         bin_dir.mkdir(parents=True, exist_ok=True)
-        fields = {"home": str(home), "bin": str(bin_dir), "mode": "source" if root else "release"}
         if not marker:
             # Claim the layout before creating runtime files so a failed first
             # install can be retried without adopting unrelated directories.
@@ -808,12 +820,22 @@ def install(args) -> int:
             (not args.no_path and user_path(bin_dir)) or marker.get("user-path") == str(bin_dir)
         ):
             fields["user-path"] = str(bin_dir)
+        if discard:
+            fields["repair-discard"] = discard
         atomic_text(home / MARKER, marker_text(fields))
-        if repair == "2" and staging is not None:
+        if discard:
+            previous_runtime = home / discard
             try:
-                remove_tree(staging, home)
+                check_runtime_data(home, [previous_runtime])
+                remove_tree(previous_runtime, home)
             except (InstallError, OSError) as exc:
-                print(f"Could not remove the previous runtime at {staging}: {exc}", file=sys.stderr)
+                print(
+                    f"Could not remove the previous runtime at {previous_runtime}: {exc}",
+                    file=sys.stderr,
+                )
+            else:
+                fields.pop("repair-discard")
+                atomic_text(home / MARKER, marker_text(fields))
     print(
         f"\nInstalled Operad Studio ({summary}).\n\n"
         f"  app data  {home}\n  command   {bin_dir / 'operad'}"
