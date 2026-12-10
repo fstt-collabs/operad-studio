@@ -6,7 +6,7 @@
 #   * release - run standalone (or with --release): download a release wheel and
 #               install it into a self-contained app home using uv-managed Python
 #
-# The release asset with the same name is the user-facing one-liner installer.
+# The release asset with the same name is the user-facing installer.
 set -euo pipefail
 
 APP_NAME="operad-studio"
@@ -87,6 +87,9 @@ write_marker() {
     {
         printf 'mode=%s\n' "$mode"
         [[ -z "$version" ]] || printf 'version=%s\n' "$version"
+        if [[ "$mode" == release ]]; then
+            printf 'bin=%s\nrepo=%s\n' "$BIN_DIR" "$REPO"
+        fi
     } >"$APP_HOME/.operad-studio-install"
 }
 
@@ -200,7 +203,7 @@ ensure_uv() {
     log "Downloading uv $UV_VERSION for $target"
     local tmp
     tmp="$(mktemp -d)"
-    curl -fsSL \
+    curl -q -fsSL \
         "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${target}.tar.gz" \
         | tar -xz -C "$tmp" --strip-components=1
     install -m 0755 "$tmp/uv" "$uv_bin"
@@ -278,6 +281,16 @@ EOF
     print_summary "$launcher" "source checkout"
 }
 
+download_release_asset() {
+    local tag="$1" asset="$2" dest="$3"
+    local base="https://github.com/${REPO}/releases"
+    local url="$base/latest/download/$asset"
+    if [[ -n "$tag" ]]; then
+        url="$base/download/$tag/$asset"
+    fi
+    curl -q -fsSL "$url" -o "$dest"
+}
+
 resolve_release_version() {
     if [[ -n "$VERSION" ]]; then
         VERSION="${VERSION#v}"
@@ -292,23 +305,30 @@ resolve_release_version() {
         if [[ -z "$VERSION" || "$VERSION" == "$(basename "$WHEEL")" ]]; then
             die "could not infer a version from $WHEEL; pass --version"
         fi
+        if [[ "$VERSION" == *.dev0 ]]; then
+            VERSION="${VERSION%.dev0}-dev"
+        fi
         return
     fi
 
     log "Resolving the latest release"
-    local url="https://github.com/${REPO}/releases/latest/download/version.txt"
-    VERSION="$(curl -fsSL "$url" | tr -d '[:space:]')"
-    [[ -n "$VERSION" ]] || die "could not resolve the latest version from $url"
+    VERSION="$(download_release_asset "" version.txt - | tr -d '[:space:]')" ||
+        die "could not fetch the latest public GitHub release for $REPO"
+    [[ -n "$VERSION" ]] || die "could not resolve the latest release version"
     VERSION="${VERSION#v}"
 }
 
-install_release() {
+install_release() (
     resolve_release_version
     local tag="v$VERSION"
-    local release_base="https://github.com/${REPO}/releases"
-    local wheel_name="operad_studio-${VERSION}-py3-none-any.whl"
-    local tmp
+    local wheel_version="$VERSION"
+    if [[ "$VERSION" == *-dev ]]; then
+        wheel_version="${VERSION%-dev}.dev0"
+    fi
+    local wheel_name="operad_studio-${wheel_version}-py3-none-any.whl"
+    local tmp fresh=""
     tmp="$(mktemp -d)"
+    trap 'safe_rm_rf "$tmp"; if [[ -n "$fresh" ]]; then safe_rm_rf "$fresh"; fi' EXIT
 
     local wheel_path
     if [[ -n "$WHEEL" ]]; then
@@ -316,14 +336,16 @@ install_release() {
         [[ -f "$wheel_path" ]] || die "wheel not found: $wheel_path"
     else
         wheel_path="$tmp/$wheel_name"
-        local wheel_url="${OPERAD_STUDIO_WHEEL_URL:-$release_base/download/$tag/$wheel_name}"
         log "Downloading $wheel_name"
-        curl -fsSL "$wheel_url" -o "$wheel_path"
+        if [[ -n "${OPERAD_STUDIO_WHEEL_URL:-}" ]]; then
+            curl -q -fsSL "$OPERAD_STUDIO_WHEEL_URL" -o "$wheel_path"
+        else
+            download_release_asset "$tag" "$wheel_name" "$wheel_path"
+        fi
     fi
 
     if [[ "$SKIP_CHECKSUM" -eq 0 && -z "$WHEEL" ]]; then
-        local sums_url="$release_base/download/$tag/SHA256SUMS"
-        if curl -fsSL "$sums_url" -o "$tmp/SHA256SUMS"; then
+        if download_release_asset "$tag" SHA256SUMS "$tmp/SHA256SUMS"; then
             local expected actual
             expected="$(awk -v name="$wheel_name" '
                 {
@@ -349,7 +371,6 @@ install_release() {
     local app_dir="$APP_HOME/app"
     local venv="$app_dir/venv"
     mkdir -p "$app_dir"
-    local fresh
     fresh="$(mktemp -d "$app_dir/venv.new.XXXXXX")"
 
     log "Creating a Python $PYTHON_VERSION environment"
@@ -359,12 +380,24 @@ install_release() {
     "$uv" pip install --python "$fresh/bin/python" --torch-backend cpu "$wheel_path" >/dev/null
     "$fresh/bin/python" -c "import operad_studio" >/dev/null
 
+    local previous="$app_dir/venv.previous"
     if [[ -d "$venv" ]]; then
-        safe_rm_rf "$app_dir/venv.previous"
-        mv "$venv" "$app_dir/venv.previous"
+        safe_rm_rf "$previous"
+        mv "$venv" "$previous"
     fi
-    mv "$fresh" "$venv"
-    safe_rm_rf "$app_dir/venv.previous"
+    if ! mv "$fresh" "$venv"; then
+        if [[ -d "$previous" ]]; then mv "$previous" "$venv"; fi
+        die "could not activate the new app environment"
+    fi
+    if [[ "$SKIP_MIGRATE" -eq 0 ]]; then
+        log "Applying database migrations"
+        if ! OPERAD_STUDIO_HOME="$APP_HOME" "$venv/bin/python" -m operad_studio.migrations >/dev/null; then
+            safe_rm_rf "$venv"
+            if [[ -d "$previous" ]]; then mv "$previous" "$venv"; fi
+            die "database migration failed"
+        fi
+    fi
+    safe_rm_rf "$previous"
     printf '%s\n' "$VERSION" >"$app_dir/VERSION"
     write_marker "release" "$VERSION"
 
@@ -377,14 +410,8 @@ exec "$venv/bin/python" -m operad_studio "\$@"
 EOF
     chmod 0755 "$launcher"
 
-    if [[ "$SKIP_MIGRATE" -eq 0 ]]; then
-        log "Applying database migrations"
-        OPERAD_STUDIO_HOME="$APP_HOME" "$venv/bin/python" -m operad_studio.migrations >/dev/null
-    fi
-
-    safe_rm_rf "$tmp"
     print_summary "$launcher" "release $VERSION"
-}
+)
 
 print_summary() {
     local launcher="$1"

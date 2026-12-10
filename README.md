@@ -4,18 +4,22 @@ Operad Studio is a visual tool for building data and machine learning pipelines.
 
 ## Install
 
-The installer sets up the app and the `operad` command. You don't need to install Python or Node.js first.
+The installer sets up the app and the `operad` command from the public `v0.0.0-dev` preview. You don't need a GitHub account or a separate Python or Node.js installation.
 
-**Linux and macOS**
+**Linux and macOS (Apple Silicon, macOS 14+)**
 
 ```sh
-curl -fsSL https://github.com/fstt-collabs/operad-studio/releases/latest/download/install.sh | bash
+curl -q -fsSL https://github.com/fstt-collabs/operad-studio/releases/download/v0.0.0-dev/install.sh -o install.sh &&
+  bash ./install.sh --release --version 0.0.0-dev
 ```
+
+Current PyTorch dependencies target Apple Silicon on macOS; Intel Mac installs aren't supported by the documented release setup.
 
 **Windows (PowerShell)**
 
 ```powershell
-irm https://github.com/fstt-collabs/operad-studio/releases/latest/download/install.ps1 | iex
+Invoke-WebRequest https://github.com/fstt-collabs/operad-studio/releases/download/v0.0.0-dev/install.ps1 -OutFile install.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Release -Version 0.0.0-dev
 ```
 
 ## Start
@@ -25,6 +29,12 @@ Run `operad start`, then open <http://127.0.0.1:8000>. Create a project, add a d
 If `operad` isn't found, open a new terminal or add the installer's launcher directory to `PATH`: `~/.local/bin` on Linux and macOS, or `%LOCALAPPDATA%\operad-studio\bin` on Windows.
 
 Run `operad doctor` to check the installation or `operad paths` to find your data.
+
+## Update
+
+The app’s About button indicates when a newer release is available. The notification opens the notes from that GitHub release. You can also run `operad update --check` to read the notes in your terminal. Update checks and downloads are anonymous and require a public release.
+
+Stop the app with Ctrl+C, then run `operad update` and `operad start`. The update keeps your app home and launcher directory and applies database migrations. If `operad update` isn't available yet, rerun the latest release installer using the same install directories.
 
 ## Connect an agent
 
