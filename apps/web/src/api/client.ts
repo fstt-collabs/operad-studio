@@ -62,7 +62,7 @@ function parseIssue(value: unknown): ValidationIssue[] {
   }]
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function requestResponse(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers)
   if (init.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
@@ -100,6 +100,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiError(response.status, message, detail, issues)
   }
 
+  return response
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await requestResponse(path, init)
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
 }
@@ -150,13 +155,21 @@ export const api = {
         method: 'PATCH',
         body: JSON.stringify({ pinned }),
       }),
+    export: async (projectId: string) =>
+      (await requestResponse(`/projects/${encodeURIComponent(projectId)}/export`)).blob(),
+    import: (file: File, name: string) =>
+      request<{ project: ProjectInfo; warnings: string[] }>(
+        `/projects/import${name ? `?${new URLSearchParams({ name })}` : ''}`,
+        { method: 'POST', body: file, headers: { 'Content-Type': 'application/zip' } },
+      ),
   },
 
   pipelines: {
-    validate: (data: ValidatePipelineRequest) =>
+    validate: (data: ValidatePipelineRequest, signal?: AbortSignal) =>
       request<ValidationReport>('/pipelines/validate', {
         method: 'POST',
         body: JSON.stringify(data),
+        signal,
       }),
     create: (projectId: string, data: CreatePipelineRequest) =>
       request<PipelineDetail>(`/projects/${encodeURIComponent(projectId)}/pipelines`, {
@@ -221,7 +234,17 @@ export const api = {
       return request<RunSummary[]>(`/runs${query}`)
     },
     get: (runId: string) => request<RunDetail>(`/runs/${encodeURIComponent(runId)}`),
-    snapshot: (runId: string) => request<RunSnapshot>(`/runs/${encodeURIComponent(runId)}/snapshot`),
+    snapshot: async (runId: string) => {
+      const snapshot = await request<RunSnapshot>(`/runs/${encodeURIComponent(runId)}/snapshot`)
+      const definition = {
+        ...snapshot.definition,
+        blocks: snapshot.definition.blocks.map((block) => ({
+          ...block,
+          block_version: snapshot.block_versions[block.id] ?? block.block_version,
+        })),
+      }
+      return { ...snapshot, definition }
+    },
     rerun: (runId: string) =>
       request<StartedRun>(`/runs/${encodeURIComponent(runId)}/rerun`, { method: 'POST' }),
     /** Live event stream for one run; resumes from `after` (an event id). */

@@ -1,7 +1,8 @@
 import { useCallback, type CSSProperties } from 'react'
-import { ChevronUp, GitCompareArrows, LoaderCircle, PanelRight } from 'lucide-react'
+import { ChevronUp, GitCompareArrows, LoaderCircle, PanelRight, TriangleAlert } from 'lucide-react'
 import { PanelReveal } from '@/components/common/PanelReveal'
 import { ResizeHandle } from '@/components/common/ResizeHandle'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { BottomPanel } from './panels/BottomPanel'
 import { BuildSidebar } from './panels/BuildSidebar'
@@ -111,6 +112,28 @@ function WorkspaceLayout() {
               )}
             </div>
           </div>
+        )}
+        {ws.pipelineReady && ws.versionChanges.length > 0 && (
+          <Alert className="rounded-none border-x-0 border-t-0 bg-muted/30">
+            <TriangleAlert aria-hidden />
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <AlertTitle>Review block versions</AlertTitle>
+                <Button variant="outline" size="sm" onClick={ws.recordCurrentBlockVersions}>Record current versions</Button>
+              </div>
+              <AlertDescription>
+                <ul className="max-h-24 space-y-1 overflow-auto">
+                  {ws.versionChanges.map((change) => (
+                    <li className="wrap-anywhere" key={change.id}>
+                      <span className="font-medium text-foreground">{change.name}</span>
+                      {' · '}{change.id}{' · '}
+                      {change.recorded ? `${change.recorded} → ${change.current}` : `Unrecorded → ${change.current}`}
+                    </li>
+                  ))}
+                </ul>
+              </AlertDescription>
+            </div>
+          </Alert>
         )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="relative flex min-h-0 min-w-0 flex-1">
@@ -265,6 +288,7 @@ function WorkspaceLayout() {
         />
       </div>
       <DialogHost
+        dirty={ws.dirty}
         dialog={ws.dialog}
         onClose={ws.closeDialog}
         projectId={ws.projectId}

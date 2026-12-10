@@ -1,7 +1,9 @@
-import type { BlockDefinition, BlockInstance, Link, PipelineDefinition, PortRef } from '../api/types'
+import type { BlockDefinition, BlockInstance, Link, PipelineDefinition, PortRef, ProjectContext } from '../api/types'
 import { areTypesCompatible } from './blocks.ts'
 
 type UnknownRecord = Record<string, unknown>
+const PIPELINE_FORMAT = 'operad-studio/pipeline'
+const PIPELINE_VERSION = 1
 
 function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -39,15 +41,60 @@ function portRef(value: unknown, label: string): PortRef {
  * load. Invalid blocks and links are rejected with a readable message instead
  * of being silently dropped later by definitionToGraph.
  */
+export function serializePipelineDefinition(definition: PipelineDefinition): string {
+  return JSON.stringify({ format: PIPELINE_FORMAT, version: PIPELINE_VERSION, definition }, null, 2)
+}
+
 export function parsePipelineDefinition(text: string, blocks: BlockDefinition[]): PipelineDefinition {
   let parsed: unknown
   try {
-    parsed = JSON.parse(text)
-  } catch {
+    parsed = JSON.parse(text.replace(/^\uFEFF/, ''), (key, value: unknown): unknown => {
+      if (typeof value === 'number' && !Number.isFinite(value)) {
+        throw new RangeError(`"${key}" contains a number outside the supported range.`)
+      }
+      return value
+    })
+  } catch (error) {
+    if (error instanceof RangeError && error.message.endsWith('outside the supported range.')) throw error
     throw new Error('That is not valid JSON.')
   }
   if (!isRecord(parsed)) throw new Error('Expected a JSON object.')
+  if (!('format' in parsed)) return parseDefinition(parsed, blocks)
+  if (parsed.format !== PIPELINE_FORMAT) {
+    throw new Error('This file is not a pipeline definition. Use Import project for project ZIP archives.')
+  }
+  if (parsed.version !== PIPELINE_VERSION) {
+    throw new Error(`Unsupported pipeline format version ${String(parsed.version).slice(0, 40)}. This app supports version ${PIPELINE_VERSION}.`)
+  }
+  if (!isRecord(parsed.definition)) throw new Error('Expected a pipeline definition object.')
+  return parseDefinition(parsed.definition, blocks)
+}
+
+export function resolvePipelineResources(
+  definition: PipelineDefinition, context: ProjectContext,
+): { definition: PipelineDefinition; warnings: string[] } {
+  const files = new Set(context.data_files.map((file) => file.id))
+  const artifacts = new Set(context.artifacts.filter((artifact) => !artifact.pruned_at).map((artifact) => artifact.id))
+  const warnings: string[] = []
+  const blocks = definition.blocks.map((block) => {
+    const { id } = block
+    const config = { ...block.config }
+    if (typeof config.file_id === 'string' && config.file_id && !files.has(config.file_id)) {
+      warnings.push(`${id}: upload and select a replacement data file in this project.`)
+      delete config.file_id
+    }
+    if (typeof config.artifact_id === 'string' && config.artifact_id && !artifacts.has(config.artifact_id)) {
+      warnings.push(`${id}: regenerate or select a replacement artifact in this project.`)
+      delete config.artifact_id
+    }
+    return { ...block, config }
+  })
+  return { definition: { ...definition, blocks }, warnings }
+}
+
+function parseDefinition(parsed: UnknownRecord, blocks: BlockDefinition[]): PipelineDefinition {
   const name = requiredString(parsed.name, 'Name')
+  if ([...name].length > 100) throw new Error('Name must be at most 100 characters.')
   if (!Array.isArray(parsed.blocks)) throw new Error('"blocks" must be an array.')
   if (!Array.isArray(parsed.links)) throw new Error('"links" must be an array.')
 
@@ -58,6 +105,9 @@ export function parsePipelineDefinition(text: string, blocks: BlockDefinition[])
     const label = `Block ${index + 1}`
     if (!isRecord(value)) throw new Error(`${label} must be an object.`)
     const id = requiredString(value.id, `${label} id`)
+    if (!/^[a-z][a-z0-9_]*$/.test(id)) {
+      throw new Error(`${label} id "${id}" must start with a lowercase letter and use only lowercase letters, digits, and underscores.`)
+    }
     if (ids.has(id)) throw new Error(`Duplicate block id "${id}".`)
     ids.add(id)
     const block = requiredString(value.block, `${label} block`)
@@ -69,7 +119,11 @@ export function parsePipelineDefinition(text: string, blocks: BlockDefinition[])
       x: finiteNumber(isRecord(rawPosition) ? rawPosition.x : undefined, `${label} position x`),
       y: finiteNumber(isRecord(rawPosition) ? rawPosition.y : undefined, `${label} position y`),
     }
-    return { id, block, config, position }
+    const version = value.block_version
+    if (version != null && (typeof version !== 'string' || !version.trim() || [...version].length > 100)) {
+      throw new Error(`${label} has an invalid block version.`)
+    }
+    return { id, block, config, position, block_version: version ?? null }
   })
 
   const byId = new Map(instances.map((instance) => [instance.id, instance]))

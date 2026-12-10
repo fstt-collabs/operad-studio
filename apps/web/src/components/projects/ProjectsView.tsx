@@ -1,9 +1,12 @@
-import { useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Layers, Plus, RefreshCw } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, FileUp, Layers, Plus, RefreshCw } from 'lucide-react'
+import { toast } from 'sonner'
+import { api } from '@/api/client'
 import { useDeleteProject, useProjects, useRenameProject } from '@/api/hooks'
 import type { ProjectInfo, ProjectSummary } from '@/api/types'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { EmptyState } from '@/components/common/EmptyState'
+import { FileDropOverlay } from '@/components/common/FileDropOverlay'
 import { NameDialog } from '@/components/common/NameDialog'
 import { SearchInput } from '@/components/common/SearchInput'
 import { useLandingActions } from '@/components/layout/landing-actions'
@@ -12,8 +15,11 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/errors'
+import { downloadBlob } from '@/lib/files'
 import { formatProjectName, plural } from '@/lib/format'
+import { useFileDrop } from '@/hooks/useFileDrop'
 import { ProjectCard } from './ProjectCard'
+import { ProjectImportDialog } from './ProjectImportDialog'
 
 type SortOrder = 'activity' | 'name' | 'created'
 
@@ -42,7 +48,15 @@ export function ProjectsView() {
   const [deleteTarget, setDeleteTarget] = useState<ProjectInfo | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [renameTarget, setRenameTarget] = useState<ProjectInfo | null>(null)
+  const [importSource, setImportSource] = useState<{ file?: File } | null>(null)
+  const exporting = useRef(new Set<string>())
+  const [exportsInProgress, setExportsInProgress] = useState<string[]>([])
   const renameProject = useRenameProject(renameTarget?.id ?? '')
+  const projectDrop = useFileDrop({
+    onFile: (file) => setImportSource({ file }),
+    onError: (message) => toast.error(message),
+    disabled: importSource !== null || renameTarget !== null || deleteTarget !== null,
+  })
 
   const projects = projectsQuery.data ?? NO_PROJECTS
   const loading = projectsQuery.isPending
@@ -77,14 +91,38 @@ export function ProjectsView() {
     }
   }
 
+  async function exportProject(project: ProjectInfo) {
+    if (exporting.current.has(project.id)) return
+    exporting.current.add(project.id)
+    setExportsInProgress([...exporting.current])
+    const notice = toast.loading('Preparing project archive…')
+    try {
+      const archive = await api.projects.export(project.id)
+      downloadBlob(archive, `${project.name}.zip`)
+      toast.success('Project archive downloaded.', { id: notice })
+    } catch (err) {
+      toast.error(errorMessage(err, 'Could not export the project.'), { id: notice })
+    } finally {
+      exporting.current.delete(project.id)
+      setExportsInProgress([...exporting.current])
+    }
+  }
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-1 flex-col gap-4" {...projectDrop.dropProps}>
+      {projectDrop.dragging && <FileDropOverlay className="fixed inset-0" label="Drop a ZIP to open project import" />}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
         <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
-        <Button type="button" onClick={openCreate}>
-          <Plus aria-hidden className="size-4 icon-align" />
-          New project
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" onClick={() => setImportSource({})}>
+            <FileUp aria-hidden className="size-4 icon-align" />
+            Import project
+          </Button>
+          <Button type="button" onClick={openCreate}>
+            <Plus aria-hidden className="size-4 icon-align" />
+            New project
+          </Button>
+        </div>
       </header>
 
       {(projects.length > 0 || loading) && (
@@ -205,7 +243,9 @@ export function ProjectsView() {
                 key={project.id}
                 project={project}
                 deleting={deleteProject.isPending && deleteTarget?.id === project.id}
+                exporting={exportsInProgress.includes(project.id)}
                 onRename={setRenameTarget}
+                onExport={(item) => void exportProject(item)}
                 onDelete={setDeleteTarget}
               />
             ))}
@@ -280,6 +320,12 @@ export function ProjectsView() {
           await renameProject.mutateAsync(name)
         }}
       />
+      {importSource && (
+        <ProjectImportDialog
+          initialFile={importSource.file}
+          onClose={() => setImportSource(null)}
+        />
+      )}
     </div>
   )
 }

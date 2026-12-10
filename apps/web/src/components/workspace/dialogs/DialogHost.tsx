@@ -29,6 +29,7 @@ type Props = {
   projectId: string
   projectName: string
   context: ProjectContext
+  dirty: boolean
   blocks: BlockDefinition[]
   libraryBlocks: BlockDefinition[]
   validation: ValidationReport | null
@@ -119,13 +120,16 @@ export function DialogHost(props: Props) {
   return (
     <Dialog open={dialog !== null} onOpenChange={(open) => { if (!open) onClose() }}>
       {dialog?.kind === 'upload' && (
-        <DialogContent key="upload">
+        <DialogContent key="upload" className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <UploadDialog projectId={props.projectId} onClose={onClose} />
         </DialogContent>
       )}
       {dialog?.kind === 'import' && (
-        <DialogContent key="import" className="sm:max-w-xl">
-          <ImportDialog blocks={props.blocks} onImport={props.onImport} onClose={onClose} />
+        <DialogContent key="import" className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+          <ImportDialog
+            blocks={props.blocks} context={props.context} dirty={props.dirty}
+            initialFile={dialog.file} onImport={props.onImport} onClose={onClose}
+          />
         </DialogContent>
       )}
       {dialog?.kind === 'run-warning' && (

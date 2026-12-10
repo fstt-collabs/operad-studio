@@ -68,6 +68,7 @@ export type BlockInstance = {
   block: string
   config: Record<string, unknown>
   position?: CanvasPosition | null
+  block_version?: string | null
 }
 
 export type PipelineDefinition = {

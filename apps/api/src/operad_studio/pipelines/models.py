@@ -54,6 +54,9 @@ class BlockInstance(BaseModel):
     block: str = Field(min_length=1)
     config: dict[str, Any] = Field(default_factory=dict)
     position: CanvasPosition | None = None
+    block_version: Annotated[str, Field(min_length=1, max_length=100)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class PortRef(BaseModel):

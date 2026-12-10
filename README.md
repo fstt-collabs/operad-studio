@@ -69,6 +69,14 @@ If an agent saves a newer version of an open pipeline, the canvas keeps your dra
 
 Try: “Find the CSV loader and show me the input columns in my project.”
 
+## Move projects and pipelines
+
+On the Projects page, choose **Export project** from a project's menu to download a ZIP of its saved pipelines and data files. **Import project** restores the ZIP as a separate project and reconnects file inputs. Run history and generated artifacts are not part of the ZIP. If a pipeline loads a generated artifact, rerun the producer and select the new artifact. File IDs embedded inside a dataset, such as an image index, need to be updated separately.
+
+Use **Export definition** and **Import definition** in the pipeline menu to move a single canvas as JSON. Older unversioned JSON still opens. Review missing inputs and block version changes before running. When an existing pipeline shows **Review block versions** after an update, check its settings and results, then use **Record current versions** and save. This records your review without rewriting the graph.
+
+You can also drop a project ZIP on the Projects page or a pipeline JSON file on the canvas. The import dialog opens with the file selected for review.
+
 ## Uninstall
 
 Run `operad uninstall --dry-run` to see what would be removed. `operad uninstall` removes the app and keeps your data. Add `--data` to also remove the managed projects, datasets, models, outputs, logs, and configuration. ZIP backups are kept either way.
@@ -89,6 +97,8 @@ If an older local database blocks `just setup`, run `./scripts/install.sh --sour
 Run `just check` and `just test` before submitting changes. `just --list` shows all recipes.
 
 Run `just seed-showcase --serve` to open isolated examples with completed runs: handwritten digit recognition with PCA and model comparison, and bike rental demand with regression rankings and residual plots. See the [example dataset sources](scripts/showcase/fixtures/README.md).
+
+When changing a block's ports, configuration, or execution semantics incompatibly, bump its catalog version so saved pipelines can flag the change. The project ZIP and pipeline JSON format versions are separate from block versions.
 
 Build release assets with `just release` (Bash; use WSL or CI on Windows). To publish, match the [package version](apps/api/src/operad_studio/__init__.py) to the `v*` tag and dispatch the [Release workflow](.github/workflows/release.yml) from that tag.
 

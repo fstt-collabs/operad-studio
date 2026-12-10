@@ -38,6 +38,7 @@ import type { EdgeStyle } from '@/lib/graph'
 import { useCanvasHistory } from './useCanvasHistory'
 import { defaultConfig, getConfigSchema, updateBlockConfig } from '@/lib/blocks'
 import { errorMessage } from '@/lib/errors'
+import { downloadBlob } from '@/lib/files'
 import { formatName, formatProjectName } from '@/lib/format'
 import {
   createNode,
@@ -52,7 +53,7 @@ import {
   uniquePipelineName,
 } from '@/lib/graph'
 import { isActiveStatus } from '@/lib/run'
-import { parsePipelineDefinition } from '@/lib/import'
+import { parsePipelineDefinition, serializePipelineDefinition } from '@/lib/import'
 import { sameJsonValue } from '@/lib/json'
 
 export type WorkspaceProps = {
@@ -190,6 +191,13 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
   const blocks = useMemo(() => catalogQuery.data ?? [], [catalogQuery.data])
   const libraryBlocks = useMemo(() => blocks.filter((block) => !block.hidden_from_library), [blocks])
   const definitions = useMemo(() => new Map(blocks.map((block) => [block.id, block])), [blocks])
+  const versionChanges = useMemo(() => nodes.flatMap((node) => {
+    const current = definitions.get(node.data.definition.id)
+    const recorded = node.data.blockVersion
+    return current && current.version !== recorded
+      ? [{ id: node.id, name: current.name, recorded, current: current.version }]
+      : []
+  }), [nodes, definitions])
   const draft = useMemo(() => graphToDefinition(name, nodes, edges), [name, nodes, edges])
   const draftSnapshot = useMemo(() => JSON.stringify(draft), [draft])
   const draftContext = useMemo(() => ({ projectId, pipelineId, draftSnapshot }), [projectId, pipelineId, draftSnapshot])
@@ -435,7 +443,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
 
   const addBlock = useCallback((definition: BlockDefinition, position?: { x: number; y: number }) => {
     const id = nextBlockId(currentGraph.current.nodes, definition.id.replaceAll('.', '_'))
-    const instance = { id, block: definition.id, config: defaultConfig(definition) }
+    const instance = { id, block: definition.id, block_version: definition.version, config: defaultConfig(definition) }
     commitGraph((graph) => ({
       ...graph,
       nodes: [...graph.nodes, createNode(instance, definition, graph.nodes.length, position)],
@@ -807,13 +815,9 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
       return
     }
     if (action === 'export') {
-      const blob = new Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' })
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = `${name.trim() || 'pipeline'}.json`
-      anchor.click()
-      URL.revokeObjectURL(url)
+      const exportName = draft.name || 'Pipeline'
+      const data = serializePipelineDefinition({ ...draft, name: exportName })
+      downloadBlob(new Blob([data], { type: 'application/json' }), `${exportName}.json`)
       return
     }
     if (action === 'delete') {
@@ -834,12 +838,34 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     setSavedSnapshot(null)
     setSavedRevision(null)
     clearSelection()
+    clearIssueFocus()
     setRightOpen(true)
     updateRoute({ pipeline: 'new', run: selectedRun, ...(selectedRun ? { bottom: 'logs' } : {}) })
   }
 
   function importDefinition(definition: PipelineDefinition) {
     loadDraft(definition, uniquePipelineName(context?.pipelines.map((pipeline) => pipeline.name) ?? [], definition.name), null)
+  }
+
+  function recordCurrentBlockVersions() {
+    const target = activeDraftContext.current
+    setDialog({
+      kind: 'confirm',
+      title: 'Record current block versions?',
+      message: 'Review the affected blocks’ settings and results first. This marks the current versions as reviewed without changing any settings or connections. Save the pipeline to keep the change.',
+      confirmLabel: 'Record versions',
+      onConfirm: () => {
+        if (activeDraftContext.current !== target) return
+        const versions = new Map(versionChanges.map((change) => [change.id, change.current]))
+        commitGraph((graph) => ({
+          ...graph,
+          nodes: graph.nodes.map((node) => {
+            const version = versions.get(node.id)
+            return version ? { ...node, data: { ...node.data, blockVersion: version } } : node
+          }),
+        }))
+      },
+    })
   }
 
   async function openRunSnapshot(snapshotRunId: string) {
@@ -1101,6 +1127,8 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     libraryBlocks,
     definitions,
     draft,
+    versionChanges,
+    recordCurrentBlockVersions,
     edges: displayEdges,
     dirty,
     run,
@@ -1201,7 +1229,7 @@ export function useWorkspaceController({ projectId, pipelineId, runId, bottomTab
     openUploadDialog,
     openCommandDialog: () => setDialog({ kind: 'command' }),
     openShortcutsDialog: () => setDialog({ kind: 'shortcuts' }),
-    openImportDialog: () => setDialog({ kind: 'import' }),
+    openImportDialog: (file?: File) => setDialog({ kind: 'import', file }),
     closeDialog: () => setDialog(null),
     renameProjectByName: (nextName: string) => renameProject.mutateAsync(nextName).then(() => undefined),
     cancelRuns: (runs: RunSummary[]) => Promise.all(runs.map((item) => cancelRun.mutateAsync(item.id))).then(() => undefined),

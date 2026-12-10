@@ -22,7 +22,7 @@ export type DialogState =
   | { kind: 'pipeline'; mode: 'create'; name: string }
   | { kind: 'pipeline'; mode: 'rename'; pipeline: PipelineInfo; name: string }
   | { kind: 'upload' }
-  | { kind: 'import' }
+  | { kind: 'import'; file?: File }
   | { kind: 'run-warning'; issues: ValidationIssue[]; draft: boolean; onConfirm: () => void }
   | { kind: 'validation'; issues: ValidationIssue[] }
   | { kind: 'settings' }
