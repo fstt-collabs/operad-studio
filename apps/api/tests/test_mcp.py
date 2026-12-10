@@ -21,7 +21,7 @@ from pydantic import AnyUrl
 from scripts.showcase.iris import classify, csv_bytes
 
 from operad_studio.api.main import create_app
-from operad_studio.api.routers.mcp_status import BridgeConnections
+from operad_studio.api.routers.mcp_status import BridgeConnections, BridgeHeartbeat
 from operad_studio.api.table_preview import table_preview
 from operad_studio.mcp_server.client import StudioClient, local_origin
 from operad_studio.mcp_server.tools import register_write_tools
@@ -100,7 +100,7 @@ def test_stdio_agent_workflow(running_studio: str) -> None:
                 async with asyncio.timeout(5):
                     while True:
                         status = (await http.get("mcp/status")).json()
-                        if status["read_only"] == status["write"] == 1:
+                        if status["read_only"] == status["write"] == 1 and status["recent"] == 2:
                             break
                         await asyncio.sleep(0.05)
                 catalog = await _call(reader, "list_blocks", query="load csv")
@@ -278,15 +278,21 @@ def test_rejects_non_loopback_origins(url: str) -> None:
         local_origin(url)
 
 
-def test_stale_bridge_expires(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_bridge_activity_and_lease_expire(monkeypatch: pytest.MonkeyPatch) -> None:
     monotonic = 0
     monkeypatch.setattr("operad_studio.api.routers.mcp_status.monotonic", lambda: monotonic)
     connections = BridgeConnections()
     first, second = uuid4(), uuid4()
-    assert connections.renew(first, "read_only").read_only == 1
+    busy = BridgeHeartbeat(mode="read_only", busy=True)
+    assert connections.renew(first, busy).active == 1
+    monotonic = 2
+    recent = BridgeHeartbeat(mode="read_only", recent_seconds=6)
+    finished = connections.renew(first, recent)
+    assert finished.active == 0 and finished.recent == 1
     monotonic = 10
-    assert connections.renew(second, "write").read_only == 1
-    monotonic = 16
+    idle = connections.renew(second, BridgeHeartbeat(mode="write"))
+    assert idle.read_only == 1 and idle.recent == 0
+    monotonic = 18
     assert connections.status().read_only == 0
     assert connections.status().write == 1
     connections.remove(second)
