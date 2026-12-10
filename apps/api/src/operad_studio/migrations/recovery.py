@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import os
-import shutil
 import sys
 from pathlib import Path
 from uuid import uuid4
 
 from operad_studio.backup import backup_data, managed_data_dirs
 from operad_studio.cli.update import release_app_lock
+from operad_studio.installer import InstallError, check_tree, directory, remove_tree
 from operad_studio.migrations.runner import (
     RESET_STAGING_DIR,
     MigrationError,
@@ -23,13 +23,12 @@ def migrate_with_reset(*, backup: bool = False) -> None:
     paths = get_paths()
     selected_home = os.environ.get("OPERAD_STUDIO_HOME", "").strip()
     configured_home = Path(selected_home).expanduser()
-    if (
-        not selected_home
-        or paths.home in {Path(paths.home.anchor), Path.home().resolve()}
-        or configured_home.is_symlink()
-        or configured_home.is_junction()
-    ):
+    if not selected_home:
         raise MigrationError("Reset requires an explicit, non-linked Operad Studio app home.")
+    try:
+        directory(configured_home)
+    except InstallError as exc:
+        raise MigrationError(str(exc)) from exc
 
     targets = managed_data_dirs(paths)
     kept = (paths.config, paths.logs, paths.cache, paths.tools, paths.home / "app")
@@ -39,6 +38,11 @@ def migrate_with_reset(*, backup: bool = False) -> None:
     (paths.home / "app").mkdir(parents=True, exist_ok=True)
     with release_app_lock(paths.home):
         check_pending_reset(paths.home)
+        for target in targets:
+            try:
+                check_tree(target)
+            except InstallError as exc:
+                raise MigrationError(str(exc)) from exc
         if backup:
             print(f"Data backup saved to {backup_data(paths)}", file=sys.stderr)
         print(
@@ -64,12 +68,12 @@ def _reset_and_migrate(home: Path, targets: tuple[Path, ...]) -> None:
         try:
             for target in reversed(prepared):
                 if target.exists():
-                    shutil.rmtree(target)
+                    remove_tree(target, home)
                 original = staging / target.name
                 if original.exists():
                     original.rename(target)
             staging.rmdir()
-        except OSError as exc:
+        except (InstallError, OSError) as exc:
             raise MigrationError(
                 f"Could not restore all local data after the failed reset. "
                 f"Remaining original files are in {staging}: {exc}"
@@ -77,6 +81,6 @@ def _reset_and_migrate(home: Path, targets: tuple[Path, ...]) -> None:
         raise
 
     try:
-        shutil.rmtree(discarded)
-    except OSError as exc:
+        remove_tree(discarded, home)
+    except (InstallError, OSError) as exc:
         print(f"operad: Could not fully remove old data at {discarded}: {exc}", file=sys.stderr)

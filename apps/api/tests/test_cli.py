@@ -3,7 +3,10 @@ from __future__ import annotations
 import argparse
 import importlib
 from argparse import Namespace
+from pathlib import Path
 from unittest import mock
+
+import pytest
 
 cli_main = importlib.import_module("operad_studio.cli.main")
 
@@ -55,7 +58,9 @@ def _fake_install(tmp_path, *, mode: str = "release"):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     launcher = bin_dir / "operad"
-    launcher.write_text(f'export OPERAD_STUDIO_HOME="{home}"\n', encoding="utf-8")
+    launcher.write_text(
+        f'export OPERAD_STUDIO_HOME="${{OPERAD_STUDIO_HOME:-{home}}}"\n', encoding="utf-8"
+    )
     return home, launcher
 
 
@@ -107,3 +112,35 @@ def test_incomplete_uninstall_keeps_launcher_and_marker(tmp_path, capsys) -> Non
     assert launcher.is_file()
     assert (home / ".operad-studio-install").is_file()
     assert _uninstall(tmp_path, home) == 0
+
+
+def test_uninstall_rejects_linked_data_before_removing_runtime(tmp_path) -> None:
+    home, launcher = _fake_install(tmp_path)
+    backups = home / "backups"
+    backups.mkdir()
+    backup = backups / "keep.bak.zip"
+    backup.touch()
+    (home / "data").rmdir()
+    try:
+        (home / "data").symlink_to(backups, target_is_directory=True)
+    except OSError:
+        pytest.skip("Creating directory symlinks is unavailable.")
+
+    assert _uninstall(tmp_path, home, data=True) == 1
+    assert backup.is_file()
+    assert (home / "app").is_dir()
+    assert launcher.is_file()
+
+
+def test_uninstall_rejects_root_alias(tmp_path) -> None:
+    assert _uninstall(tmp_path, Path(Path.home().anchor) / "nonexistent" / "..", data=True) == 1
+
+
+def test_uninstall_does_not_delete_unrelated_launcher(tmp_path) -> None:
+    home, launcher = _fake_install(tmp_path)
+    launcher.write_text(
+        f"# mentions {home} but belongs to another installation\n", encoding="utf-8"
+    )
+
+    assert _uninstall(tmp_path, home) == 0
+    assert launcher.is_file()

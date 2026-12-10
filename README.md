@@ -69,7 +69,7 @@ Try: “Find the CSV loader and show me the input columns in my project.”
 
 ## Uninstall
 
-Run `operad uninstall` to remove the app and keep your data. Use `operad uninstall --data` to also delete local projects and outputs.
+Run `operad uninstall --dry-run` to see what would be removed. `operad uninstall` removes the app and keeps your data. Add `--data` to also remove the managed projects, datasets, models, outputs, logs, and configuration. ZIP backups are kept either way.
 
 ## Development
 

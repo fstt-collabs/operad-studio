@@ -80,7 +80,7 @@ WEB_DIST="$ROOT/apps/web/dist"
 STATIC_DIR="$ROOT/apps/api/src/operad_studio/static"
 API_DIST="$ROOT/apps/api/dist"
 
-rm -rf "$STATIC_DIR" "$API_DIST"
+"$PYTHON" -I "$ROOT/scripts/release_assets.py" clean "$OUT_DIR"
 
 if [[ "$SKIP_WEB" -eq 0 ]]; then
     log "Installing web dependencies"
@@ -150,34 +150,8 @@ PY
 fi
 
 log "Writing release assets"
-rm -rf "$OUT_DIR"
-mkdir -p "$OUT_DIR"
-cp "$WHEEL" "$OUT_DIR/$WHEEL_NAME"
-printf '%s\n' "$VERSION" >"$OUT_DIR/version.txt"
-cp "$ROOT/scripts/install.sh" "$OUT_DIR/install.sh"
-cp "$ROOT/scripts/install.ps1" "$OUT_DIR/install.ps1"
-cp "$ROOT/scripts/uninstall.sh" "$OUT_DIR/uninstall.sh"
-chmod 0755 "$OUT_DIR/install.sh" "$OUT_DIR/uninstall.sh"
-
-sha256() {
-    if command -v sha256sum >/dev/null 2>&1; then
-        sha256sum "$1" | awk '{print $1}'
-    elif command -v shasum >/dev/null 2>&1; then
-        shasum -a 256 "$1" | awk '{print $1}'
-    else
-        die "no sha256 tool found (sha256sum or shasum)"
-    fi
-}
-
-(
-    cd "$OUT_DIR"
-    : >SHA256SUMS
-    for asset in "$WHEEL_NAME" version.txt install.sh install.ps1 uninstall.sh; do
-        printf '%s  %s\n' "$(sha256 "$asset")" "$asset" >>SHA256SUMS
-    done
-)
-
-rm -rf "$STATIC_DIR" "$API_DIST"
+"$PYTHON" -I "$ROOT/scripts/release_assets.py" emit "$OUT_DIR" "$WHEEL" "$VERSION"
+"$PYTHON" -I "$ROOT/scripts/release_assets.py" clean "$OUT_DIR"
 
 log "Release $VERSION is ready"
 printf '\n'

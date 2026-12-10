@@ -125,6 +125,10 @@ jobs:
           uv build --project apps/api --wheel --out-dir $wheelDir
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $wheel = (Get-ChildItem -LiteralPath $wheelDir -Filter 'operad_studio-*.whl').FullName
+          $assets = Join-Path $env:RUNNER_TEMP 'operad-assets'
+          uv run --no-project --python 3.14 python -I scripts/release_assets.py emit $assets $wheel '0.0.0-dev'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installer = Join-Path $assets 'install.ps1'
           $appHome = Join-Path $env:RUNNER_TEMP 'Operad Studio uninstall'
           $launcher = Join-Path $appHome 'bin\operad.cmd'
           $marker = Join-Path $appHome '.operad-studio-install'
@@ -132,10 +136,26 @@ jobs:
 
           foreach ($purgeData in @($false, $true)) {
             $staging = Join-Path $appHome 'app\venv.new.123456'
-            $null = New-Item -ItemType Directory -Force -Path $staging
-            & .\scripts\install.ps1 -Release -Wheel $wheel -AppHome $appHome -NoPath
+            & $installer -Release -Wheel $wheel -AppHome $appHome -NoPath
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            if (Test-Path -LiteralPath $staging) { throw 'installation left an abandoned environment' }
+            if (-not $purgeData) {
+              $null = New-Item -ItemType Directory -Force -Path $staging
+              & $installer -Release -Wheel $wheel -AppHome $appHome -NoPath
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              if (Test-Path -LiteralPath $staging) { throw 'installation left an abandoned environment' }
+              $outside = Join-Path $env:RUNNER_TEMP 'uninstall-must-keep'
+              $null = New-Item -ItemType Directory -Force -Path $outside
+              $sentinel = Join-Path $outside 'keep.txt'
+              Set-Content -LiteralPath $sentinel -Value 'keep'
+              $junction = Join-Path $appHome 'data\linked-project'
+              $null = New-Item -ItemType Junction -Path $junction -Target $outside
+              & $launcher uninstall --dry-run --data
+              if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $sentinel)) {
+                throw 'dry run changed a junction target'
+              }
+              $cacheLink = Join-Path $appHome 'cache\linked-cache'
+              $null = New-Item -ItemType Junction -Path $cacheLink -Target $outside
+            }
             if (-not (Test-Path -LiteralPath $database)) { throw 'installation did not create the database' }
             $python = Join-Path $appHome 'app\venv\Scripts\python.exe'
             & $python -c "import torch; assert torch.version.cuda is None, f'expected CPU-only PyTorch, got CUDA {torch.version.cuda}'"
@@ -168,6 +188,7 @@ jobs:
             }
             if ($purgeData -and (Test-Path -LiteralPath $appHome)) { throw 'full uninstall left the app home' }
             if (-not $purgeData -and -not (Test-Path -LiteralPath $database)) { throw 'uninstall removed data' }
+            if (-not (Test-Path -LiteralPath $sentinel)) { throw 'uninstall followed a junction' }
           }
 
   docker:
