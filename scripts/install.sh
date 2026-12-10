@@ -23,6 +23,10 @@ SKIP_WEB=0
 SKIP_MIGRATE=0
 FORCE=0
 SKIP_CHECKSUM=0
+RESET=0
+BACKUP=0
+NON_INTERACTIVE="${OPERAD_STUDIO_NONINTERACTIVE:-0}"
+INCOMPATIBLE_DATABASE=3
 
 usage() {
     cat <<'EOF'
@@ -30,11 +34,11 @@ Usage: install.sh [options]
 
 Source checkout (default when run from this repository):
   ./scripts/install.sh [--home DIR] [--bin-dir DIR]
-                       [--skip-web] [--skip-migrate] [--force]
+                       [--skip-web] [--skip-migrate | --reset] [--force]
 
 Release install (default when run standalone):
   ./install.sh [--version VERSION] [--home DIR] [--bin-dir DIR]
-               [--wheel FILE] [--skip-checksum] [--skip-migrate]
+               [--wheel FILE] [--skip-checksum] [--skip-migrate | --reset]
 
 Options:
   --source          force source-checkout mode
@@ -45,6 +49,11 @@ Options:
   --bin-dir DIR     where to write the `operad` launcher (default: ~/.local/bin)
   --skip-web        do not build the web UI (source mode)
   --skip-migrate    do not apply database migrations
+  --reset           rebuild the installation and delete local projects, data,
+                   models and outputs
+  --backup          create a .bak.zip before resetting (requires --reset)
+  --non-interactive
+                   do not prompt if an existing database blocks installation
   --force           rebuild the web UI even if dist/ exists (source mode)
   --skip-checksum   do not verify the downloaded wheel
   -h, --help        show this help
@@ -136,6 +145,18 @@ parse_args() {
                 SKIP_CHECKSUM=1
                 shift
                 ;;
+            --reset)
+                RESET=1
+                shift
+                ;;
+            --backup)
+                BACKUP=1
+                shift
+                ;;
+            --non-interactive)
+                NON_INTERACTIVE=1
+                shift
+                ;;
             -h | --help)
                 usage
                 exit 0
@@ -223,14 +244,81 @@ run_npm() {
     fi
 }
 
-install_source() {
+lock_install() {
+    local python="$1" lock="$2"
+    # The installer retains fd 9 after Python acquires the lock.
+    exec 9>>"$lock"
+    "$python" -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>/dev/null ||
+        die "another installation is in progress or the install lock could not be acquired"
+}
+
+apply_migrations() {
+    local python="$1" reset="$2" backup="$3"
+    local args=(-m operad_studio.migrations)
+    log "Applying database migrations"
+    if [[ "$reset" -eq 1 ]]; then args+=(--reset-data); fi
+    if [[ "$backup" -eq 1 ]]; then args+=(--backup); fi
+    OPERAD_STUDIO_HOME="$APP_HOME" "$python" "${args[@]}" >/dev/null
+}
+
+confirm_reset() {
+    [[ "$1" -eq "$INCOMPATIBLE_DATABASE" && "$2" -eq 0 && "$NON_INTERACTIVE" != 1 ]] ||
+        return 1
+    { exec 8<>/dev/tty; } 2>/dev/null || return 1
+    printf '\nReset and reinstall Operad Studio in "%s"?\n' "$APP_HOME" >&8
+    printf '%s\n' \
+        'A reset deletes local projects, datasets, models and outputs.' \
+        '  1) Create a backup ZIP, then reset and reinstall' \
+        '  2) Reset and reinstall without a backup' \
+        '  Enter) Keep data and stop' >&8
+    printf 'Choose [1/2/Enter]: ' >&8
+    local answer
+    read -r answer <&8 || answer=
+    exec 8>&-
+    case "$answer" in
+        1) printf '1\n' ;;
+        2) printf '0\n' ;;
+        *) return 1 ;;
+    esac
+}
+
+finish_source_reset() {
+    local status="$1" venv="$2" backup="$3"
+    if [[ "$status" -ne 0 ]]; then
+        safe_rm_rf "$venv"
+        if [[ -e "$backup/venv" || -L "$backup/venv" ]]; then
+            mv "$backup/venv" "$venv" ||
+                die "could not restore the previous environment; it remains in $backup"
+        fi
+    fi
+    safe_rm_rf "$backup" || log "Could not remove environment backup: $backup"
+}
+
+install_source() (
     local repo_root="$1"
+    local source_reset="${2:-$RESET}" source_backup="${3:-$BACKUP}"
     local uv
     uv="$(ensure_uv)"
 
-    export UV_PYTHON_INSTALL_DIR="$APP_HOME/tools/python"
-    export UV_CACHE_DIR="$APP_HOME/cache/uv"
     export UV_PROJECT_ENVIRONMENT="$repo_root/apps/api/.venv"
+    local bootstrap
+    if ! bootstrap="$("$uv" python find --no-project)"; then
+        "$uv" python install "$PYTHON_VERSION"
+        bootstrap="$("$uv" python find --no-project "$PYTHON_VERSION")"
+    fi
+    lock_install "$bootstrap" "$repo_root/apps/api/.venv-install-lock"
+
+    local venv="$UV_PROJECT_ENVIRONMENT" backup
+    if [[ "$source_reset" -eq 1 ]]; then
+        backup="$(mktemp -d "$repo_root/apps/api/.venv-before-reset.XXXXXX")"
+        if [[ -e "$venv" || -L "$venv" ]]; then
+            if ! mv "$venv" "$backup/venv"; then
+                rmdir "$backup"
+                die "could not move the existing environment; stop Studio and retry"
+            fi
+        fi
+        trap 'finish_source_reset "$?" "$venv" "$backup"' EXIT
+    fi
 
     log "Syncing the Python environment"
     (
@@ -240,7 +328,7 @@ install_source() {
 
     if [[ "$SKIP_WEB" -eq 0 ]]; then
         local dist="$repo_root/apps/web/dist"
-        if [[ "$FORCE" -eq 1 || ! -f "$dist/index.html" ]]; then
+        if [[ "$FORCE" -eq 1 || "$source_reset" -eq 1 || ! -f "$dist/index.html" ]]; then
             if [[ -n "${OPERAD_STUDIO_WEB_DIST_URL:-}" ]]; then
                 log "Downloading the prebuilt web UI"
                 local tmp
@@ -262,6 +350,23 @@ install_source() {
         fi
     fi
 
+    if [[ "$SKIP_MIGRATE" -eq 0 ]]; then
+        local status=0
+        apply_migrations "$venv/bin/python" "$source_reset" "$source_backup" || status=$?
+        if [[ "$status" -ne 0 ]]; then
+            if source_backup="$(confirm_reset "$status" "$source_reset")"; then
+                exec 9>&-
+                install_source "$repo_root" 1 "$source_backup"
+                return
+            fi
+            die "database migration failed"
+        fi
+    fi
+    if [[ "$source_reset" -eq 1 ]]; then
+        finish_source_reset 0 "$venv" "$backup"
+        trap - EXIT
+    fi
+
     local launcher="$BIN_DIR/operad"
     cat >"$launcher" <<EOF
 #!/usr/bin/env sh
@@ -273,13 +378,8 @@ EOF
     chmod 0755 "$launcher"
     write_marker "source"
 
-    if [[ "$SKIP_MIGRATE" -eq 0 ]]; then
-        log "Applying database migrations"
-        OPERAD_STUDIO_HOME="$APP_HOME" "$repo_root/apps/api/.venv/bin/python" -m operad_studio.migrations >/dev/null
-    fi
-
     print_summary "$launcher" "source checkout"
-}
+)
 
 download_release_asset() {
     local tag="$1" asset="$2" dest="$3"
@@ -312,13 +412,17 @@ resolve_release_version() {
     fi
 
     log "Resolving the latest release"
-    VERSION="$(download_release_asset "" version.txt - | tr -d '[:space:]')" ||
-        die "could not fetch the latest public GitHub release for $REPO"
+    if ! VERSION="$(download_release_asset "" version.txt - 2>/dev/null | tr -d '[:space:]')"; then
+        log "Trying the developer preview (0.0.0-dev)"
+        VERSION="$(download_release_asset v0.0.0-dev version.txt - | tr -d '[:space:]')" ||
+            die "could not fetch a public GitHub release for $REPO"
+    fi
     [[ -n "$VERSION" ]] || die "could not resolve the latest release version"
     VERSION="${VERSION#v}"
 }
 
 install_release() (
+    local release_reset="$RESET" release_backup="$BACKUP"
     resolve_release_version
     local tag="v$VERSION"
     local wheel_version="$VERSION"
@@ -365,9 +469,6 @@ install_release() (
     local uv
     uv="$(ensure_uv)"
 
-    export UV_PYTHON_INSTALL_DIR="$APP_HOME/tools/python"
-    export UV_CACHE_DIR="$APP_HOME/cache/uv"
-
     local app_dir="$APP_HOME/app"
     local venv="$app_dir/venv" previous="$app_dir/venv.previous"
     mkdir -p "$app_dir"
@@ -377,10 +478,7 @@ install_release() (
         "$uv" python install "$PYTHON_VERSION"
         python="$("$uv" python find --managed-python --no-project "$PYTHON_VERSION")"
     fi
-    # The subshell retains fd 9 after Python acquires the lock, including during rollback.
-    exec 9>>"$app_dir/.install-lock"
-    "$python" -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>/dev/null ||
-        die "another installation is in progress or the install lock could not be acquired"
+    lock_install "$python" "$app_dir/.install-lock"
 
     local staging
     for staging in "$app_dir"/venv.new.[[:alnum:]][[:alnum:]][[:alnum:]][[:alnum:]][[:alnum:]][[:alnum:]]; do
@@ -400,19 +498,24 @@ install_release() (
     "$uv" pip install --python "$fresh/bin/python" --torch-backend cpu "$wheel_path" >/dev/null
     "$fresh/bin/python" -c "import operad_studio" >/dev/null
 
-    if [[ -d "$venv" ]]; then
+    if [[ -e "$venv" || -L "$venv" ]]; then
         safe_rm_rf "$previous"
         mv "$venv" "$previous"
     fi
     if ! mv "$fresh" "$venv"; then
-        if [[ -d "$previous" ]]; then mv "$previous" "$venv"; fi
+        if [[ -e "$previous" || -L "$previous" ]]; then mv "$previous" "$venv"; fi
         die "could not activate the new app environment"
     fi
     if [[ "$SKIP_MIGRATE" -eq 0 ]]; then
-        log "Applying database migrations"
-        if ! OPERAD_STUDIO_HOME="$APP_HOME" "$venv/bin/python" -m operad_studio.migrations >/dev/null; then
+        local status=0
+        apply_migrations "$venv/bin/python" "$release_reset" "$release_backup" || status=$?
+        if release_backup="$(confirm_reset "$status" "$release_reset")"; then
+            status=0
+            apply_migrations "$venv/bin/python" 1 "$release_backup" || status=$?
+        fi
+        if [[ "$status" -ne 0 ]]; then
             safe_rm_rf "$venv"
-            if [[ -d "$previous" ]]; then mv "$previous" "$venv"; fi
+            if [[ -e "$previous" || -L "$previous" ]]; then mv "$previous" "$venv"; fi
             die "database migration failed"
         fi
     fi
@@ -465,6 +568,12 @@ main() {
             MODE="release"
         fi
     fi
+    if [[ "$RESET" -eq 1 && "$SKIP_MIGRATE" -eq 1 ]]; then
+        die "--reset requires migrations to be enabled"
+    fi
+    if [[ "$BACKUP" -eq 1 && "$RESET" -eq 0 ]]; then
+        die "--backup requires --reset"
+    fi
 
     if [[ -z "$APP_HOME" ]]; then
         APP_HOME="$(default_home)"
@@ -475,6 +584,8 @@ main() {
 
     validate_target_dir "app home" "$APP_HOME"
     validate_target_dir "bin directory" "$BIN_DIR"
+    export UV_PYTHON_INSTALL_DIR="$APP_HOME/tools/python"
+    export UV_CACHE_DIR="$APP_HOME/cache/uv"
 
     mkdir -p \
         "$APP_HOME"/{data,projects,models,outputs,cache,logs,config,tools} \

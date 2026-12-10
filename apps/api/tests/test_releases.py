@@ -1,7 +1,9 @@
+import argparse
 import hashlib
 import json
+import sys
 from http.client import HTTPMessage
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request
@@ -9,6 +11,7 @@ from urllib.request import Request
 import pytest
 
 from operad_studio import releases
+from operad_studio.cli import update
 
 
 @pytest.mark.parametrize(
@@ -105,3 +108,47 @@ def test_update_rejects_tampered_assets(
 
     with pytest.raises(releases.ReleaseError, match="Checksum verification failed"):
         releases.download_update(release, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("choice", "expected"),
+    [("", []), ("1", ["backup", "install"]), ("2", ["install"])],
+)
+def test_interactive_update_selects_backup_or_cancel(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, choice: str, expected: list[str]
+) -> None:
+    class Terminal(StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    calls: list[str] = []
+    monkeypatch.setenv("OPERAD_STUDIO_HOME", str(tmp_path))
+    monkeypatch.delenv("OPERAD_STUDIO_NONINTERACTIVE", raising=False)
+    monkeypatch.setattr(sys, "prefix", sys.base_prefix)
+    monkeypatch.setattr(sys, "stdin", Terminal(choice + "\n"))
+    monkeypatch.setattr(sys, "stderr", Terminal())
+    (tmp_path / "app").mkdir()
+    marker = {"version": update.__version__, "bin": str(tmp_path / "bin")}
+    monkeypatch.setattr(update, "release_install", lambda: marker)
+    monkeypatch.setattr(
+        update, "available_release", lambda _repo: releases.Release("owner/repo", "v1.2.0", "")
+    )
+    monkeypatch.setattr(
+        update, "download_update", lambda _release, dest: (dest / "installer", dest / "wheel")
+    )
+
+    def save_backup(_paths: object) -> Path:
+        calls.append("backup")
+        return tmp_path / "data.bak.zip"
+
+    monkeypatch.setattr("operad_studio.backup.backup_data", save_backup)
+
+    def install(command: list[str], *, check: bool, env: dict[str, str]) -> None:
+        assert check
+        assert env["OPERAD_STUDIO_NONINTERACTIVE"] == "1"
+        assert "--reset" not in command and "-Reset" not in command
+        calls.append("install")
+
+    monkeypatch.setattr(update.subprocess, "run", install)
+    assert update.update(argparse.Namespace(check=False, backup=False, yes=False)) == 0
+    assert calls == expected
